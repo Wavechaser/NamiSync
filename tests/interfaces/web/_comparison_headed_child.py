@@ -21,8 +21,15 @@ _STEPS = (
       }
       return press("Swap");
     """, None),
+    ("enable", """
+      const toggle = find('.nami-browse [role="switch"]');
+      if (toggle.checked || toggle.disabled) throw new Error("Record default");
+      toggle.focus();
+      return {key:" "};
+    """, None),
     ("compare", """
       if (find("#setup-a-path").value !== paths.a) throw new Error("Swap lost A");
+      if (!find('.nami-browse [role="switch"]').checked) throw new Error("Record unavailable");
       return press("Compare");
     """, None),
     ("default", """
@@ -64,10 +71,27 @@ _STEPS = (
     ("home", 'return press("Browse");', None),
     ("return", """
       await until(() => find("#setup-a-path"));
+      if (!find('.nami-browse [role="switch"]').checked) throw new Error("Record lost");
       return press("Back to comparison");
     """, None),
-    ("send", """
+    ("browse_again", """
       await until(() => rows()[0]?.includes("file.txt"));
+      return press("Browse");
+    """, None),
+    ("disable", """
+      await until(() => find("#setup-a-path"));
+      find('.nami-browse [role="switch"]').focus();
+      return {key:" "};
+    """, None),
+    ("submit_off", """
+      if (find('.nami-browse [role="switch"]').checked) throw new Error("Record still on");
+      return press("Compare");
+    """, None),
+    ("off", """
+      await until(() => rows().length === 3);
+      return layout();
+    """, None),
+    ("send", """
       return press("Send to Sync");
     """, None),
     ("draft", """
@@ -101,7 +125,8 @@ def step_script(body: str, paths: dict[str, object]) -> str:
     function layout() {
       const panel = find(".nami-work-panel");
       const rect = control("Send to Sync").getBoundingClientRect();
-      return {rows:rows(), send:rect.x > 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+      return {rows:rows(), status:find(".nami-comparison .nami-plan-review__status").textContent,
+        send:rect.x > 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
         checkboxes:document.querySelectorAll('.nami-comparison input[type="checkbox"]').length,
         fits:panel.scrollWidth <= panel.clientWidth + 1, height:find(".nami-plan-review__list").clientHeight};
     }

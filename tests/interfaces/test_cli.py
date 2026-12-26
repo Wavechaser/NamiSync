@@ -19,7 +19,7 @@ import pytest
 import namisync.interfaces.cli as cli_module
 from namisync.interfaces.command_ingress import arguments_within_ingress_bound
 import namisync.db.contracts as file_contracts
-from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome, PhaseChanged
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.execution import TaskRecordingIssue, TaskRecordingIssueReason
 from namisync.core.preflight import RefusalCode
@@ -1181,6 +1181,47 @@ def test_recent_history_lists_safe_subset_exception_counts(tmp_path: Path) -> No
     assert stderr.getvalue() == (
         "Ledger membership is unknown: no ledger was given, only --history-database.\n"
     )
+
+
+@pytest.mark.parametrize("state, message", [
+    ("canceled", "Comparison incomplete. Inventory A recorded, B not recorded"),
+    ("unread", "Comparison incomplete. Inventory A recorded, B recorded"),
+    ("unfinished", "Inventory outcome unknown"),
+])
+def test_history_comparison_filter_and_detail(tmp_path, state, message):
+    history = tmp_path / "history.db"
+    token = "7" * 32
+    record = SessionRecord(SessionId("8" * 32), "comparison", SessionState.PENDING, (), b"pair", False, 1, NOW)
+    with HistoryStore(history, clock=FakeClock()) as store:
+        observer = store.observer(record, HistoryContext(
+            token, "host", activity_kind="comparison", source_context=r"C:\one", target_context=r"D:\two",
+        ))
+        observer.on_event(Envelope(record.session_id, 1, NOW, CORE_EVENT_SCHEMA_VERSION, PhaseChanged("compare-a")))
+        if state == "unread":
+            observer.finalize(OperationResult(
+                SessionState.COMPLETED, phases=(
+                    PhaseResult("inventory-a", PhaseStatus.COMPLETED, 2, None, 0, None),
+                    PhaseResult("inventory-b", PhaseStatus.COMPLETED, 2, None, 0, None),
+                    PhaseResult("coverage", PhaseStatus.INCOMPLETE, 0, None, 0, None),
+                ),
+            ))
+        elif state == "canceled":
+            observer.finalize(OperationResult(
+                SessionState.CANCELED, canceled=True, phases=(
+                    PhaseResult("inventory-a", PhaseStatus.COMPLETED, 2, None, 0, None),
+                    PhaseResult("inventory-b", PhaseStatus.INCOMPLETE, 0, None, 0, None),
+                ),
+            ))
+        else:
+            observer.flush()
+    for args in (["--kind", "comparison"], [token]):
+        output = io.StringIO()
+        assert main(["history", *args, "--history-database", str(history)], stdout=output, stderr=io.StringIO()) == EXIT_SUCCESS
+        text = output.getvalue()
+        assert message in text and r"C:\one" in text and r"D:\two" in text
+        assert ("A recorded" in text) == (state != "unfinished")
+        if state == "unread":
+            assert "view published with unreadable entries" in text and "success" not in text
 
 
 def test_history_displays_unchecked_integrity_detail_without_a_reason():

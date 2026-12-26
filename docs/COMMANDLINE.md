@@ -1048,7 +1048,12 @@ service, renders and maps exits; the owners are the desktop's.
   details are listed. Reopen a run if it changed while paging.
 - `history RUN` prints the run's [note](HISTORY.md#notes) as a `Note:` line
   when it has one. The list does not show notes, and no command edits one.
-- `history --kind KIND` lists only runs of one activity kind (`sync`,
+- `history --kind comparison` lists [recorded comparisons](HISTORY.md#recorded-comparisons).
+  The list and run detail show A and B, each confirmed or unconfirmed
+  Inventory write and incomplete coverage. Without a recorded end they
+  report an unknown Inventory outcome. JSON retains the session headline
+  and the separate recording and coverage phases.
+- `history --kind KIND` lists only runs of one activity kind (`sync`, `comparison`,
   `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`,
   `reset` or `prune`), and `--since DATE` only runs that started at or after a date or time:
   `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as

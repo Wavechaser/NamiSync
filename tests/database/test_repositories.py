@@ -554,6 +554,18 @@ def test_integrity_candidate_reader_enforces_complete_population_row_wall(
         setup.recorder.close()
 
 
+def test_prior_inventory_count_is_location_scoped_and_strict(tmp_path):
+    setup = setup_recorder(tmp_path / "ledger.db", plan(()))
+    try:
+        _insert_minimal_inventory_rows(setup.recorder.path, setup.source_location_id, start=0, count=120_001)
+        with LedgerRepository(setup.recorder.path) as repository:
+            assert not repository.inventory_exceeds(setup.target_location_id, 120_000)
+            assert not repository.inventory_exceeds(setup.source_location_id, 120_001)
+            assert repository.inventory_exceeds(setup.source_location_id, 120_000)
+    finally:
+        setup.recorder.close()
+
+
 def test_general_inventory_readers_refuse_first_excess_population(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

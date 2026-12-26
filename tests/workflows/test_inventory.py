@@ -1116,7 +1116,6 @@ def test_inventory_scan_result_is_adopted_before_any_ledger_setup(
     with pytest.raises(expected):
         inventory_workflow._register_and_scan(
             "request",
-            "request",
             binding,
             resolution,
             (),

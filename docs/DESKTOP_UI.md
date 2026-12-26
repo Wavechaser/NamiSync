@@ -1826,8 +1826,10 @@ line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overvie
 Each draft retains its paths across mode switches. The task card shows
 its A and B folders while Browse is selected. Picker results are text only
 and apply to the unchanged draft on the same visit. No entry populates
-recents. Compare requires both paths. Record in Inventory and the
-Storage scan remain disabled.
+recents. Compare requires both paths. The Storage scan remains disabled.
+Record in Inventory applies to the next Compare and stays with its draft.
+Rescan repeats the submitted paths and switch, independent of pending
+edits on Browse home.
 
 - Each row shows letter and label, space, disk type (SSD, HDD, optical,
   removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
@@ -1860,6 +1862,14 @@ admission or a reviewed choice. No action starts Sync.
   Report case and metadata drift together. Details shows each observed
   spelling, kind and available metadata. Unknown observations cannot
   establish that the other side is absent.
+- [Recorded comparisons](WORKFLOWS.md#recording-a-comparison) show
+  each side's Inventory outcome, including after cancellation. Details
+  shows whether each file's checksum is current, stale or missing and
+  whether two current checksums agree. Keep checksum evidence out of the
+  table. A prior size advisory refers to the earlier Inventory count.
+- A replacement explains a kept task's audit or Close problem. The old
+  task cannot rescan or submit another comparison while its replacement
+  is listed.
 - A folder on one side only is one row ("Only in A, 12,345 items") that expands
   to its contents. One-sided rows follow the active sort. A Status filter (All,
   Differences, Only in A, Only in B) handles large one-sided sets.
@@ -1890,6 +1900,11 @@ through the three History reads and saves a run's note through
 `save_history_note` ([BRIDGE](BRIDGE.md) "History values"); it
 sends only a run token, an item place, a watermark, a kind, a time range, an
 opaque cursor and a note, never a location id, subject id or displayed text.
+
+The Comparison filter shows [recorded pairs](HISTORY.md#recorded-comparisons).
+The list and detail identify A and B, whether the comparison finished
+and which scans Inventory confirmed. Without a recorded end the outcome
+is unknown. Only Sync offers Open in Setup.
 
 The run list is a flat table of row-action rows (Time, Activity, Outcome,
 Folders, Items). Time uses the recorded start or, if absent, creation time,

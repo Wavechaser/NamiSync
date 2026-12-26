@@ -218,9 +218,9 @@ def scanned(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     folders: list[str] = []
     register_and_scan = inventory_workflow._register_and_scan
 
-    def spied(request_id, scope_token, binding, resolution, *rest):
+    def spied(scope_token, binding, resolution, *rest):
         folders.append(Path(resolution.root_path).name)
-        return register_and_scan(request_id, scope_token, binding, resolution, *rest)
+        return register_and_scan(scope_token, binding, resolution, *rest)
 
     monkeypatch.setattr(inventory_workflow, "_register_and_scan", spied)
     return folders

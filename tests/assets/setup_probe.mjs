@@ -892,6 +892,15 @@ async function browse() {
   pending[4].resolve([{ letter: "N", state: "late" }]);
   await flush();
   assert.equal(rows()[0].children[1].textContent, "Not responding");
+  second.setup.task_kind = "comparison";
+  second.browse.b = "Y";
+  second.replaced = true;
+  panel.render(second);
+  const compare = panel.element.querySelectorAll("button").find(button => button.textContent === "Compare");
+  assert.equal(compare.disabled, true);
+  second.replaced = false;
+  panel.render(second);
+  assert.equal(compare.disabled, false);
   panel.suspend();
 }
 

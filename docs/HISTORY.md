@@ -7,11 +7,24 @@ and event-page reads. The database supports reviewed pruning and
 
 ## Recorded comparisons
 
-D3 adds one Comparison run for each [recorded pair](WORKFLOWS.md#recording-a-comparison).
-Keep both folder contexts in A and B order. The terminal phases identify
-the two Inventory outcomes even if the comparison did not finish. Without
-a terminal record the final outcome is unknown. CLI and desktop History
-show the same distinction. Recording off and disk usage have no History run.
+One `comparison` run represents each [recorded pair](WORKFLOWS.md#recording-a-comparison).
+It stores A in `source_context` and B in `target_context`, with the
+ledger instance and originating desktop task. Each side uses the same
+observer. There are no separate Inventory runs or item receipts.
+Recording off and disk usage have no History run.
+
+The terminal phases `inventory-a` and `inventory-b` identify the two
+scan writes. Completed means Inventory confirmed the write. Incomplete
+means it was never submitted. Failed means the call gave no confirmation,
+so the ledger may have changed. A canceled or failed pair keeps both
+outcomes. A run canceled before invocation has unrun disposition and no
+writes. Without a terminal record the outcome is unknown, even if the
+last event names the second scan.
+
+A completed session published a snapshot. An incomplete `coverage`
+phase marks unread entries in that snapshot. CLI and desktop History
+show the comparison as incomplete even when both writes were confirmed.
+Audit degradation never changes a side's recording outcome.
 
 ## Active Schema-V12 Persistence Boundary
 

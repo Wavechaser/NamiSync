@@ -8,15 +8,26 @@ from itertools import chain
 from pathlib import Path
 
 from namisync.core.events import PhaseChanged
+from namisync.core.evidence import RecordingStatus
+from namisync.core.exception_graph import retire_exception_graph, retired_failure_detail
+from namisync.core.execution import TaskRecordingIssue, TaskRecordingIssueReason
+from namisync.core.integrity import RecordDisposition, matches_expected_stat
 from namisync.core.models import (
     DirRecord, EntryKind, FileRecord, IgnoreSet, Root, ScanResult, ScanWarningCode,
     UnsupportedRecord, VolumeId, unenumerated_directory_keys,
 )
 from namisync.core.pathing import lexical_absolute_path, normalize_relative_path
 from namisync.core.review import REVIEW_FACT_ROW_LIMITS, adopt_scan_result
-from namisync.core.session import Disposition, FailureDetail, OperationResult, RunContext, SessionState
+from namisync.core.session import (
+    Canceled, Disposition, FailureDetail, OperationResult, PhaseResult, PhaseStatus, RunContext, SessionState,
+)
+from namisync.db.recorder import LedgerRecorder
+from namisync.db.repositories import InventoryPresence, InventorySnapshot, LedgerRepository
 from namisync.modules.planner import metadata_equal
 from namisync.modules.scanner import WalkingScanner
+from namisync.workflows.inventory import (
+    InventoryDependencies, LocationBinding, VolumeResolutionState, _register_and_scan, resolve_binding,
+)
 from namisync.workflows.node_tree import (
     NodeTree, NodeTreeKind, _ValidatedNodeTreeMember, _build_validated_node_tree,
 )
@@ -35,16 +46,17 @@ class ComparisonSide:
     size: int | None
     modified: int | None
     attributes: int | None
+    evidence: str | None = None
 
 
-def _side(value: Observation | None) -> ComparisonSide | None:
+def _side(value: Observation | None, evidence: str | None) -> ComparisonSide | None:
     if value is None:
         return None
     if type(value) is UnsupportedRecord:
         return ComparisonSide(value.rel_path, "unreadable", None, None, None)
     return ComparisonSide(value.rel_path, "folder" if _directory(value) else "file",
                           value.size if type(value) is FileRecord else None,
-                          value.mtime_ns, value.metadata.attributes)
+                          value.mtime_ns, value.metadata.attributes, evidence)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +65,7 @@ class ComparisonRow:
     b: ComparisonSide | None
     status: str
     differences: int
+    checksums: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,8 +104,11 @@ class ComparisonRequest:
     request_id: str
     a: str
     b: str
+    record: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.record) is not bool:
+            raise TypeError("Record in Inventory must be a boolean.")
         for side in ("a", "b"):
             path = getattr(self, side)
             Root(path, side)
@@ -105,6 +121,8 @@ class ComparisonRequest:
 class ComparisonCheckpoint:
     request: ComparisonRequest
     volumes: tuple[VolumeId, VolumeId]
+    bindings: tuple[LocationBinding, ...] = ()
+    ledger_instance: str | None = None
 
 
 class _TooLarge(Exception):
@@ -147,8 +165,25 @@ def _status(a: Observation | None, b: Observation | None, granularity: int) -> s
     return "case" if case else "same"
 
 
+type _Evidence = dict[str, tuple[str, bytes | None]]
+
+
+def _evidence(file: FileRecord, row: InventorySnapshot | None, token: str) -> tuple[str, bytes | None]:
+    if row is None or row.presence is InventoryPresence.MISSING:
+        return "missing", None
+    if (row.scope_token != token or row.presence is not InventoryPresence.PRESENT
+            or row.observed is None or not matches_expected_stat(row.observed, file.stat)):
+        return "stale", None
+    if row.attestation is None:
+        return "missing", None
+    if row.invalidation is not None or not matches_expected_stat(row.attestation.subject, file.stat):
+        return "stale", None
+    return "current", row.attestation.content.digest
+
+
 def merge_comparison(
     request_id: str, a: ScanResult, b: ScanResult, admission: _Admission,
+    evidence: tuple[_Evidence, ...] = (),
 ) -> ComparisonSnapshot:
     """Merge by folded path. Unobservable subtrees cannot prove absence."""
     granularity = max(a.profile.mtime_granularity_ns, b.profile.mtime_granularity_ns)
@@ -209,22 +244,31 @@ def merge_comparison(
 
     for node in reversed(tree.nodes[1:]):
         counts[node.parent_index] += counts[node.position] + (status[node.position] != "same")
-    rows = tuple(
-        ComparisonRow(*map(_side, records.get(node.rel_path_key, (None, None))), status[i], counts[i])
-        for i, node in enumerate(tree.nodes)
-    )
-    return ComparisonSnapshot(tree, rows, granularity, admission.large,
+    rows = []
+    for i, node in enumerate(tree.nodes):
+        key = node.rel_path_key
+        left, right = records.get(key, (None, None))
+        a_status = b_status = checksums = None
+        if evidence and key not in collisions:
+            a_status, a_digest = evidence[0].get(key, (None, None))
+            b_status, b_digest = evidence[1].get(key, (None, None))
+            if a_digest is not None and b_digest is not None:
+                checksums = "agree" if a_digest == b_digest else "differ"
+        rows.append(ComparisonRow(_side(left, a_status), _side(right, b_status), status[i], counts[i], checksums))
+    return ComparisonSnapshot(tree, tuple(rows), granularity, admission.large,
                               bool(unread[0] or unread[1] or collisions))
 
 
 class ComparisonInvocation:
     def __init__(self, checkpoint: ComparisonCheckpoint, scanner: WalkingScanner,
                  resolve_volume: Callable[[str], VolumeId],
-                 publish: Callable[[str, ComparisonSnapshot], None]):
+                 publish: Callable[[str, ComparisonSnapshot], None],
+                 inventory: InventoryDependencies | None = None):
         self.resolve_volume = resolve_volume
         self.publish = publish
         self.checkpoint = checkpoint
         self.scanner = scanner
+        self.inventory = inventory
 
     def snapshot(self) -> ComparisonCheckpoint:
         return self.checkpoint
@@ -232,6 +276,8 @@ class ComparisonInvocation:
     def run(self, context: RunContext) -> OperationResult:
         request = self.checkpoint.request
         admission = _Admission(context)
+        if request.record:
+            return self._record_pair(admission)
         scans = []
         try:
             for side, path, volume in zip(("a", "b"), (request.a, request.b), self.checkpoint.volumes):
@@ -266,3 +312,95 @@ class ComparisonInvocation:
         context.checkpoint()
         self.publish(request.request_id, result)
         return OperationResult(SessionState.COMPLETED)
+
+    def _record_pair(self, admission: _Admission) -> OperationResult:
+        ctx = admission.ctx
+        request = self.checkpoint.request
+        deps = self.inventory
+        assert deps is not None
+        # A failed call may have committed. Mark it confirmed only on return,
+        # before a checkpoint, readback, second walk or recorder close can fail.
+        phases = [
+            PhaseResult(f"inventory-{side}", PhaseStatus.INCOMPLETE, 0, None, 0, None)
+            for side in ("a", "b")
+        ]
+        scans = []
+        evidence = []
+        status = SessionState.COMPLETED
+        failure = None
+        try:
+            ctx.checkpoint()
+            with LedgerRecorder(
+                deps.ledger_path, clock=deps.clock, managed_roots=(request.a, request.b),
+                database=None if deps.database is None else deps.database(),
+            ) as recorder, LedgerRepository(
+                deps.ledger_path, database=None if deps.database is None else deps.database(),
+            ) as repository:
+                if repository.ledger_instance_id() != self.checkpoint.ledger_instance:
+                    raise ValueError("The ledger changed before recording.")
+                prior_large = False
+                for binding in self.checkpoint.bindings:
+                    location = repository.find_location(binding.volume_id, binding.volume_relative_path)
+                    if location and repository.inventory_exceeds(location.location_id, _ADVISORY):
+                        prior_large = True
+                        ctx.emit(PhaseChanged("comparison-prior-large"))
+                        break
+                for i, (side, binding, path) in enumerate(zip(
+                    ("a", "b"), self.checkpoint.bindings, (request.a, request.b), strict=True,
+                )):
+                    ctx.checkpoint()
+                    resolution = resolve_binding(binding, deps.resolver)
+                    if (resolution.state is not VolumeResolutionState.RESOLVED
+                            or Path(resolution.root_path) != Path(path)
+                            or self.resolve_volume(path) != binding.volume_id):
+                        raise ValueError(f"Folder {side.upper()} is unavailable or changed.")
+                    token = f"{request.request_id}:{side}"
+                    command = _register_and_scan(
+                        token, binding, resolution, (), (), ctx, deps, recorder, admission,
+                        phase=None if prior_large or admission.large else f"compare-{side}",
+                    )
+                    scan = command.scan
+                    if any(w.code in (ScanWarningCode.ROOT_UNAVAILABLE, ScanWarningCode.VOLUME_UNAVAILABLE)
+                           for w in scan.warnings):
+                        raise ValueError(f"Folder {side.upper()} is unavailable or changed.")
+                    ctx.checkpoint()
+                    name = phases[i].phase
+                    phases[i] = PhaseResult(name, PhaseStatus.FAILED, 0, None, 0, None)
+                    recorded = recorder.record_inventory(command)
+                    if recorded.disposition is not RecordDisposition.APPLIED:
+                        raise RuntimeError("Inventory did not confirm the scan.")
+                    phases[i] = PhaseResult(name, PhaseStatus.COMPLETED, recorded.observed_count, None, 0, None)
+                    ctx.checkpoint()
+                    rows = {row.rel_path_key: row for row in repository.get_inventory(
+                        command.location_id, (file.rel_path for file in scan.files),
+                    )}
+                    evidence.append({f.rel_path_key: _evidence(f, rows.get(f.rel_path_key), token)
+                                     for f in scan.files})
+                    del rows
+                    scans.append(scan)
+            ctx.checkpoint()
+            result = merge_comparison(request.request_id, *scans, admission, tuple(evidence))
+            ctx.checkpoint()
+            if result.unread:
+                phases.append(PhaseResult("coverage", PhaseStatus.INCOMPLETE, 0, None, 0, None))
+            self.publish(request.request_id, result)
+        except Canceled as error:
+            retire_exception_graph(error)
+            status = SessionState.CANCELED
+        except _TooLarge as error:
+            retire_exception_graph(error)
+            status = SessionState.FAILED
+            failure = FailureDetail("ComparisonLimit",
+                                    f"More than {_LIMIT:,} entries. Choose a smaller folder to compare.")
+        except Exception as error:
+            status = SessionState.FAILED
+            failure = retired_failure_detail(error)
+        issues = tuple(
+            TaskRecordingIssue(TaskRecordingIssueReason.FINAL_FLUSH_FAILED,
+                               f"Inventory could not confirm folder {phase.phase[-1].upper()}.")
+            for phase in phases if phase.status is PhaseStatus.FAILED
+        )
+        return OperationResult(
+            status, canceled=status is SessionState.CANCELED, phases=tuple(phases), error=failure,
+            recording=RecordingStatus.DEGRADED if issues else RecordingStatus.OK, recording_issues=issues,
+        )

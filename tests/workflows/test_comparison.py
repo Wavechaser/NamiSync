@@ -5,14 +5,16 @@ from uuid import uuid4
 
 import pytest
 
+from namisync.core.integrity import VerificationInvalidation, VerificationInvalidationReason
 from namisync.core.models import (
     DirRecord, EntryKind, MetadataSnapshot, Root, ScanWarning, ScanWarningCode,
     UnsupportedReason, UnsupportedRecord,
 )
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.session import SessionState
+from namisync.db.repositories import InventoryPresence, InventorySnapshot
 from namisync.workflows import comparison
-from _db_fixtures import _file, _scan
+from _db_fixtures import NOW, _file, _scan, attestation
 
 
 class _Context:
@@ -85,6 +87,25 @@ def test_coverage_is_local_and_missing_observations_below_unknown_folders_are_no
     root = replace(_scan(None, (), complete=False),
                    warnings=(ScanWarning(ScanWarningCode.ENUMERATION_ERROR, ""),))
     assert all(row.status == "unreadable" for path, row in _merge(root, b).items() if path)
+
+
+def test_current_evidence_requires_exact_subject_live_scope_and_no_invalidation():
+    file = _file("one", 1)
+    valid = InventorySnapshot(
+        "1", 1, file.rel_path, file.rel_path_key, EntryKind.FILE, InventoryPresence.PRESENT, file.stat,
+        attestation(file.stat), NOW, NOW, "current", None, None, None, None, None,
+    )
+    assert comparison._evidence(file, valid, "current") == ("current", valid.attestation.content.digest)
+    assert comparison._evidence(file, None, "current") == ("missing", None)
+    assert comparison._evidence(file, replace(valid, presence=InventoryPresence.MISSING), "current") == ("missing", None)
+    for stale in (
+        replace(valid, scope_token="previous"),
+        replace(valid, observed=_file("one", 2).stat),
+        replace(valid, attestation=attestation(_file("one", 2).stat)),
+        replace(valid, attestation=attestation(replace(file.stat, mtime_ns=file.stat.mtime_ns + 1))),
+        *(replace(valid, invalidation=VerificationInvalidation(NOW, reason)) for reason in VerificationInvalidationReason),
+    ):
+        assert comparison._evidence(file, stale, "current") == ("stale", None)
 
 
 def test_comparison_crossings():

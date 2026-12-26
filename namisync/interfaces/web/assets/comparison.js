@@ -8,7 +8,7 @@ import { createReviewDetails } from "./review_details.js";
 import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
 import { currentSnapshot, form, sessionReleased, sessionState, stopAttempt } from "./task_record.js";
-import { taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
+import { comparisonRecording, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
 
 const COLUMNS = [
   ["filename", "Name", 9], ["status", "Status", 8], ["a-size", "A size", 5],
@@ -136,10 +136,10 @@ export function createComparisonPanel(callbacks, detailsState) {
     cancel.hidden = !live;
     cancel.disabled = !taskCanStop(task) && !stop?.recovery?.canCheck;
     renderText(cancel, stop?.recovery?.canCheck ? "Check cancellation" : "Cancel");
-    rescan.disabled = Boolean(info.setup.closePending || model.attempt && !check);
+    rescan.disabled = Boolean(info.replaced || info.setup.closePending || model.attempt && !check);
     renderText(rescan, check ? "Check outcome" : "Rescan");
     send.hidden = !completed;
-    send.disabled = Boolean(model.attempt || info.setup.closePending);
+    send.disabled = Boolean(info.unclosedNotice || model.attempt || info.setup.closePending);
     toggle.hidden = content.hidden = view === null;
     reload.hidden = !error;
     toggle.disabled = visit.busy || !visit.page;
@@ -151,8 +151,13 @@ export function createComparisonPanel(callbacks, detailsState) {
     const progress = currentSnapshot(task);
     renderText(message, [
       view ? differences(view.differences) + " · Metadata only" : completed ? "Opening comparison…" : digest.detail,
+      model.setup.record && progress?.terminal_result ? comparisonRecording(progress.terminal_result) : null,
+      wording(info.keptNotice), wording(info.unclosedNotice),
+      ...digest.warnings.full, ...digest.liveWarnings.full,
       view?.unread ? "Some entries could not be read." : null,
       view?.large || progress?.phase === "comparison-large" ? LARGE : null,
+      live && progress?.phase === "comparison-prior-large"
+        ? "Inventory previously held over 120,000 entries. A smaller folder may avoid the 150,000 limit." : null,
       wording(stop?.recovery?.message ?? stop?.refusal ?? info.setup.startNotice), error, note,
     ].filter(Boolean).join(" "));
     if (view) {
@@ -188,11 +193,13 @@ export function createComparisonPanel(callbacks, detailsState) {
       details.setTitle("Item details");
       details.setStatus(STATUS[item.status]);
       details.paint(() => {
+        if (item.checksums) details.fact("Current checksums", item.checksums === "agree" ? "Agree" : "Differ");
         for (const side of ["A", "B"]) {
           const value = item[side.toLowerCase()];
           details.fact(side, value?.path ?? (item.status === "unreadable" ? "Unknown" : "Absent"), {filesystem:true, block:true});
           if (!value) continue;
           details.fact("Type", value.kind);
+          if (value.evidence) details.fact("Checksum", {current:"Current", missing:"Missing", stale:"Stale"}[value.evidence]);
           if (value.size !== null) details.fact("Size", value.size + (value.size === "1" ? " byte" : " bytes"));
           if (value.modified !== null) details.fact("Modified", modified(value.modified) + " (" + value.modified + " ns)");
           if (value.attributes !== null) details.fact("Attributes", "0x" + value.attributes.toString(16));

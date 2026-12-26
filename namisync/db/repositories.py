@@ -1233,6 +1233,15 @@ class LedgerRepository:
         finally:
             self._connection.rollback()
 
+    def inventory_exceeds(self, location_id: int, rows: int) -> bool:
+        """Bound a prior-population hint to one location's first rows + 1 keys."""
+        require_safe_int(location_id, "location id")
+        require_safe_int(rows, "inventory rows")
+        return self._connection.execute(
+            "SELECT 1 FROM inventory WHERE location_id = ? LIMIT 1 OFFSET ?",
+            (location_id, rows),
+        ).fetchone() is not None
+
     def read_location_counts(self, location_id: int) -> LocationCounts | None:
         """One location's rows by Inventory's states and its mappings, in one snapshot.
 

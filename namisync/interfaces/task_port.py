@@ -188,10 +188,12 @@ class TaskSetupLocationView:
 def released_run_facts(
     kind: str, state: str, disposition: str, audit: str, request_id: str,
     execution_run: str | None, last_run: str | None, degraded: bool,
-    lost: str | None, *, checked_files: bool,
+    lost: str | None, *, checked_files: bool, recorded_comparison: bool = False,
 ) -> tuple[str | None, bool, str | None]:
     """B9 links prefer an execution that ran, then the latest run of the task."""
-    if disposition != "ran" or kind in (PLAN_KIND, COMPARISON_KIND) or (kind == INVENTORY_KIND and state == "canceled"):
+    if kind == COMPARISON_KIND:
+        return (request_id, audit == "degraded", lost) if recorded_comparison else (last_run, degraded, lost)
+    if disposition != "ran" or kind == PLAN_KIND or (kind == INVENTORY_KIND and state == "canceled"):
         return last_run, degraded, lost
     if kind != EXECUTION_KIND:
         if audit == "degraded":
@@ -252,8 +254,11 @@ class TaskSetupSnapshotView:
     plan_again: PlanAgainReadinessView | None = None
     # Whether the host would open an Edit setup draft of this task now.
     can_edit: bool = False
+    record: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.record) is not bool or self.record and self.task_kind != COMPARISON_KIND:
+            raise TypeError("Setup recording choice is invalid")
         if type(self.can_edit) is not bool:
             raise TypeError("Setup snapshot edit availability is invalid")
         if self.setup_state not in {"default", "frozen"}:
@@ -311,8 +316,11 @@ class TaskStartOutcome:
     task_kind: str
     folders: tuple[TaskSetupLocationView, ...]
     unsaved: bool = False
+    record: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.record) is not bool or self.record and self.task_kind != COMPARISON_KIND:
+            raise TypeError("task recording choice is invalid")
         if type(self.start) is not TaskStartView:
             raise TypeError("task start outcome has invalid identity")
         if type(self.unsaved) is not bool or self.unsaved and self.task_kind != PLAN_KIND:
@@ -764,7 +772,7 @@ class TaskLifecyclePort(Protocol):
     ) -> TaskStartView | TaskStartOutcome: ...
 
     def start_task_comparison(
-        self, task_id: str, session_id: str | None, a: str, b: str, *,
+        self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,
         command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView | TaskStartOutcome: ...
 

@@ -80,6 +80,7 @@ from _command_catalog import COMMAND_POLICY
 from _db_fixtures import NOW, FakeClock, replace_ledger_instance, stored_ledger_instance
 from _released_fixture import copy_released_pair
 from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
+from tests.interfaces.web._drain_fixtures import _release_terminal, _wait_terminal_snapshot
 
 PROJECT_ROOT = Path(__file__).parents[3]
 OPEN = ReadinessContext(CommandPhase.OPEN, 7)
@@ -1039,6 +1040,26 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
         replies["released"] = {"list": released, "items": [
             _items(dispatcher, run["run_token"]) for run in released["page"]["runs"]
         ]}
+    pair_ledger, pair_history = _databases(tmp_path / "pair")
+    with NamiSyncService(pair_ledger, pair_history) as service:
+        registry = TaskRegistry(service)
+        a, b = tmp_path / "A", tmp_path / "B"
+        a.mkdir()
+        b.mkdir()
+        task = registry.create_task_shell("7" * 32)
+        run = registry.start_comparison(
+            task.task_id, None, str(a), str(b), True, command_id="8" * 32,
+            wire_intent=("comparison", task.task_id, None, str(a), str(b), True),
+        )
+        _wait_terminal_snapshot(registry, run.task_id, run.session_id)
+        _release_terminal(registry, run.task_id, run.session_id)
+        dispatcher = _dispatcher(registry)
+        replies["comparison"] = {
+            "list": _list(dispatcher, "comparison"),
+            "detail": _call(dispatcher, "read_history_run", {"run_token": run.request_id}),
+        }
+        registry.close_task(run.task_id, run.session_id)
+        registry.begin_close()
     replies["located"] = _located_replies(tmp_path / "located")
     counted_ledger, counted_history = _databases(tmp_path / "counted")
     _record_count_runs(counted_history, counted_ledger, stored_ledger_instance(counted_ledger))

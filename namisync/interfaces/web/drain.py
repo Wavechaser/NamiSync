@@ -387,6 +387,7 @@ class _TaskState:
     # Only bulk close reads this. An answer to a check also answers a scan.
     lost_inventory_audit: Literal["scan", "check"] | None = None
     comparison: ComparisonReview | None = None
+    recorded_comparison: bool = False
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
@@ -1244,7 +1245,7 @@ class TaskRegistry:
             can_edit = self._setup_editable_locked(task)
         return TaskSetupSnapshotView(
             "frozen", setup.task_kind, source, target, root,
-            setup.options, setup.plan_again, can_edit,
+            setup.options, setup.plan_again, can_edit, task.recorded_comparison,
         )
 
     def edit_task_setup(
@@ -1310,10 +1311,10 @@ class TaskRegistry:
             ),
         )
 
-    def start_comparison(self, task_id, session_id, a, b, *, command_id, wire_intent):
+    def start_comparison(self, task_id, session_id, a, b, record, *, command_id, wire_intent):
         def start(factory):
             return self._lifecycle.start_task_comparison(
-                task_id, session_id, a, b, command_id=command_id,
+                task_id, session_id, a, b, record, command_id=command_id,
                 signature=wire_intent, delivery_factory=factory,
             )
 
@@ -1526,7 +1527,7 @@ class TaskRegistry:
     def _note_run_locked(task: _TaskState, record: SessionRecordView) -> None:
         """Note a released session's run for a later replacement or bulk close.
 
-        A plan and a canceled scan are no run, nor is what never started.
+        Recorded comparisons keep their run even on cancellation.
         """
 
         execution = task.execution_summary
@@ -1536,6 +1537,7 @@ class TaskRegistry:
             else task.restored_execution_run,
             task.last_run_token, task.run_degraded, task.lost_inventory_audit,
             checked_files=record.result.integrity != "not-run",
+            recorded_comparison=task.recorded_comparison,
         )
 
     def comparison_blocker(self, task_id: str, session_id: str) -> str | None:
@@ -3119,6 +3121,7 @@ class TaskRegistry:
             if type(candidate) is TaskStartOutcome:
                 assert provisional is not None
                 provisional.setup_folders = candidate.folders
+                provisional.recorded_comparison = candidate.record
                 provisional.unsaved = candidate.unsaved
                 provisional.task_kind = candidate.task_kind
                 provisional.request_id = candidate.start.request_id
@@ -3169,6 +3172,7 @@ class TaskRegistry:
             task.plan_request_id = result.request_id if task.task_kind == "sync-plan" else None
             task.session_kind = task.task_kind
             task.setup_folders = candidate.folders
+            task.recorded_comparison = candidate.record
             task.unsaved = candidate.unsaved
             task.start_response_ids.add(command_id)
             task.transition = False

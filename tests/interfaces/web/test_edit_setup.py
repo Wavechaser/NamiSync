@@ -237,7 +237,9 @@ def test_the_record_outlives_whatever_its_session_came_to(
         record = desktop.record(start)
         assert (record.task_kind, record.options) == (kind, OPTIONS if kind == "sync-plan" else None)
         # Volume identity and path only: no mount, no drive letter, no ledger id.
-        assert [field.name for field in fields(record)] == ["task_kind", "folders", "options", "comparison_id"]
+        assert [field.name for field in fields(record)] == [
+            "task_kind", "folders", "options", "comparison_id", "comparison_family",
+        ]
         assert record.comparison_id is None
         for name, folder in zip(folders, record.folders, strict=True):
             assert [field.name for field in fields(folder)] == ["volume_id", "relative_path"]

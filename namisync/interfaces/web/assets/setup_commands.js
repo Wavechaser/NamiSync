@@ -228,8 +228,9 @@ export function createSetupCommands({
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
     const batchBlockReason = batchTaskBlockReason(task.id);
     const restored = !form.draft && task.snapshot.restoreState != null && task.snapshot.restoreState !== "check";
-    const replaced = restored && replacedBy(task) !== null;
+    const replaced = (restored || form.setup.task_kind === "comparison") && replacedBy(task) !== null;
     return Object.freeze({
+      replaced,
       restored: restored ? {
         opening: canOpenSavedTask(task),
         guidance: restoredGuidance(task, replaced),
@@ -330,7 +331,7 @@ export function createSetupCommands({
       editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
       mode: comparison ? "browse" : inventory ? "inventory" : "sync-plan",
       browse: { a: comparison ? snapshot.source.display : "", b: comparison ? snapshot.target.display : "",
-        storage: "", home: !comparison, actionMessage: null },
+        record: comparison && snapshot.record, storage: "", home: !comparison, actionMessage: null },
       revision: 0,
       attempt: null,
       actionMessage: null,
@@ -776,17 +777,18 @@ export function createSetupCommands({
     if (form.attempt !== null) return retryFormAttempt(form, form.attempt.kind);
     if (blocked(task, "comparison")) return;
     const {a, b} = rescan ? {a: form.setup.source.display, b: form.setup.target.display} : form.browse;
+    const record = rescan ? form.setup.record : form.browse.record;
     if (!a || !b) return;
     form.browse.actionMessage = null;
     if (task.snapshot.taskKind === null) {
       const attempt = beginFormAttempt(task, form, "comparison");
-      if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startComparison(task.id, null, a, b, delayed));
+      if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startComparison(task.id, null, a, b, record, delayed));
       return;
     }
     if (task.snapshot.taskKind !== "comparison" || replacedBy(task) !== null) return;
     const attempt = beginFormAttempt(task, form, "replace");
     if (!attempt) return;
-    attempt.comparison = {a, b};
+    attempt.comparison = {a, b, record};
     attempt.view = nav.view.token;
     if (!sessionReleased(task)) {
       attempt.waiting = attempt.dispatched = true;
@@ -1351,7 +1353,8 @@ export function createSetupCommands({
         renderTasks();
       };
       result = attempt.comparison
-        ? await startComparison(task.id, attempt.sessionId, attempt.comparison.a, attempt.comparison.b, delayed)
+        ? await startComparison(task.id, attempt.sessionId, attempt.comparison.a, attempt.comparison.b,
+          attempt.comparison.record, delayed)
         : await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, delayed);
     } catch (error) {
       const uncertain = error instanceof StartPlanUncertainError;

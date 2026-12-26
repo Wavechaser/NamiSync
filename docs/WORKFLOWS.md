@@ -209,19 +209,31 @@ the task closes, including retirement after replacement.
 
 ### Recording a comparison
 
-D3 binds Record in Inventory to a comparison at submission. It defaults
-off. There is no mode that reads the ledger without recording. Only when
-on, give the size advisory before scanning if a prior recorded count on
-either side exceeds 120,000. Keep the live advisory in both modes.
+Record in Inventory defaults off. Submission freezes the choice. When
+enabled, bind both literal roots through Inventory, check database placement
+and capture the ledger instance. Under the recorder's shared claim, check
+that instance before reading either location. Before either walk, probe
+each known location for a 120,001st Inventory row. This advisory about
+earlier records never sets the live size flag or suppresses a live warning.
 
-Use ordinary Inventory admission, scans and recording for each side.
-Refresh observed times and last-used paths. Preserve each completed write
-on cancellation or failure. Report an incomplete comparison and identify
-each side's recording outcome, including uncertainty. Reuse the observations
-for the tree. Details shows evidence status and whether two current
-checksums agree or differ. No checksum column, hashing or adoption.
-The [History run](HISTORY.md#recorded-comparisons) is independent of ledger
-success.
+Revalidate the literal path and volume before each full Inventory scan.
+Use Inventory's registration and recording command for the observed
+times, location paths and missing coverage. Each side commits independently
+under its own scope token, even for the same location. Capture each
+confirmation before readback or another cancellation point. Cancellation,
+readback failure or an oversized union preserves every confirmed write.
+An oversized recorded comparison fails without publishing a view.
+The [History run](HISTORY.md#recorded-comparisons) is independent of
+ledger success.
+
+Reuse the same scans for the tree. Read back only each scan's file keys
+before starting the next side. A current checksum requires a present row
+in that scope, an observation and attestation matching the fresh stat
+under `matches_expected_stat`, and no invalidation. A missing row or
+checksum supplies no evidence. Stale evidence cannot establish agreement
+or disagreement. Suppress evidence for ambiguous keys. Retain only the
+status and pair verdict for Details. No hashing, adoption or changes to
+the metadata comparison.
 
 ## Plan Session
 

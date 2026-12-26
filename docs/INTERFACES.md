@@ -1664,11 +1664,18 @@ desktop (`DesktopGuidance`, `desktop_history`).
 The [comparison workflow](WORKFLOWS.md#folder-comparison) starts in a
 blank rail slot. Its task and session kind is `comparison`. The service
 submits the recording-off scan without opening databases, making a
-recovery admission or allocating a History link. Keep only the two
-submitted display paths in Setup. A task Setup read is sufficient to
+recovery admission or allocating a History link. Setup keeps the two
+submitted display paths and recording switch. A task Setup read is sufficient to
 reopen it. Visiting Browse and sending those paths to a new Sync draft
 must avoid default recents reads and automatic location admission.
 Ordinary Sync admission still applies to the editable draft.
+
+With recording enabled, the submission goes through the ledger restore
+gate. The service passes the originating task id to the synchronous
+[History observer](HISTORY.md#recorded-comparisons). Each replacement
+inherits the origin in memory, including a comparison with recording
+off. Neither choice saves a recovery task. A replacement keeps the prior
+task when its audit was degraded. Its new task explains why.
 
 The registry releases the observed terminal session before opening
 the read-only view. Release carries the snapshot's unread flag through

@@ -398,7 +398,7 @@ const comparing = {
   ...summary(), session_id:"a".repeat(32), request_id:"3".repeat(32), session_state:"active",
   session_kind:"comparison", task_kind:"comparison",
 };
-const comparisonForm = () => ({...defaultSnapshot(), setup_state:"started", task_kind:"comparison",
+const comparisonForm = () => ({...defaultSnapshot(), setup_state:"frozen", task_kind:"comparison", record:true,
   source:{display:"C:\\A"}, target:{display:"C:\\B"}, options:null});
 
 cases.set("comparison-lost", async () => {
@@ -408,15 +408,18 @@ cases.set("comparison-lost", async () => {
   h.callbacks.editBrowse("a", "C:\\B");
   h.callbacks.editBrowse("b", "C:\\A");
   h.callbacks.swapBrowse();
+  assert.equal(h.model.browse.record, false);
+  h.callbacks.editBrowse("record", true);
   h.startComparison = async (...args) => {
-    submitted.push(args.slice(0,4));
+    submitted.push(args.slice(0,5));
     h.snapshot = comparisonForm();
     h.listTasks = async () => ({tasks:[comparing]});
     throw new h.StartPlanUncertainError();
   };
   await h.callbacks.compare();
   await until(() => h.model?.setup.task_kind === "comparison", "accepted start recovered in list");
-  assert.deepEqual(submitted, [[TASK_A, null, "C:\\A", "C:\\B"]]);
+  assert.deepEqual(submitted, [[TASK_A, null, "C:\\A", "C:\\B", true]]);
+  assert.equal(h.model.browse.record, true);
   assert.equal(h.model.browse.home, false);
   assert.equal(h.drains.length, 1);
   assert.equal(called(h, "admit").length, 0);
@@ -432,12 +435,13 @@ cases.set("comparison-resubmit", async () => {
     predecessor:{task_id:TASK_A, run_token:null, kept:null}};
   h.listTasks = async () => ({tasks:[canceled]});
   h.startComparison = async (...args) => {
-    submitted.push(args.slice(0,4));
+    submitted.push(args.slice(0,5));
     h.listTasks = async () => ({tasks:[child]});
     throw new h.StartPlanUncertainError();
   };
   h.callbacks.browseHome(true);
   h.callbacks.swapBrowse();
+  h.callbacks.editBrowse("record", false);
   await h.callbacks.compare();
   assert.deepEqual(called(h, "stop"), [["stop", TASK_A, comparing.session_id]]);
   const ended = terminalSnapshot(TASK_A, comparing.session_id, 2);
@@ -447,7 +451,7 @@ cases.set("comparison-resubmit", async () => {
   assert.deepEqual(submitted, [], "wait for release");
   h.drains.at(-1).args[5](TASK_A, comparing.session_id);
   await until(() => h.task?.id === TASK_B, "replacement reconciled from list");
-  assert.deepEqual(submitted, [[TASK_A, comparing.session_id, "C:\\B", "C:\\A"]]);
+  assert.deepEqual(submitted, [[TASK_A, comparing.session_id, "C:\\B", "C:\\A", false]]);
   assert.equal(h.confirmations.length, 0);
   assert.equal(old.snapshot.sessionReleased, true);
 });
@@ -501,6 +505,16 @@ cases.set("comparison-view", async () => {
   respond(0, "retired", "obsolete");
   await turns();
   assert.ok(rows.textContent.startsWith("first"), panel.element.textContent);
+  const kept = cause("replace_kept_audit");
+  const originalView = h.railViews.get(TASK_A);
+  panel.render(h.task, {...originalView, keptNotice:kept});
+  assert.ok(panel.element.textContent.includes(wording(kept)));
+  panel.render(h.task, {...originalView, replaced:true});
+  const rescan = panel.element.querySelectorAll("button").find(button => button.textContent === "Rescan");
+  assert.equal(rescan.disabled, true);
+  show();
+  assert.equal(rescan.disabled, false);
+  assert.ok(!panel.element.textContent.includes(wording(kept)));
   rows.dispatch("focus");
   assert.equal(details[0].node, "first");
   const walk = item => [item, ...item.children.flatMap(walk)];

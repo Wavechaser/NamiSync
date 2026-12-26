@@ -175,7 +175,7 @@ from namisync.modules.preflight import LocalObservationFileSystem, observe, pref
 from namisync.modules.scanner import NativeScannerBackend, WalkingScanner
 from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_copy
 
-from .comparison import ComparisonCheckpoint, ComparisonInvocation, ComparisonRequest, ComparisonSnapshot
+from .comparison import COMPARISON_KIND, ComparisonCheckpoint, ComparisonInvocation, ComparisonRequest, ComparisonSnapshot
 from .inventory import (
     IntegrityDependencies,
     IntegrityRequest,
@@ -395,7 +395,7 @@ _INTEGRITY_KINDS = {
 }
 # The activity kinds History records a run as, in the order a filter offers them.
 HISTORY_ACTIVITY_KINDS = (
-    "sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
+    "sync", COMPARISON_KIND, INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
     RESTORE_KIND,
     RESET_KIND,
     PRUNE_KIND,
@@ -2681,13 +2681,29 @@ class LocalWorkflowRuntime:
         except (OSError, ValueError) as error:
             raise ValueError("Choose two available folders.") from error
         resources = tuple(sorted(("volume", _volume_resource_key(v)) for v in set(volumes)))
-        return WorkflowPreparation(ComparisonCheckpoint(request, volumes), resources)
+        checkpoint = ComparisonCheckpoint(request, volumes)
+        if request.record:
+            bindings = tuple(
+                bind_inventory_request(
+                    InventoryRequest(request.request_id, root_path=path),
+                    ledger_path=self.ledger_path, backend=self._scanner_backend,
+                    resolver=self._mounted_volume_resolver, database=self._database,
+                ).binding
+                for path in (request.a, request.b)
+            )
+            if tuple(b.volume_id for b in bindings) != volumes:
+                raise ValueError("A folder changed while starting the comparison.")
+            self._validate_database_roots((request.a, request.b))
+            self._ensure_database_contracts()
+            checkpoint = ComparisonCheckpoint(request, volumes, bindings, self._ledger_instance_id())
+        return WorkflowPreparation(checkpoint, resources)
 
     def open_comparison(self, checkpoint: object) -> ComparisonInvocation:
         self._require_open()
         if type(checkpoint) is not ComparisonCheckpoint:
             raise TypeError("comparison requires ComparisonCheckpoint")
-        return ComparisonInvocation(checkpoint, self._scanner, self._resource_resolver, self._save_comparison)
+        return ComparisonInvocation(checkpoint, self._scanner, self._resource_resolver, self._save_comparison,
+                                    self._inventory_deps)
 
     def _save_comparison(self, request_id: str, snapshot: ComparisonSnapshot) -> None:
         with self._lock:
@@ -2836,6 +2852,20 @@ class LocalWorkflowRuntime:
             # differ from the dispatcher's start just before publication.
             record = SessionRecord._from_stored(replace(record.stored, started_at=None), checkpoint)
             return self._stamped_observer(roots, record, self._held_context(checkpoint))
+        if record.kind == COMPARISON_KIND:
+            if type(checkpoint) is not ComparisonCheckpoint:
+                raise TypeError("comparison history requires its typed checkpoint")
+            pair = checkpoint.request
+            if not pair.record:
+                return None
+            return self._stamped_observer(
+                (pair.a, pair.b), record,
+                HistoryContext(
+                    run_token=pair.request_id, host_key=self.host_key, activity_kind=COMPARISON_KIND,
+                    source_context=pair.a, target_context=pair.b, ledger_instance_id=checkpoint.ledger_instance,
+                    family_id=self._desktop_family.get(),
+                ),
+            )
         if record.kind == EXECUTION_KIND:
             if type(checkpoint) is not ExecutionCheckpoint:
                 raise TypeError("execution history requires its typed checkpoint")

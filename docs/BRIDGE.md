@@ -970,7 +970,7 @@ enforce this association. The field grants no control over another session.
 
 Sync tasks retain their original `plan_request_id` while `request_id`,
 `session_id` and `session_kind` describe current activity. `TaskSessionKind` is
-`sync-plan`, `sync-execution`, `inventory`, `baseline`, `verify` or `rebaseline`;
+`sync-plan`, `sync-execution`, `comparison`, `inventory`, `baseline`, `verify` or `rebaseline`;
 it is null exactly when the session ID is null. Inventory
 tasks have no Plan request. Plan reads resolve original identity, including
 after auxiliary starts; retained Plan summaries identify the original execution.
@@ -1353,8 +1353,9 @@ The Browse picker returns null on cancel or nonempty Unicode text up to
 authority. The next operation must admit its own inputs.
 
 For [comparison](INTERFACES.md#folder-comparison), `start_comparison`
-takes a command id, task id, session id and literal paths `a` and `b`
-under the path bound above. A null session starts the existing shell.
+takes a command id, task id, session id, literal paths `a` and `b`
+under the path bound above and a required boolean `record`. The switch
+participates in receipt identity. A null session starts the existing shell.
 A released session names the comparison being replaced. The observed
 start receipt names a new task only in the replacement case. Never
 repeat the start after transport failure. `comparison_blocker` takes the
@@ -1370,7 +1371,10 @@ total, difference count, unread and advisory flags and timestamp tolerance.
 nullable anchor. `get_comparison_detail` takes the task id, expected
 revision and node id. Both require the current revision. Size and
 timestamp values use decimal strings or null. Details can return
-both relative spellings. The [view](PRESENTATION.md#views-windows-and-selection)
+both relative spellings. Each side's `evidence` is null or a file
+checksum status (`current`, `missing`, `stale`). Only two current
+checksums supply a non-null `checksums` verdict (`agree` or `differ`).
+The [view](PRESENTATION.md#views-windows-and-selection)
 exposes no selection.
 
 `read_volumes` accepts no path or letter. Volume and picker commands forbid a command id
@@ -1444,8 +1448,10 @@ fit the existing 8 MiB direct-response bound before insertion or eviction. The s
 an oversized follow-up request.
 
 `SetupSnapshot` has exactly `setup_state` (default or frozen), `task_kind`,
-`source`, `target`, `root`, `options`, `plan_again` and `can_edit`. A root is null or
-`{display}`, text only: a started task's folders carry no ledger id. Task kind is null, sync-plan or inventory, and options
+`source`, `target`, `root`, `options`, `plan_again` and `can_edit`, plus
+the frozen boolean `record` only for `comparison`. A comparison puts A
+and B in source and target and has no Sync options. A root is null or
+`{display}`, text only: a started task's folders carry no ledger id. Task kind is null, sync-plan, comparison or inventory, and options
 are null or `SetupOptions`. Inventory has only a root and no sync options.
 `can_edit` is the desktop's own answer to whether `edit_setup` opens this task's
 Setup, false for a default; the page may only withhold it further. It means only
@@ -1599,10 +1605,12 @@ The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `save_history_note`, at the end of this section, is the only History command
 here that writes.
-`ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
+`ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `comparison`, `inventory`,
 `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`, `prune`).
-The activity filter accepts null for all, one kind, or an array of 2–10
+The activity filter accepts null for all, one kind, or an array of 2–11
 unique kinds. A run must match any one selected kind before paging.
+[Comparison runs](HISTORY.md#recorded-comparisons) require both folder
+contexts and have no location subject.
 `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
 UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the

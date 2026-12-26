@@ -217,7 +217,7 @@ const PRESETS_LIMIT = 32;
 const PRESET_NAME_CHARACTERS = 64;
 const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
-const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
+const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "comparison", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 export const HISTORY_NOTE_CHARACTERS = 256;
 const HISTORY_NOTE_INGRESS_UNITS = 1024;
@@ -511,11 +511,11 @@ export function startPlan(taskId, sourceId, targetId, options, onDelayed = null)
   }), "start_plan", START_PLAN_TIMEOUT_MS, onDelayed);
 }
 
-export function startComparison(taskId, sessionId, a, b, onDelayed = null) {
+export function startComparison(taskId, sessionId, a, b, record, onDelayed = null) {
   requireTaskId(taskId, "startComparison");
   if ((sessionId !== null && (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)))
-      || !isBoundedPath(a) || !isBoundedPath(b)) throw new TypeError("Comparison needs two folder paths");
-  return submitStart(Object.freeze({task_id: taskId, session_id: sessionId, command_id: mintId(), a, b}),
+      || !isBoundedPath(a) || !isBoundedPath(b) || typeof record !== "boolean") throw new TypeError("Invalid comparison");
+  return submitStart(Object.freeze({task_id: taskId, session_id: sessionId, command_id: mintId(), a, b, record}),
     "start_comparison", START_PLAN_TIMEOUT_MS, onDelayed);
 }
 
@@ -954,13 +954,16 @@ export function getComparisonWindow(taskId, revision, offset, limit, anchor = nu
 export function getComparisonDetail(taskId, revision, nodeId) {
   requireTaskId(taskId, "getComparisonDetail");
   if (!isNonnegativeInteger(revision) || !isNodeId(nodeId)) throw new TypeError("Invalid comparison item");
-  const side = item => item === null || (isExactObject(item, ["path", "kind", "size", "modified", "attributes"])
+  const side = item => item === null || (isExactObject(item, ["path", "kind", "size", "modified", "attributes", "evidence"])
+    && (item.evidence === null || (item.kind === "file" && ["missing", "stale", "current"].includes(item.evidence)))
     && isBoundedPath(item.path) && ["file", "folder", "unreadable"].includes(item.kind)
     && isNullableNonnegativeInteger(item.attributes) && [item.size, item.modified].every(n => n === null || isScalar64(n)));
   return inventoryRead("get_comparison_detail", {task_id: taskId, expected_revision: revision, node_id: nodeId},
-    value => isExactObject(value, ["view_revision", "node_id", "status", "differences", "a", "b"])
+    value => isExactObject(value, ["view_revision", "node_id", "status", "differences", "a", "b", "checksums"])
       && value.node_id === nodeId && value.view_revision === revision && isNonnegativeInteger(value.differences)
-      && COMPARISON_STATES.includes(value.status) && side(value.a) && side(value.b));
+      && COMPARISON_STATES.includes(value.status) && side(value.a) && side(value.b)
+      && (value.a?.evidence === "current" && value.b?.evidence === "current"
+        ? ["agree", "differ"].includes(value.checksums) : value.checksums === null));
 }
 
 export function openInventoryView(taskId) {
@@ -2065,6 +2068,10 @@ function validateUnfinishedRun(run) {
 // a ledger's does; its source is the backup file and its target, if any, the
 // kept file of the database replaced.
 function validateRestoreRun(run) {
+  if (run.activity_kind === "comparison") {
+    return run.subject_kind === null && run.subject_id === null
+      && isBoundedPath(run.source_context) && isBoundedPath(run.target_context);
+  }
   if (run.activity_kind === "reset") {
     return run.subject_kind === "database" && isOneOf(run.subject_id, DATABASE_ROLES)
       && run.source_context !== null && run.target_context === null;
@@ -3062,7 +3069,9 @@ function validateRecentLocation(value) {
 }
 
 function validateSetupSnapshot(value) {
-  if (!isExactObject(value, ["setup_state", "task_kind", "source", "target", "root", "options", "plan_again", "can_edit"])) return false;
+  const keys = ["setup_state", "task_kind", "source", "target", "root", "options", "plan_again", "can_edit"];
+  if (value?.task_kind === "comparison") keys.push("record");
+  if (!isExactObject(value, keys)) return false;
   if (typeof value.can_edit !== "boolean") return false;
   if (!["default", "frozen"].includes(value.setup_state)
       || (value.task_kind !== null && !TASK_KINDS.includes(value.task_kind))) return false;
@@ -3079,7 +3088,7 @@ function validateSetupSnapshot(value) {
       && value.options !== null;
   }
   if (value.task_kind === "comparison") {
-    return value.source !== null && value.target !== null && value.root === null
+    return typeof value.record === "boolean" && value.source !== null && value.target !== null && value.root === null
       && value.options === null && value.plan_again === null && !value.can_edit;
   }
   if (value.task_kind === "inventory") {

@@ -9,6 +9,8 @@ import pytest
 from _headed_native import require_absolute_local_test_root, scenario_deadline
 from _page_journey import installed_page
 from tests.conftest import HeadedInstalledWheel
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.web.paths import AppPaths
 
 
 @pytest.mark.headed
@@ -78,9 +80,18 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
         result = report[size]
         assert result["send"] and result["fits"] and result["height"] >= 72 and not result["checkboxes"], result
         assert any("Case and metadata differ" in row for row in result["rows"])
+        assert "A recorded" in result["status"] and "B recorded" in result["status"]
     assert "Only in A, 1 item" in report["default"]["rows"][0]
     assert "alone" in report["folder"]["path"] and "child" in report["folder"]["rows"][0]
     assert report["minimum"]["forced"] and "File.txt" in report["minimum"]["details"]
+    assert report["minimum"]["details"].count("Missing") == 2
+    assert "recorded" not in report["off"]["status"]
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        run, = service.list_history_page().runs
+        assert (run.activity_kind, run.source_context, run.target_context) == ("comparison", str(a), str(b))
+        assert [p.status for p in run.phases] == ["completed", "completed"]
+        assert len(service.list_locations().locations) == 2
     draft = report["draft"]
     assert draft["source"] == str(a) and draft["target"] == str(b) and draft["editable"]
     assert sorted(draft["cards"]) == ["Comparison ready", "New task"], draft

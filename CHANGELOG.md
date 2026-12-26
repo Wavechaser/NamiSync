@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Record a comparison in Inventory (2026-12-26)
+
+Turn on Record in Inventory to update both locations and see stored checksum
+evidence in Details. Desktop and CLI History show one Comparison run with
+both folders. If interrupted, it identifies which writes were confirmed.
+Recording never adopts checksums.
+
 #### Compare folders and send to Sync (2026-12-26)
 
 Browse compares fresh scans in one searchable tree. Review differences,

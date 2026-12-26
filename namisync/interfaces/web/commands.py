@@ -640,6 +640,7 @@ class _StartComparisonPayload:
     command_id: str
     a: str
     b: str
+    record: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1791,7 +1792,7 @@ def production_command_specs(
     def start_comparison(payload: object) -> object:
         if type(payload) is not _StartComparisonPayload:
             raise TypeError("start_comparison received an unvalidated payload")
-        args = (payload.task_id, payload.session_id, payload.a, payload.b)
+        args = (payload.task_id, payload.session_id, payload.a, payload.b, payload.record)
         try:
             result = registry.start_comparison(*args, command_id=payload.command_id,
                                                wire_intent=("comparison", *args))
@@ -3276,7 +3277,8 @@ def _validate_admit_location(value: object) -> _AdmitLocationPayload:
 
 
 def _validate_start_comparison(value: object) -> _StartComparisonPayload:
-    if (type(value) is not dict or set(value) != {"task_id", "session_id", "command_id", "a", "b"}
+    if (type(value) is not dict or set(value) != {"task_id", "session_id", "command_id", "a", "b", "record"}
+            or type(value["record"]) is not bool
             or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
             or type(value["command_id"]) is not str or not _OPAQUE_ID.fullmatch(value["command_id"])
             or value["session_id"] is not None and (
@@ -4869,6 +4871,7 @@ def _setup_snapshot_to_wire(value: TaskSetupSnapshotView) -> dict[str, object]:
     readiness = value.plan_again
     return {
         "setup_state": value.setup_state,
+        **({"record": value.record} if value.task_kind == "comparison" else {}),
         "task_kind": value.task_kind,
         "source": location(value.source),
         "target": location(value.target),

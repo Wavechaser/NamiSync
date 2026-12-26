@@ -21,7 +21,7 @@ def _side(value):
     if value is None:
         return None
     return {"path": value.path, "kind": value.kind, "attributes": value.attributes,
-            "size": _number(value.size), "modified": _number(value.modified)}
+            "size": _number(value.size), "modified": _number(value.modified), "evidence": value.evidence}
 
 
 class ComparisonReview:
@@ -109,7 +109,8 @@ class ComparisonReview:
             raise ValueError("comparison item changed")
         row = self.snapshot.rows[node.position]
         return {"view_revision": self.revision, "node_id": node_id, "status": row.status,
-                "differences": row.differences, "a": _side(row.a), "b": _side(row.b)}
+                "differences": row.differences, "a": _side(row.a), "b": _side(row.b),
+                "checksums": row.checksums}
 
     def window(self, *, expected_revision, offset, limit, anchor_node_id):
         if expected_revision != self.revision:

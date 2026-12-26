@@ -118,6 +118,17 @@ const AUDIT_WARNING = Object.freeze({
   short: "History recording degraded",
 });
 
+export function comparisonRecording(result) {
+  if (!result) return "Inventory outcome unknown.";
+  const side = name => {
+    const phase = result.phases.find(value => value.phase === "inventory-" + name);
+    if (phase?.status === "completed") return "recorded";
+    if (phase?.status === "incomplete" || result.disposition === "unrun") return "not recorded";
+    return "unconfirmed";
+  };
+  return `Inventory · A ${side("a")} · B ${side("b")}.`;
+}
+
 export function resultWarnings(result) {
   const full = [];
   const short = [];
@@ -533,6 +544,14 @@ export function lastRunLabel(kind, endedAt = null) {
 // so a surface that shows both can leave it out. A "degraded" headline is a
 // run that completed and only its axes degraded, so it reads completed.
 function endedRunHeadline(result, kind, state, subject, warnings, actions, restart) {
+  if (kind === "comparison") {
+    if (result?.phases.some(p => p.phase === "coverage" && p.status === "incomplete")) {
+      return ["Comparison incomplete", "degraded", "Some entries could not be read."];
+    }
+    const title = state === "completed" ? "Comparison completed" : "Comparison incomplete";
+    return [title, state === "failed" || state === "refused" ? "error" : state, `${subject} ${state}.`,
+      undefined, undefined, state === "completed"];
+  }
   if (kind === "sync-execution") {
     const again = restart === null ? "" : ` ${restart} is available.`;
     if (canceledUnrun(result)) {
@@ -905,11 +924,12 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(record.sessionKind(task)) ?? "Task"),
     control.state === "paused" ? "paused" : currentOrdinary !== null ? "verifying" : currentExecution ? "executing" : "planning"];
   else if (comparing && !isTerminalState(executionState)) [title, state] = ["Comparing folders", "planning"];
-  else if (comparing && ["completed", "canceled"].includes(executionState)) {
+  else if (comparing) {
     warnings = resultWarnings(snapshot?.terminal_result);
-    title = record.scanUnread(task) ? "Comparison incomplete"
-      : executionState === "completed" ? "Comparison ready" : "Comparison canceled";
-    state = record.scanUnread(task) || warnings.full.length ? "degraded" : executionState;
+    title = executionState === "completed" && !record.scanUnread(task) ? "Comparison ready"
+      : executionState === "canceled" && !form?.setup.record ? "Comparison canceled" : "Comparison incomplete";
+    state = ["failed", "refused"].includes(executionState) ? "error"
+      : record.scanUnread(task) || warnings.full.length ? "degraded" : executionState;
   }
   else if (scanning) [title, state] = ["Scanning", "planning"];
   else if (planning) [title, state] = ["Planning", "planning"];
@@ -958,9 +978,13 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
   else if (comparing && record.scanUnread(task)) detail = "Some entries could not be read.";
-  else if (comparing) detail = snapshot?.terminal_result?.error ?? (executionState === "canceled"
-    ? "Canceled. Rescan or go back to Browse." : executionState === "completed"
-    ? "Review the metadata differences." : snapshot?.phase === "compare-b" ? "Scanning folder B." : "Scanning folders.");
+  else if (comparing) {
+    const message = snapshot?.terminal_result?.error ?? (executionState === "canceled"
+      ? "Canceled. Rescan or go back to Browse." : executionState === "completed"
+      ? "Review the metadata differences." : snapshot?.phase === "compare-b" ? "Scanning folder B." : "Scanning folders.");
+    detail = form?.setup.record && ["canceled", "failed", "refused"].includes(executionState)
+      ? `Comparison incomplete. ${message}` : message;
+  }
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
   else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";

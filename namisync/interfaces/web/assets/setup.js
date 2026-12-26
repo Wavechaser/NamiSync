@@ -249,9 +249,9 @@ function createBrowse(callbacks) {
     (name === "storage" ? storage : compare).append(row.field);
   }
   const start = createButton("Compare", "nami-button nami-button--primary");
-  const record = createToggle("Record in Inventory", "record", () => {});
+  const record = createToggle("Record in Inventory", "record", callbacks.editBrowse);
   const scan = createButton("Scan", "nami-button nami-button--primary");
-  record.input.disabled = scan.disabled = true;
+  scan.disabled = true;
   const swap = createButton("Swap", "nami-button nami-button--clear");
   const back = createButton("Back to comparison");
   swap.addEventListener("click", () => callbacks.swapBrowse());
@@ -274,6 +274,8 @@ function createBrowse(callbacks) {
       const check = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
       back.hidden = model.setup.task_kind !== "comparison";
       swap.disabled = !editable;
+      record.input.disabled = !editable;
+      record.input.checked = model.browse.record;
       start.disabled = !check && (!editable || !model.browse.a || !model.browse.b);
       renderText(start, check ? "Check outcome" : "Compare");
       for (const { field, input, clear, picker } of fields) {
@@ -829,7 +831,7 @@ export function createSetupPanel(callbacks) {
         presets?.suspend();
         root.replaceChildren(browse.compare, browse.storage);
       }
-      browse.render(model, (editable || comparison) && !locked && !view.batchRunning && !view.closePending, actionText);
+      browse.render(model, (editable || comparison) && !view.replaced && !locked && !view.batchRunning && !view.closePending, actionText);
       return;
     }
     if (setupCard.parentElement !== root) {

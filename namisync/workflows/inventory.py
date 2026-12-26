@@ -1814,8 +1814,7 @@ def run_inventory(
             ledger_instance = _ledger_instance(deps)
             if request.ledger_instance_id not in (None, ledger_instance):
                 raise RememberedLocationReplaced(request.ledger_instance_id)
-            host_id, location_id, scan = _register_and_scan(
-                request.request_id,
+            command = _register_and_scan(
                 scope_token,
                 resolution.binding,
                 resolution,
@@ -1826,15 +1825,8 @@ def run_inventory(
                 recorder,
                 population_admission,
             )
-            recorded = recorder.record_inventory(
-                InventoryCommand(
-                    location_id,
-                    host_id,
-                    scan,
-                    scope_token,
-                    deps.clock.now(),
-                )
-            )
+            recorded = recorder.record_inventory(command)
+            location_id, scan = command.location_id, command.scan
     except _InventoryReviewLimitSignal as error:
         signal_token: object | None = None
         try:
@@ -1962,8 +1954,7 @@ def run_integrity(
         ) as (recorder, ledger_instance):
             if ledger_instance_sink is not None:
                 ledger_instance_sink(ledger_instance)
-            host_id, location_id, scan = _register_and_scan(
-                request.request_id,
+            command = _register_and_scan(
                 scope_token,
                 resolution.binding,
                 resolution,
@@ -1974,15 +1965,8 @@ def run_integrity(
                 recorder,
                 _InventoryScanAdmission(),
             )
-            recorded = recorder.record_inventory(
-                InventoryCommand(
-                    location_id,
-                    host_id,
-                    scan,
-                    scope_token,
-                    deps.clock.now(),
-                )
-            )
+            recorded = recorder.record_inventory(command)
+            location_id, scan = command.location_id, command.scan
             deps.save_details(
                 InventoryDetails(
                     request.request_id,
@@ -2973,7 +2957,7 @@ def _binding_and_label_from_identity(
 
 def _admit_inventory_scan_result(
     value: object,
-    admission: _InventoryScanAdmission,
+    admission: ScanPopulationAdmission,
 ) -> ScanResult:
     """Validate and adopt one exact scanner result before ledger publication."""
 
@@ -2985,7 +2969,6 @@ def _admit_inventory_scan_result(
 
 
 def _register_and_scan(
-    request_id: str,
     scope_token: str,
     binding: LocationBinding,
     resolution: VolumeResolution,
@@ -2994,8 +2977,10 @@ def _register_and_scan(
     ctx: RunContext,
     deps: InventoryDependencies,
     recorder: LedgerRecorder,
-    population_admission: _InventoryScanAdmission,
-) -> tuple[int, int, ScanResult]:
+    population_admission: ScanPopulationAdmission,
+    *,
+    phase: str | None = "inventory",
+) -> InventoryCommand:
     if (
         resolution.root_path is None
         or resolution.selected_mount is None
@@ -3052,7 +3037,8 @@ def _register_and_scan(
         expected_scope.subtree_roots,
     )
     scanner_ignores = snapshot_ignore_set(deps.ignores)
-    ctx.emit(PhaseChanged("inventory"))
+    if phase is not None:
+        ctx.emit(PhaseChanged(phase))
     raw_scan = scanner(
         scanner_root,
         scanner_ignores,
@@ -3078,7 +3064,7 @@ def _register_and_scan(
     )
     if expected_location_id is not None and expected_location_id != location_id:
         raise RuntimeError("resolved location identity changed")
-    return host_id, location_id, scan
+    return InventoryCommand(location_id, host_id, scan, scope_token, clock.now())
 
 
 def _inventory_publication_warnings(

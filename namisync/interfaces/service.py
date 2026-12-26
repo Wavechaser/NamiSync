@@ -287,6 +287,7 @@ class _TaskSetup:
     folders: tuple[_AdmittedFolder, ...]
     options: SetupOptionsView | None
     comparison_id: str | None = None
+    comparison_family: str | None = None
 
 
 class _DeclinedTaskStart(Exception):
@@ -1348,7 +1349,7 @@ class NamiSyncService:
         gate counts what it lets in until the dispatcher holds its record.
         """
 
-        if kind == COMPARISON_KIND:
+        if kind == COMPARISON_KIND and type(request) is ComparisonRequest and not request.record:
             return self._dispatcher.submit(kind, request, attach=attach)
         with self._forget_gate:
             if self._ledger_restores:
@@ -1608,7 +1609,7 @@ class NamiSyncService:
         )
 
     def start_task_comparison(
-        self, task_id: str, session_id: str | None, a: str, b: str, *,
+        self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,
         command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartOutcome | TaskStartView:
         def claim():
@@ -1621,15 +1622,16 @@ class NamiSyncService:
             )
 
         def build(claimed_task_id, attach, _):
-            request = ComparisonRequest(uuid4().hex, a, b)
+            request = ComparisonRequest(uuid4().hex, a, b, record)
+            family = claimed_task_id if session_id is None else self._task_setup(task_id)[0].comparison_family
             folders = (TaskSetupLocationView(a), TaskSetupLocationView(b))
 
             def publish(receipt, session):
                 return TaskStartOutcome(TaskStartView(claimed_task_id, receipt.request_id, str(session)),
-                                        COMPARISON_KIND, folders)
+                                        COMPARISON_KIND, folders, record=record)
 
             return _TaskSubmission(COMPARISON_KIND, request, request.request_id, attach(), publish,
-                                   setup=_TaskSetup(COMPARISON_KIND, (), None, request.request_id))
+                                   setup=_TaskSetup(COMPARISON_KIND, (), None, request.request_id, family))
 
         return self._start_task_session(
             command_id, "task-comparison", signature, replay=True,
@@ -3924,7 +3926,7 @@ class NamiSyncService:
             return rollback
 
         try:
-            family_id = None
+            family_id = setup.comparison_family if kind == COMPARISON_KIND and request.record else None
             if recovery is not None:
                 family_id = recovery.history_family(task_id if replacement is None else replacement[0])
             with self._runtime.desktop_submission(family_id) if family_id is not None else nullcontext():

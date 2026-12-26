@@ -75,7 +75,7 @@ def step_script(body: str, _paths: dict[str, object]) -> str:
         fits: panel.scrollWidth <= panel.clientWidth + 1 && table.parentElement.scrollWidth <= table.parentElement.clientWidth + 1,
         headings: [...table.querySelectorAll("[data-sort-column]")].map(cell => cell.textContent),
         locked: [...document.querySelectorAll(".nami-browse .nami-button--primary:disabled")].map(b => b.textContent),
-        off: !!find('.nami-browse [role="switch"]:disabled:not(:checked)'),
+        off: !!find('.nami-browse [role="switch"]:enabled:not(:checked)'),
       };
     }
     try {

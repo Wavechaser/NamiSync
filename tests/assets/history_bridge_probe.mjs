@@ -91,6 +91,16 @@ const unreadable = (field, reason) => ({ state: "unreadable", reason, [field]: n
 let sent = await accepts(() => bridge.listHistoryRuns(), replies.list);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]),
   [["list_history_runs", { activity_kind: null, since: null, until: null, after: null }]]);
+const pair = replies.comparison;
+await accepts(() => bridge.listHistoryRuns({activityKind:"comparison"}), pair.list);
+assert.deepEqual(pair.detail.run.phases.map(phase => phase.status), ["completed", "completed"]);
+const readPair = () => bridge.readHistoryRun(pair.detail.run.run_token);
+await accepts(readPair, pair.detail);
+for (const key of ["source_context", "target_context"]) {
+  const bad = clone(pair.detail);
+  bad.run[key] = null;
+  await refuses(readPair, [bad], "both comparison paths required");
+}
 // Every run a migrated v0.1.0 History holds, and each one's first item page.
 await accepts(() => bridge.listHistoryRuns(), replies.released.list);
 for (const [index, run] of replies.released.list.page.runs.entries()) {

@@ -5,12 +5,12 @@ import { createFilterMenu } from "./filter_menu.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
 import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
 import { renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
-import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
+import { NOT_RECORDED, comparisonRecording, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
 
 // History's activity kinds, in the filter's order, as the session kinds whose
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
-  sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
+  sync: "sync-execution", comparison: "comparison", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
   purge: "purge", forget: "forget", restore: "restore", reset: "reset", prune: "prune",
 });
 const ACTIVITIES = Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)]);
@@ -130,6 +130,7 @@ function restoredParts(run) {
 }
 
 function runFolders(run) {
+  if (run.activity_kind === "comparison") return [["A", run.source_context], ["B", run.target_context]];
   if (run.activity_kind === "reset") {
     return [["Reset", restoredParts(run).database], ["Kept at", run.source_context]];
   }
@@ -150,6 +151,7 @@ function runFolders(run) {
 // The run list's Folders cell: a sync run's source → target; a restored
 // database and its backup file's name; a shown location says what it is.
 function placeText(run) {
+  if (run.activity_kind === "comparison") return `A: ${run.source_context} · B: ${run.target_context}`;
   if (run.activity_kind === "prune") return "History";
   if (run.activity_kind === "reset") {
     return `${restoredParts(run).database} reset, kept at ${run.source_context.split(/[\\/]/).at(-1)}`;
@@ -168,6 +170,7 @@ function placeText(run) {
 const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
 
 function countsText(run) {
+  if (run.activity_kind === "comparison") return comparisonRecording(run.completion_status === "finalized" ? run : null);
   if (run.activity_kind === "prune") {
     if (!run.phases.length) return "Count unavailable";
     const removed = run.phases.reduce((total, phase) => total + phase.items_done, 0);
@@ -407,6 +410,7 @@ export function createHistoryPage(createCommands) {
     renderFilesystemText(shown.place, place);
     shown.place.title = visibleFilesystemText(place);
     renderText(shown.count, countsText(run));
+    shown.count.title = countsText(run);
     shown.open.ariaLabel = [`Open ${kindLabel(run.activity_kind)} run ${description.toLowerCase()}: ${title}.`,
       statement?.line, visibleFilesystemText(place)].filter(Boolean).join(" ");
   }

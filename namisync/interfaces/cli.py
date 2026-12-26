@@ -2010,6 +2010,8 @@ def _run_history(
                 else f"{_safe(run.source_context)} -> {_safe(run.target_context)}"
             )
             occurred_at = run.started_at or run.created_at
+            if run.activity_kind == "comparison":
+                context = f"A={_safe(run.source_context)} B={_safe(run.target_context)}  {_comparison_recording(run)}"
             ledger_axis = "" if run.activity_kind == "prune" else f"ledger={run.recording_status} "
             axes = (
                 f"state={run.current_state} completion=incomplete"
@@ -2021,7 +2023,7 @@ def _run_history(
             membership = "" if run.activity_kind == "prune" else _LISTED_MEMBERSHIP.get(run.ledger_membership, "")
             print(
                 f"{run.run_token}  {occurred_at.isoformat()}  "
-                f"{run.activity_kind}  {run.headline}  "
+                f"{run.activity_kind}  {_history_headline(run)}  "
                 f"{axes}  {context}{_place_note(run)}{exceptions}{membership}{_prune_note(run)}",
                 file=stdout,
             )
@@ -5084,6 +5086,32 @@ def _prune_note(run) -> str:
     )
 
 
+def _history_headline(run) -> str:
+    if run.activity_kind == "comparison" and run.filesystem_status == "completed" and any(
+        phase.phase == "coverage" and phase.status == "incomplete" for phase in run.phases
+    ):
+        return "view published with unreadable entries"
+    return run.headline
+
+
+def _comparison_recording(run) -> str:
+    if run.completion_status != "finalized":
+        return "Inventory outcome unknown"
+    phases = {phase.phase: phase.status for phase in run.phases}
+
+    def side(name):
+        status = phases.get(f"inventory-{name}")
+        if status == "completed":
+            return "recorded"
+        if status == "incomplete" or run.disposition == "unrun":
+            return "not recorded"
+        return "unconfirmed"
+
+    complete = run.filesystem_status == "completed" and phases.get("coverage") != "incomplete"
+    outcome = "complete" if complete else "incomplete"
+    return f"Comparison {outcome}. Inventory A {side('a')}, B {side('b')}"
+
+
 def _render_history_run(run, output: TextIO) -> None:
     print(f"Run: {run.run_token}", file=output)
     print(f"Activity: {run.activity_kind}", file=output)
@@ -5091,7 +5119,11 @@ def _render_history_run(run, output: TextIO) -> None:
         print(note.strip(), file=output)
     if run.note is not None:
         print(f"Note: {_safe(run.note)}", file=output)
-    if run.activity_kind == "restore":
+    if run.activity_kind == "comparison":
+        print(f"A: {_safe(run.source_context)}", file=output)
+        print(f"B: {_safe(run.target_context)}", file=output)
+        print(_comparison_recording(run), file=output)
+    elif run.activity_kind == "restore":
         role, cut_at = _restored_database(run)
         print(f"Restored: {_safe(role)}", file=output)
         print(f"Backup: {_safe(run.source_context)}", file=output)
@@ -5136,7 +5168,7 @@ def _render_history_run(run, output: TextIO) -> None:
         print(
             f"Result: filesystem={run.filesystem_status}; "
             f"ledger={run.recording_status}; audit={run.audit_status}; "
-            f"integrity={run.integrity_status}; headline={run.headline}; "
+            f"integrity={run.integrity_status}; headline={_history_headline(run)}; "
             f"disposition={run.disposition}; "
             f"canceled={str(run.canceled).lower()}; "
             f"bytes={run.bytes_done}/{run.bytes_total}",

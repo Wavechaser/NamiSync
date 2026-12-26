@@ -305,7 +305,7 @@ const cases = {
     const trigger = view.filterTrigger();
     const menu = byClass(trigger.parentElement, "nami-filter-menu__popup");
     assert.deepEqual(menu.children.map((option) => option.ariaLabel),
-      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset", "Prune"]);
+      ["All", "Sync", "Comparison", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset", "Prune"]);
     menu.dispatch("keydown", { key: "Escape" });
     assert.equal(trigger.ariaExpanded, "false");
     trigger.dispatch("keydown", { key: "ArrowDown" });
@@ -316,12 +316,17 @@ const cases = {
     view.filter("inventory");
     assert.deepEqual(sent(), [["list", ["sync", "inventory"], null]]);
     assert.equal(menu.children[1].ariaChecked, "true");
-    assert.equal(menu.children[2].ariaChecked, "true");
+    assert.equal(menu.children[3].ariaChecked, "true");
     await answer("list", fullPage(1, cursor(100)));
     view.button("Older").click();
     assert.deepEqual(sent(), [["list", ["sync", "inventory"], cursor(100)]]);
     await answer("list", listed([]));
     assert.equal(view.listMessage().textContent, "History holds no runs matching the selected activities.");
+    view.filter("");
+    await answer("list", listed([]));
+    view.filter("comparison");
+    assert.deepEqual(sent(), [["list", "comparison", null]]);
+    await answer("list", listed([]));
     view.filter("");
     // The list never draws a run's note.
     await answer("list", listed([summary({ note: "a private note" })]));
@@ -610,11 +615,33 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]) {
+    for (const kind of ["sync", "comparison", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
     assert.equal(historyRunStatement(unfinished()), null);
+    const pair = {activity_kind:"comparison", item_count:0, succeeded_count:0};
+    for (const [run, title, recording] of [
+      [unfinished(pair), "No recorded end", "Inventory outcome unknown."],
+      [summary({...pair, phases:[{phase:"inventory-a", status:"completed"}, {phase:"inventory-b", status:"completed"},
+        {phase:"coverage", status:"incomplete"}]}), "Comparison incomplete", "Inventory · A recorded · B recorded."],
+      [summary({...pair, filesystem_status:"canceled", headline:"canceled", canceled:true,
+        phases:[{phase:"inventory-a", status:"completed"}, {phase:"inventory-b", status:"incomplete"}]}),
+      "Comparison incomplete", "Inventory · A recorded · B not recorded."],
+      [summary({...pair, filesystem_status:"failed", headline:"failed",
+        phases:[{phase:"inventory-a", status:"completed"}, {phase:"inventory-b", status:"failed"}]}),
+      "Comparison incomplete", "Inventory · A recorded · B unconfirmed."],
+    ]) {
+      const detail = await openedRun(run, 0);
+      assert.equal(detail.outcome().textContent, title);
+      assert.deepEqual(detail.folders(), ["A:C:\\Source", "B:D:\\Target"]);
+      assert.ok(detail.detail().textContent.includes(recording));
+      assert.equal(detail.button("Open in Setup").hidden, true);
+      detail.button("Back to runs").click();
+      const cells = detail.rows(detail.list())[0].children;
+      assert.equal(cells[3].textContent, "A: C:\\Source · B: D:\\Target");
+      assert.equal(cells[4].textContent, recording);
+    }
 
     // A prefix: the History warning, then what History holds, never the whole run.
     const prefix = summary({ audit_status: "degraded", history_holds: "prefix" });
@@ -680,7 +707,7 @@ const cases = {
     const failed = (kind) => summary({ activity_kind: kind, headline: "failed", filesystem_status: "failed",
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
-      sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
+      sync: [error], comparison: ["Comparison failed.", error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
       purge: [error], forget: [error], restore: [error], reset: [error], prune: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {

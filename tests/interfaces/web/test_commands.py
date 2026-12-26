@@ -2038,7 +2038,7 @@ def test_br_g_32_folder_picker_cancel_creates_no_slot() -> None:
 def test_comparison_admits_two_paths_and_only_folder_view_gestures() -> None:
     commands, slots, registry = _commands()
     task = "task-" + "1" * 32
-    payload = {"task_id": task, "session_id": None, "command_id": "a" * 32, "a": r"C:\A", "b": r"D:\B"}
+    payload = {"task_id": task, "session_id": None, "command_id": "a" * 32, "a": r"C:\A", "b": r"D:\B", "record": True}
     receipt = TaskStartView(task, "b" * 32, "c" * 32)
 
     def start(*args, **kw):
@@ -2048,12 +2048,13 @@ def test_comparison_admits_two_paths_and_only_folder_view_gestures() -> None:
     registry.start_comparison = start
     spec = commands["start_comparison"]
     for bad in ({"a": None}, {"b": "bad\x00"}, {"b": "🌊" * 16384}, {"a": {"location_id": 1}},
-                {"session_id": "unknown"}, {"record": True}, {"source_id": "slot-" + "2" * 32}):
+                {"session_id": "unknown"}, {"record": 1}, {"record": None}, {"source_id": "slot-" + "2" * 32}):
         with pytest.raises(CommandPayloadError):
             _invoke(spec, payload | bad)
     assert not registry.calls and not slots.stored
     assert _invoke(spec, payload) == receipt
-    assert registry.calls[0][0] == (task, None, payload["a"], payload["b"])
+    assert registry.calls[0][0] == (task, None, payload["a"], payload["b"], True)
+    assert registry.calls[0][1]["wire_intent"] == ("comparison", *registry.calls[0][0])
     view = {"task_id": task, "expected_revision": 3, "search_query": "", "filters": ["differences"],
             "sort_column": "b-modified", "sort_direction": "descending", "focus_node_id": None,
             "collapse_node_id": None, "collapsed": None}
