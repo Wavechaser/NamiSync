@@ -25,6 +25,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Adopt checksums from a recorded comparison (2026-12-26)
 
+Preview now looks up each reviewed row by primary key, avoiding a repeated
+scan of the location for every batch.
+
 Browse can fill missing checksums in either direction after a counted
 review of the whole comparison or a folder. Changed pairs are skipped.
 Inventory labels adopted checksums until verified. History records one

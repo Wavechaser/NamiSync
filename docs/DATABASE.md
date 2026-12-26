@@ -746,6 +746,12 @@ inventory aliases do not disqualify current scan identities.
 Inventory reads distinguish current observation from retained attested baseline
 and derive unverified/verified/modified/mismatched state from the baseline,
 current stat, last verified time, and sticky invalidation.
+Inventory Details and adoption preview read requested ids by integer primary
+key. `NOT INDEXED` excludes secondary indexes so a batch cannot repeat a
+whole location scan via the identity index. The location predicate still
+guards every id. All batches share one read snapshot and surviving rows
+follow first-requested order.
+
 `LedgerRepository.get_inventory_page(location_id, limit=, after_row_id=,
 missing=, acknowledged=)` reads one location's rows by `rel_path_key` without a
 scan: at most `INVENTORY_PAGE_ROW_LIMIT` (10,000) rows plus one lookahead row,

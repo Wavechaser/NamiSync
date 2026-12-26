@@ -4161,6 +4161,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Inventory windowing
 
+<a id="bug-0511"></a>
+
+- MODERATE - FIXED (2026-12-26). Inventory row lookup amplification.
+  Reviewing 150,000 matching pairs took over 17 seconds on the
+  [diagnostic fixture](PERFORMANCE.md#checksum-adoption). SQLite used the
+  location prefix of the identity index for each 400-id batch, revisiting
+  the whole location. The repository now seeks by integer primary key and
+  checks location on every row. Checked adoption preview and the single-row
+  Inventory Details reader, including cross-location misses and a concurrent
+  refresh between batches.
+
 <a id="bug-0222"></a>
 
 - MODERATE - FIXED (2026-10-05). Repeated-label response amplification.

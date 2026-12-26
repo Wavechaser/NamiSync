@@ -1015,6 +1015,29 @@ product `e99cd993`, warm cache; no window, no task; three runs, medians.
 
 ## Checksum adoption
 
+### Preview and confirmation
+
+On 2026-12-26 the [row-id reader](DATABASE.md#repository-rules) changed
+from a search by location on `inventory_identity_idx` to integer primary
+key seeks for 400 ids. One id used the primary key in both builds. These
+are warm diagnostics on the shared Windows host below, with no time limit.
+
+Use the same 150,000 pairs as the write diagnostic below. Recreate the
+database and flat comparison tree in a fresh process per version. Keep
+the recorded ids, locations, paths, scope tokens and observations in the
+snapshot. Time two whole-tree runtime previews with `perf_counter`, clearing
+the selection between calls. Check every pair in order against its expected
+ids and path. Time the second selection's write separately through claim
+release as below. All pairs matched, and each write stored all 150,000
+unverified expectations with the recipients' own identities and mtimes.
+
+| Reader | Preview 1 | Preview 2 | Ledger write |
+| --- | ---: | ---: | ---: |
+| `eb6d982b` | 17.412 s | 17.486 s | 1.738 s |
+| Same code with `inventory NOT INDEXED` | 6.648 s | 6.347 s | 1.833 s |
+
+### Ledger write
+
 One warm diagnostic on 2026-12-26 for the [ledger write](DATABASE.md#checksum-adoption)
 on Windows 11 build 26300, CPython 3.15.2 x64, SQLite 3.53.4. The machine
 was shared. Product base `53ced0cb` with the D4 ledger changes, LF-normalized

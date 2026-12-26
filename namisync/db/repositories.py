@@ -939,8 +939,9 @@ class LedgerRepository:
                 for start in range(0, len(requested), QUERY_SUBJECT_BATCH_SIZE):
                     chunk = requested[start : start + QUERY_SUBJECT_BATCH_SIZE]
                     placeholders = ",".join("?" for _ in chunk)
+                    # Keep rowid seeks. A location index can rescan every row for each batch.
                     for row in self._connection.execute(
-                        f"""SELECT * FROM inventory
+                        f"""SELECT * FROM inventory NOT INDEXED
                               WHERE location_id = ?
                                 AND id IN ({placeholders})""",
                         (location_id, *chunk),

@@ -516,6 +516,12 @@ def test_inventory_row_id_lookup_is_bounded_ordered_and_location_scoped(
             ]
             assert tuple(row.row_id for row in selected) == valid_ids
             assert len(bounded_selects) == 3
+            # A search by location alone walks the whole location once per batch.
+            for statement in bounded_selects:
+                steps = [
+                    row[3] for row in repository._connection.execute("EXPLAIN QUERY PLAN " + statement)
+                ]
+                assert any("SEARCH inventory USING INTEGER PRIMARY KEY" in step for step in steps), steps
             assert any(statement == "BEGIN" for statement in trace)
             assert any(statement == "ROLLBACK" for statement in trace)
             assert repository.get_inventory_by_row_ids(
