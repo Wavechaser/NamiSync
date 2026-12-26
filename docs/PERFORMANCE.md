@@ -1899,3 +1899,36 @@ flush saving around 0.22 ms per 4 KiB file does not justify grouped flush/ledger
 acknowledgment without a new durability design. Keep source, runtime, storage,
 producer and checker closure and complete original samples when reusing a
 historical conclusion.
+
+## Comparison view — 2026-12-26
+
+Diagnostic for the [task-local view](PRESENTATION.md#views-windows-and-selection)
+on a shared Windows 11 build 26300 host with CPython 3.15.2 x64. Start one
+process per version. Construct the in-memory snapshot once. Under each
+paired folder d000 to d149 put 999 files numbered consecutively across
+folders from f000000.bin through f149849.bin. For file number n use size
+n modulo 17 bytes and cycle Same, Only A and Only B from zero. That gives
+150,000 rows excluding the root.
+
+Run the sequence below three times, starting with a new `ComparisonReview`.
+Time construction and each update separately with `perf_counter`, excluding
+window reads, scanning, transport and rendering. Keep the initial filename
+order until the size sort. Compare each summary, first four rows at offset
+zero, last source item's anchor index, filtered count and four visible buffers
+against the baseline outside the timings. These are medians in milliseconds,
+with no timing gate.
+
+| Gesture | Rows shown | `eb6d982b` | Reused indexes |
+| --- | ---: | ---: | ---: |
+| Open | 150,000 | 613.08 | 501.39 |
+| Search for `F149848` | 2 | 408.97 | 71.60 |
+| Clear search and select Only A | 50,100 | 415.35 | 128.38 |
+| Clear filter | 150,000 | 471.87 | 198.19 |
+| Sort by A size descending | 150,000 | 566.61 | 359.59 |
+| Search for `F149848` and select Only A | 2 | 390.63 | 72.79 |
+
+All comparisons matched. The candidate used the same base with changes to
+`interfaces/web/comparison_review.py`, `workflows/comparison.py` and
+`workflows/node_tree.py` under `namisync/`. Their LF-normalized SHA-256
+prefixes were `f2f5a1f096cf9b14`, `2d121e349d903c85` and `b92603c82f0c548f`
+respectively.

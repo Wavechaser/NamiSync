@@ -194,9 +194,13 @@ no filesystem access, disclosure context or action authority.
 ## Views, windows, and selection
 
 [Comparison](../namisync/interfaces/web/comparison_review.py) retains one
-task-local server view of the merged tree. Sort siblings using the active
-column with unavailable values last in either direction. Derive visible
-rows through the shared search, ancestor and collapse rules. One-sided
+task-local server view of the merged tree. Validate the tree on opening
+and reuse its read-only identity index. Sort siblings using the active
+column with unavailable values last in either direction. Check the preorder
+and store it with its inverse ranks in compact form. Search, filter, focus
+and collapse reuse that order. A positional mask limits direct matches
+to the focused folder's descendants and requested statuses before the
+shared search, ancestor and collapse rules derive visible rows. One-sided
 folders start collapsed. Counts cover the snapshot before filtering.
 A focused folder and its ancestors become breadcrumbs outside the window.
 Visible indexes and depths start at zero under that folder. Back and Forward

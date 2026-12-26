@@ -89,7 +89,8 @@ class ComparisonSnapshot:
     unread: bool
     recording: ComparisonCheckpoint | None = None
 
-    def order(self, column: str, descending: bool) -> list[int]:
+    def order(self, column: str, descending: bool) -> tuple[list[int], list[int]]:
+        """Return source positions and their ranks in sibling-sorted preorder."""
         def value(index: int):
             row = self.rows[index]
             if column == "filename":
@@ -109,7 +110,7 @@ class ComparisonSnapshot:
             unavailable = [i for i in siblings if value(i) is None]
             available.sort(key=value, reverse=descending)
             children[parent] = available + unavailable
-        return preorder_positions(children)[0]
+        return preorder_positions(children)
 
 
 @dataclass(frozen=True, slots=True)

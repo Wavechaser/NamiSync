@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from namisync.workflows import ComparisonSnapshot
+from namisync.workflows import CompactUnsignedIntegers, ComparisonSnapshot
 
 from .plan_review import _tail_text
 from .review_view import next_revision
-from .visible_sequence import VisibleSequenceParameters, derive_visible_sequence, window_visible_sequence
+from .visible_sequence import (
+    VisibleSequenceParameters, _derive_visible_sequence_from_validated, _validate_order,
+    _validate_structure, window_visible_sequence,
+)
 
 
 COLUMNS = ("filename", "status", "a-size", "b-size", "a-modified", "b-modified")
@@ -26,6 +29,7 @@ def _side(value):
 
 class ComparisonReview:
     def __init__(self, snapshot: ComparisonSnapshot):
+        _validate_structure(snapshot.tree.nodes)
         self.snapshot = snapshot
         self.revision = 0
         self.column = "filename"
@@ -37,22 +41,30 @@ class ComparisonReview:
             node.node_id for node in snapshot.tree.nodes[1:] if node.is_container
             and snapshot.rows[node.position].status in ("only-a", "only-b")
         )
-        self.order = snapshot.order(self.column, False)
+        self.order = self._sort(self.column, False)
         self.visible = self._derive(self.order, "", self.filters, self.focus, self.collapsed)
 
+    def _sort(self, column, descending):
+        positions, ranks = self.snapshot.order(column, descending)
+        _validate_order(self.snapshot.tree.nodes, positions)
+        return CompactUnsignedIntegers(positions), CompactUnsignedIntegers(ranks)
+
     def _derive(self, order, query, filters, focus, collapsed):
-        nodes = self.snapshot.tree.nodes
-        counts = None
+        tree = self.snapshot.tree
+        mask = None
         if focus.position or filters:
-            counts = {}
+            matches = bytearray(len(tree.nodes))
             for i in range(focus.position + 1, focus.subtree_end):
                 row = self.snapshot.rows[i]
                 if (not filters or row.status in filters
                         or "differences" in filters and row.status != "same"):
-                    counts[nodes[i].node_id] = 1
-        return derive_visible_sequence(
-            nodes, VisibleSequenceParameters(collapsed, query, counts),
-            ordered_source_positions=order,
+                    matches[i] = 1
+            mask = bytes(matches)
+        positions, ranks = order
+        return _derive_visible_sequence_from_validated(
+            tree.nodes, tree.position_by_node_id, VisibleSequenceParameters(collapsed, query),
+            ordered_source_positions=positions, order_rank_by_source_position=ranks,
+            match_mask_by_position=mask,
         )
 
     def summary(self):
@@ -97,7 +109,7 @@ class ComparisonReview:
             node = self.snapshot.tree.nodes[node.parent_index]
         order = self.order
         if (sort_column, sort_direction) != (self.column, self.direction):
-            order = self.snapshot.order(sort_column, sort_direction == "descending")
+            order = self._sort(sort_column, sort_direction == "descending")
         visible = self._derive(order, search_query, filters, focus, hidden - ancestors)
         self.revision = next_revision(self.revision)
         self.order, self.visible, self.focus, self.collapsed = order, visible, focus, hidden

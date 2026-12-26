@@ -105,6 +105,10 @@ class NodeTree:
     nodes: tuple[NodeTreeNode, ...]
     _position_by_node_id: Mapping[str, int]
 
+    @property
+    def position_by_node_id(self) -> Mapping[str, int]:
+        return self._position_by_node_id
+
     def node_for_id(self, node_id: str) -> NodeTreeNode:
         return self.nodes[self.position_for_node_id(node_id)]
 
