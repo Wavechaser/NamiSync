@@ -60,6 +60,14 @@ separate single comparison with seed 7, preparation fell from 4.182 s
 at `ee17f620` to 1.652 s at `cc4643b8`. The recovery database shrank
 from 168.4 to 22.0 MiB. Reopening still took about 11 s.
 
+**2026-12-26 renewal** ([EV-0071](../evidence/EV-0071/README.md)).
+At `5b23bd6f` the same five-seed method and reference environment
+(Windows 11 Pro build 26300, no WebView2) gave 1.093–1.145 s with
+median 1.118 s, down 35% from 1.713 s. The maximum, also nearest-rank
+p95, passed with 855 ms to spare. All five restored the same checkpoint
+and ordered results. None reached one second. The recovery database
+measured about 20.7 MiB and reopening took 9.8–10.0 s outside the timer.
+
 ## Reference profile and collection
 
 The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K

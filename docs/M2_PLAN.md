@@ -16,9 +16,7 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-26).** Segments A, G, S and B are closed.
-Segment C remains open after the three recovery fixes and the passing
-[desktop pause gate](PERFORMANCE.md#desktop-pause-at-session-end).
+**Work order (2026-12-26).** Segments A, G, S, B and C are closed.
 D, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -687,7 +685,7 @@ mechanism was open at close.
 - **Non-goals.** Scheduling, resuming work that died running and the
   [deferred replacements](#unowned).
 
-**Reopened by the user (2026-12-26).** Keep C open after these fixes.
+**Recovery fixes after reopening (2026-12-26).**
 The three reported cases reproduced. Handled refusals now clear the
 [opening mark](DATABASE.md#desktop-recovery) (`5a286937`, `5097d8fc`).
 The user approved scoped repair of corrupt saved inputs after deletion
@@ -696,34 +694,22 @@ an empty queue ([BUG-0503](BUGS.md#bug-0503), `489d259e`). Resumed
 preflight failures retain a bounded reason ([BUG-0504](BUGS.md#bug-0504),
 `df2164a7`, `e0d2b69f`).
 
-**Closeout performance gate passed (2026-12-26).** Sync saves compressed
-blocks and reuses the reviewed plan (`cc4643b8`). Legacy inputs remain
-readable. The [single Sync fixture](PERFORMANCE.md#desktop-pause-at-session-end)
-met the [pause budget](INTERFACES.md#closing-the-desktop) at `c60673a6`
-after correcting launcher attribution ([BUG-0507](BUGS.md#bug-0507)).
-The one-second target is optional. Actual Windows sign-out remains
-unverified. Keep C open at the user's request.
-
-**Final C work (user, 2026-12-26).** First optimize paused Sync writes
-in the workflow queue using the core checkpoint's validated read-only
-state. Preserve full validation at admission and reopening, legacy inputs,
-frame bounds and checksums. Exercise execution and linked Verify recovery,
-corruption and batch limits. Then address Setup volume substitution
-([BUG-0490](BUGS.md#bug-0490)) through host choices and fresh workflow
-admission, and clarify the original path requirement on Resume. Test
-typed, picked and queued pairs against swapped volumes and blocked Resume.
-Commit each outcome with its tests and owner docs. Close after integrated
-review, serial suite, imports, installed journeys and a renewed single-Sync
-pause gate. Keep the two-second limit and treat 1.3–1.6 s as diagnostic.
-No live encoding, automatic relocation or change to sync effects. AGENTS
-stops apply.
+**Final exit (closed 2026-12-26, at `e6455fd0`).** Sync reuses the
+compressed plan and writes bounded batches directly from its validated
+checkpoint (`cc4643b8`, `fbd50714`). Legacy pauses remain readable.
+After [BUG-0507](BUGS.md#bug-0507), the renewed [desktop pause gate](PERFORMANCE.md#desktop-pause-at-session-end)
+passed at `5b23bd6f`. One second remains optional. Integrated review
+covered C1–C11 and the follow-up changes. Serial tests passed 11,821
+with six environmental skips, all 13 import contracts held and all
+26 installed private-desktop journeys passed. Physical drive swaps and
+actual Windows sign-out were not exercised.
 
 **Drive fixes.** Blocked Sync Resume names the affected side and the
 original path requirement ([BUG-0505](BUGS.md#bug-0505), `71394913`).
-Setup waits for both checks before Add pair. Host admission refuses
+Setup ([BUG-0490](BUGS.md#bug-0490), `9b79dab6`, `dfdbec0c`) waits
+for both checks before adding a pair. Host admission refuses
 changed volumes and requires an explicit recheck or reselection. An
-expired typed choice can be checked by the next Create. Forget review
-([BUG-0506](BUGS.md#bug-0506)) remains open separately.
+expired typed choice can be checked by the next Create.
 
 **Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now
 C1, C2 and C4. Former C2 is C3, C7 and C8. Former C4's owner lock moves to

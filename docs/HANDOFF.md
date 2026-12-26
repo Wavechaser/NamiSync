@@ -5,29 +5,31 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C desktop pause — 2026-12-26, against `c60673a6`
+## M2 Segment C closure — 2026-12-26, against `e6455fd0`
 
 **Done** — [Segment C](M2_PLAN.md#segment-c--work-survives-the-app)
-remains open at the user's request. Sync packs saved work and reuses
-the immutable plan. Earlier saved inputs remain readable. The user's
-single-Sync [exit preparation gate](PERFORMANCE.md#desktop-pause-at-session-end)
-passed. No live result encoding was added.
+is closed after the integrated review and corrections. Sync saves
+bounded batches directly from the immutable checkpoint. Add pair
+waits for two verified choices. A changed drive requires an explicit
+recheck or reselection. An expired typed choice allows the next Create
+to check the path. Blocked Resume names the original path requirement.
 
-**Verified** — Five fresh processes at 75,000 completed copies reached
-durable pause in 1.693–1.729 s, below two seconds. All restored the same
-checkpoint and ordered results. The one-second stretch target was missed.
-Independent review covered the product, measurement and [EV-0070](../evidence/EV-0070/README.md).
-11,798 ordinary tests passed with 12 workers and six environmental skips,
-13 import contracts held and 26 installed private-desktop journeys passed.
-The measurement-only launcher correction passed fresh calibration before
-holdout. Evidence checks and 17 page tests passed.
+**Verified** — [EV-0071](../evidence/EV-0071/README.md) records five
+75,000-copy pauses in 1.093–1.145 s. All restored exact checkpoints and
+ordered results. The two-second gate passed. The one-second stretch
+target was missed. At `f02abc85`, 11,821 ordinary tests passed serially
+with six skips for link privileges and an unavailable admin share.
+All 13 import contracts held. The installed Setup journey now waits
+for verified pairs and still tests mixed outcomes. All 26 installed
+journeys passed on the private desktop. The full-rail journey timed out
+once opening a plan during cleanup, then passed unchanged. Cause unknown.
+The 12 ordinary checks in the updated Setup journey module also passed.
 
-**Next** — Keep C open. Moved-drive guidance and Forget review remain
-open in the register. No further checkpoint is authorized.
+**Next** — No further checkpoint authorized. [BUG-0506](BUGS.md#bug-0506)
+on Forget review remains open separately.
 
 **In flight** — None.
 
-**Not verified** — Actual Windows sign-out, simultaneous large pauses,
-physical drive reassignment, serial segment closure and release gates.
-The fixture simulated copy settlements. It exercised real pause cleanup,
-History and recovery. Reopening took about 11 seconds outside the timer.
+**Not verified** — Actual Windows sign-out, concurrent large pauses,
+physical drive swaps and release gates. The fixture simulated copy
+settlements and exercised real pause cleanup, History and recovery.

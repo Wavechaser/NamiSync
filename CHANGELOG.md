@@ -29,6 +29,8 @@ Add pair waits for both folder checks. Setup refuses a different drive
 at the same letter when starting a task, replacing one or saving a preset.
 Check the changed folder again with Enter or choose another folder.
 Queued pairs keep their checked folders through Pause all and Resume all.
+Segment C closed after integrated recovery review, the large Sync pause
+gate and installed desktop verification.
 
 #### Clarify paused Sync folder recovery (2026-12-26)
 

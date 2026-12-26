@@ -370,8 +370,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
-[Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) remains open
-for recovery fixes after restart verification. A single desktop writer saves task
+[Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) is complete.
+Setup checks that a chosen folder still belongs to the same volume.
+A single desktop writer saves task
 admissions and replacements beside the ledger and History. Reopening restores
 Setup and waits for the user to start work. Closing the desktop pauses
 resumable work and warns before losing unsaved pauses or unsubmitted

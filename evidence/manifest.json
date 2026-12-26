@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 71,
+  "next_id": 72,
   "records": [
     {
       "id": "EV-0001",
@@ -2374,6 +2374,39 @@
           "path": "rejected-calibration.md",
           "bytes": 512,
           "sha256": "ec1cdadf5ce27d61291562bbca8c3a9ebb8993707a9749aa3e34436c28f92a4c"
+        }
+      ]
+    },
+    {
+      "id": "EV-0071",
+      "title": "Final Segment C bounded paused Sync save",
+      "date": "2026-12-26",
+      "origin": "build/c2-calibration.json and build/c2-holdout.json at 5b23bd6f",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2354,
+          "sha256": "d06fa0f2bf1bec4993fb2c6d7b68564e4f975a1cecc882b4806bc4493ccd3ae8"
+        },
+        {
+          "path": "c2-calibration-validation.json",
+          "bytes": 240,
+          "sha256": "2ae36baa14d4ec7aa789e3e4de4e9bf1d9766e144e4a0c983507d0a362e4c801"
+        },
+        {
+          "path": "c2-calibration.json",
+          "bytes": 3922,
+          "sha256": "bcd10ae85923f214492d5512e27f32ea143b5d3117aadfa94f1e00c4ef31ebc6"
+        },
+        {
+          "path": "c2-holdout-validation.json",
+          "bytes": 259,
+          "sha256": "28596c302c3103e8db6f6b63cbca7b0b9c347a571fc7c92b2823e55a2083def5"
+        },
+        {
+          "path": "c2-holdout.json",
+          "bytes": 10974,
+          "sha256": "c758c0195af9b1aff5b198a82816e0a6e09d2f341bd906ed8819178a68d6b1cb"
         }
       ]
     }
