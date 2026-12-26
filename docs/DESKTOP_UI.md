@@ -1842,6 +1842,29 @@ recents. Compare, Record in Inventory and Scan are disabled.
   come last in either direction. Error 21 means No disc for removable and
   optical drives and Not ready for fixed drives.
 
+### Comparison review
+
+D2 compares fresh metadata snapshots symmetrically. Swap exchanges A and B
+before scanning. Send to Sync prefills a new editable Sync draft with A
+as source and B as target. Leave Browse open. Transfer only paths, never
+admission or a reviewed choice. No action starts Sync.
+
+- Match by relative path in one merged tree. Reuse Plan's table, column
+  resizing, filters, sorting, Details and context menus where applicable.
+  Start with Name, Status, A size, B size, A modified and B modified.
+  Keep Send to Sync visible. Omit execution selection and checkboxes.
+- Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
+  a name differing only in case, or unreadable. It is a column because color
+  cannot carry it alone. Folder rows show a count ("3 differences").
+- A folder on one side only is one row ("Only in A, 12,345 items") that expands
+  to its contents. One-sided rows follow the active sort. A Status filter (All,
+  Differences, Only in A, Only in B) handles large one-sided sets.
+- Back, Forward and breadcrumbs navigate in memory. Browse home keeps both
+  paths during a scan. Back without submitting restores the same snapshot.
+  A new admission replaces the snapshot. A refused start preserves it.
+  Cancel and Rescan are the scan controls. After cancellation offer Rescan
+  or a return to Browse. No navigation between successive snapshots.
+
 ### History page
 
 For an integrity error without a reason code, the Reason cell and its

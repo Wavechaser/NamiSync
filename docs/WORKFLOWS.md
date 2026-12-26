@@ -177,6 +177,22 @@ History retention; those days never enter Setup, presets or a plan. Whatever
 interface commits the source-casing choice, review and commitment bind it rather
 than letting execution reinterpret filename spelling.
 
+## Folder comparison
+
+D2 admits both literal folders for a new metadata scan under volume custody.
+Recording off needs no ledger, History, recents or saved task. Use the
+[planner's comparison](PLANNER.md#diffing-and-operation-rules) as a pure
+predicate with the same timestamp granularity, size and managed attributes.
+Keep both spellings. A missing observation beneath an unreadable directory
+cannot establish absence. A name collision cannot establish equality.
+
+Preserve independent scan population limits. Count distinct merged review
+rows before filtering or collapsing, excluding the synthetic view root.
+On crossing 120,000 during either kind of comparison, advise that a
+narrower folder avoids a refusal and continue. Refuse above 150,000
+without publishing a partial view. A completed view reads only its
+snapshot until a new submission.
+
 ## Plan Session
 
 ### Plan review admission

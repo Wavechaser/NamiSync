@@ -1040,24 +1040,14 @@ unavailable drives and uneven folder sizes.
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 No pauses yet. Compare the shared table and stale replies in B's ledger.
 
-- **M2-D1 Browse page and volume overview** (active, accepted 2026-12-26).
-  A7, A8 and B9 are complete. Deliver [Browse Setup](DESKTOP_UI.md#browse-setup)
-  and [volume reads](INTERFACES.md#volume-overview) together. At `9ed1aedb`
-  no archived M1 task or deferred scan belongs to this step.
-  - Core topology and native volume helpers own Windows facts. Workflow
-    composition supplies metadata only. The desktop query owner bounds
-    outstanding reads by letter across refreshes. Web commands and browser
-    validators own the bounded snapshot. Setup owns draft inputs and visible
-    refresh, the shared table owns interaction. No new session, saved task,
-    ledger operation, root authority or scan. Preserve locked drafts and
-    existing Sync and Integrity actions.
-  - Gate the feature commit on native and workflow cases, bridge catalog
-    and policy, Setup browser and static consumers, ordinary suite and
-    import contracts, desktop checks above and independent integrated review.
-    Challenge a missing property, error 21 and a blocked network query
-    through three seconds, refresh, late completion and exit. Check a
-    switched draft cannot receive a stale reply. Update BRIDGE and the
-    owners above with delivery. Apply AGENTS stops throughout D1–D3.
+- **M2-D1 Browse page and volume overview** (complete, 2026-12-26).
+  [Browse Setup](DESKTOP_UI.md#browse-setup) and independent
+  [drive queries](INTERFACES.md#volume-overview) shipped in `4a84d334`.
+  Independent review, 11,875 ordinary passes (six skips), 13 import
+  contracts and 27 private journeys passed, Inventory on a startup retry.
+  Browse exercised both sizes, forced colors, keyboard refresh and exit
+  during a simulated network stall. [BUG-0510](BUGS.md#bug-0510) remains
+  open on the shared rail.
 - **M2-D2 Compare two folders and send to Sync** (active, accepted 2026-12-26, after D1).
   Use the planner's metadata comparison for fresh in-memory scans. Reuse
   Plan's tree, sorting, filtering and Details. Check time granularity,
@@ -1065,6 +1055,28 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   prefilled new Sync draft that leaves Browse open. Exercise the workflow
   with an absent ledger and check for zero Browse ledger calls and no
   added recents after normal desktop startup.
+  - Design at `b48f0188`, rechecked against the D1 Setup, picker, command
+    catalog and desktop driver. Assume A to source and B to target.
+    Verify both directions with Swap. No M1 comparison deferral. Include the
+    [shared cases](#shared-by-d2-and-d6) and [scan controls](#session-behavior).
+    B's active-row and stale-response cases apply to re-sorting, switching
+    tasks, replacement receipts, Details and windows.
+  - One feature commit. Planner owns metadata equality. Core scan contracts,
+    scanner and workflow own coverage, merged facts and counts. Runtime
+    registration and disk scheduling declare both volumes. Dispatcher owns
+    waits. Service, task lifecycle, registry and bridge own admission,
+    controls, replacement, release and lost replies. Presentation owns
+    windows and hierarchy. Setup, rail and review own navigation and handoff.
+    No execution, recording, adoption, disk usage or restart changes.
+  - Gate on those owners' pytest cases, command catalog and browser probes,
+    ordinary suite, import contracts, private desktop journeys and independent
+    review. Challenge overlapping vs disjoint populations around both limits,
+    unreadable ancestors, case collisions, local and external waits, stale
+    windows and a refused handoff at capacity. Include real scans and
+    recovery-enabled desktop composition. Update WORKFLOWS, PLANNER,
+    INTERFACES, BRIDGE, PRESENTATION, DESKTOP_UI, FEATURES and DEFENSE
+    with their contracts.
+    Apply AGENTS stops.
 - **M2-D3 Record a comparison by choice** (active, accepted 2026-12-26, after D2). Route both
   scans through ordinary Inventory only when the user opts in. Check
   evidence in Details, missing and stale rows, cancellation between sides
@@ -1399,10 +1411,8 @@ the two cards.
   A path scans that folder. A volume row scans the whole volume.
   Disk usage refuses remote roots and explains why.
 - **Moving between them.** A folder shown on Storage can be compared with
-  another on the same page. Send to Sync opens a new, prefilled Sync draft
-  and leaves Browse open. Compare symmetrically. The proposal
-  is to use A as source and B as target for Send to Sync, with Swap in
-  Setup before comparison.
+  another on the same page. [Comparison review](DESKTOP_UI.md#comparison-review)
+  owns Swap and Send to Sync.
 - **Tasks.** Each started comparison or disk usage scan is a rail task and
   counts toward the task bound. Apply the [scan controls](#session-behavior).
   On restart keep only the paths and recording switch. Offer an explicit
@@ -1415,15 +1425,11 @@ the two cards.
   Disk usage never records.
 - The [Segment D ledger boundary](#segment-d--look-before-syncing) applies
   to both cards, including refresh and rescan.
-- **Comparison row limits.** Up to 150,000 rows. Give an advisory before
-  scanning only when recording is on and an earlier recorded count exceeds
-  120,000. During either kind of comparison give the advisory when the
-  count passes 120,000 ("approaching the limit; a narrower folder avoids a
-  refusal"), without stopping it.
-- **Navigation.** Back, Forward and the breadcrumb move between folders of the
-  tree in memory and rescan nothing. Browse home (the two cards with the
-  current paths) acts as the task's setup; Back from it without submitting
-  returns to the snapshot unchanged.
+- **D3 pre-scan advisory.** Only with recording on, give the
+  [comparison warning](WORKFLOWS.md#folder-comparison) before scanning
+  when a prior recorded count exceeds the advisory threshold.
+- **Navigation.** D6 shares [comparison navigation](DESKTOP_UI.md#comparison-review)
+  including in-memory folder travel and Back from Browse home.
 - **New snapshots.** Submitting a rescan, another folder, volume or comparison
   replaces the task under Edit setup's model, invisibly and without
   confirmation, since only a rebuildable snapshot is lost. It is a replacement
@@ -1462,20 +1468,8 @@ and its reads to [Volume overview](INTERFACES.md#volume-overview).
 
 **Comparison** (D2 and D3, user, 2026-11-20 to 2026-11-22)
 
-- Difference means existence and metadata only. The data always comes from
-  fresh scans. The verdict comes from the planner's own comparison, called as a
-  pure function, so Browse never says "same" where Send to Sync would plan an
-  update. That comparison is private to `modules/planner.py` today.
-- Match by relative path in one merged tree. Reuse Plan's table, column
-  resizing, filters, sorting, Details and context menus where applicable.
-  Start with Name, Status, A size, B size, A modified and B modified.
-  Keep Send to Sync visible. Omit execution selection and checkboxes.
-- Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
-  a name differing only in case, or unreadable. It is a column because color
-  cannot carry it alone. Folder rows show a count ("3 differences").
-- A folder on one side only is one row ("Only in A, 12,345 items") that expands
-  to its contents. One-sided rows follow the active sort. A Status filter (All,
-  Differences, Only in A, Only in B) handles large one-sided sets.
+- The [workflow](WORKFLOWS.md#folder-comparison) owns fresh comparison.
+- [Comparison review](DESKTOP_UI.md#comparison-review) owns navigation and columns.
 - Checksums are not a column. With the ledger switch on, Details says whether a
   pair's checksums agree or differ.
 
