@@ -1446,6 +1446,27 @@ def test_plan_hash_boundary_refuses_an_unknown_nested_dataclass(encode) -> None:
         encode(malformed)
 
 
+@pytest.mark.parametrize("count", [0, 1, 513])
+def test_streamed_fingerprint_matches_whole_projection(count) -> None:
+    reviewed = two_copy_plan(True)
+    template = reviewed.operations[0]
+    reviewed = replace(
+        reviewed,
+        operations=tuple(replace(template, op_id=f"{i:032x}") for i in range(count)),
+        assignment=replace(reviewed.assignment, items=reviewed.assignment.items[:1] * count),
+    )
+    projection = plan_projection(reviewed)
+    del projection["fingerprint"]
+    checks = []
+    assert plan_fingerprint(reviewed, lambda: checks.append(True)) == hashlib.sha256(
+        canonical_json_bytes(projection)
+    ).hexdigest()
+    if count:
+        # Both the assignment and the operation stream offer a stop.
+        stride = planning_contracts.CANCELLATION_STRIDE
+        assert len(checks) >= 2 * ((count + stride - 1) // stride) + 1
+
+
 def test_serialized_plan_quotes_identity_without_stringifying_known_integers() -> None:
     plans, _ = hash_fixtures(True)
     encoded = json.loads(canonical_json_bytes(plan_projection(plans["all_fields"])))

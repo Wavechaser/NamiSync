@@ -34,7 +34,7 @@ PLAN_LOOPS = Counter(
         "_validate_assignment": 1,
         "_normalization_pairs": 2,
         "_cleanup_indexes": 5,
-        "plan_projection": 1,
+        "_canonical_rows": 1,
         "plan_fingerprint": 1,
     }
 )
@@ -43,7 +43,7 @@ ADOPTION_LOOPS = Counter(
         "_adopt_plan_candidate": 1,
         "_adopt_plan_candidate.<locals>.<genexpr>": 1,
         "_validate_assignment": 1,
-        "plan_projection": 1,
+        "_canonical_rows": 1,
         "plan_fingerprint": 1,
     }
 )

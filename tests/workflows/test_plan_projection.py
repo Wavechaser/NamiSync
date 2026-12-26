@@ -96,6 +96,27 @@ def _artifact(*operations, warnings=(), refusals=(), target_directories=()) -> P
     )
 
 
+def test_saved_projection_can_be_abandoned_during_materialization():
+    from namisync.workflows.queued import CommittedPlan
+
+    copied = operation(OperationKind.COPY, source_path="file", target_path="file", source=file_stat())
+    artifact = _artifact(copied)
+    intent = frozenset()
+    decision = derive_execution_selection(artifact.plan, user_deselected=intent)
+    saved = CommittedPlan(artifact.request, artifact.plan, decision, intent)
+    checks = []
+
+    def abandon():
+        checks.append(True)
+        if len(checks) == 4:
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        build_plan_projection(REQUEST_ID, saved, selection_decision=decision,
+                              user_deselected=intent, checkpoint=abandon)
+    assert build_plan_projection(REQUEST_ID, saved).selected_operation_ids == decision.selection
+
+
 def test_projection_keeps_original_spelling_and_notice_path_origin() -> None:
     moved = operation(OperationKind.MOVE, target_path=r"Destination\Mixed.txt",
                       prior_target_path=r"Surviving\Old\Mixed.txt", target=file_stat())

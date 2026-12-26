@@ -25,7 +25,7 @@ from namisync.core.pathing import normalize_relative_path, validate_relative_pat
 from namisync.core.planning import (
     Assignment, BlockedReason, DeletionPolicy, DestinationAssignment, FilterSet,
     OperationKind, OperationReason, Plan, PlanOperation, PreservationPolicy,
-    SyncOptions, canonical_json_bytes, operation_projection, plan_fingerprint,
+    SyncOptions, cancelable, canonical_json_bytes, operation_projection, plan_fingerprint,
     plan_projection, policy_fingerprint,
 )
 from namisync.core.recovery import MAX_RECOVERY_FRAME, RecoveryTask
@@ -274,11 +274,11 @@ def _resume_integrity(frames, request):
 
 
 _BATCH = 64
-_encode_batch = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode
+_encode_json = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode
 
 
 def _batch_bytes(rows):
-    raw = _encode_batch(rows).encode()
+    raw = _encode_json(rows).encode()
     if len(raw) <= MAX_RECOVERY_FRAME:
         yield raw
     elif len(rows) == 1:
@@ -428,7 +428,9 @@ def _read(frames):
     if len(raw) > MAX_RECOVERY_FRAME:
         raise ValueError("oversized saved frame")
     value = json.loads(raw.decode())
-    if canonical_json_bytes(value) != raw:
+    # The default JSON decoder only returns plain JSON types. Re-encode
+    # directly, preserving exact canonical bytes and finite numbers.
+    if _encode_json(value).encode() != raw:
         raise ValueError("invalid saved frame")
     return value
 
@@ -469,6 +471,9 @@ def _operations(frames, count, excluded, admission):
             row["metadata"] = MetadataSnapshot(**row["metadata"])
         for key in ("source_expected", "target_expected", "prior_target_expected", "intended"):
             row[key] = _stat(row[key])
+        # Share equal immutable stats only after both passed scalar validation.
+        if row["source_expected"] == row["intended"]:
+            row["intended"] = row["source_expected"]
         remaining = _count(row["dependencies"], index)
         admission.admit(domain_bytes=remaining * PLAN_SOURCE_REFERENCE_BYTES)
         dependencies = []
@@ -487,7 +492,7 @@ def _operations(frames, count, excluded, admission):
         yield PlanOperation(**row)
 
 
-def _execution(frames, task, options, *, progress=None, grouped=False):
+def _execution(frames, task, options, *, progress=None, grouped=False, check=None):
     source, target = (_binding(frames, folder) for folder in task.folders)
     row = _read(frames)
     propagate = row.pop("propagate_source_casing")
@@ -526,10 +531,12 @@ def _execution(frames, task, options, *, progress=None, grouped=False):
             or plan.required_volumes != {source.volume_id, target.volume_id}
             or setup_options_view(sync, verify_after_execute=saved.verify_after_execute) != options
             or policy_fingerprint(sync) != plan.policy_fingerprint
-            or plan.fingerprint != commitment.plan_fingerprint or plan_fingerprint(plan) != plan.fingerprint):
+            or plan.fingerprint != commitment.plan_fingerprint or plan_fingerprint(plan, check) != plan.fingerprint):
         raise ValueError("saved plan changed")
     intent = frozenset(excluded)
     decision = derive_execution_selection(plan, user_deselected=intent)
+    if check is not None:
+        check()
     if not decision.selection or decision.selection_digest != commitment.selection_digest:
         raise ValueError("saved selection changed")
     execution = ExecutionSet(plan, decision.selection, task.request_id,
@@ -556,17 +563,20 @@ def _plan_blocks(frames):
     raise ValueError("missing saved plan boundary")
 
 
-def decode_input(frames: Iterator[bytes], task: RecoveryTask, options, *, prefix=None):
+def decode_input(frames: Iterator[bytes], task: RecoveryTask, options, *, prefix=None, checkpoint=None):
+    frames = iter(cancelable(frames, checkpoint))
     version = _required_frame(frames)
     if version in (b"NamiSync/queue/2", b"NamiSync/queue/3") and task.execution is not None:
         blocks = _plan_blocks(frames)
         plan = _unpack(blocks if prefix is None else prefix.capture(blocks))
         frames = _unpack(frames)
-        result = _execution(plan, task, options, progress=frames, grouped=version == b"NamiSync/queue/3")
+        result = _execution(iter(cancelable(plan, checkpoint)), task, options,
+                            progress=iter(cancelable(frames, checkpoint)),
+                            grouped=version == b"NamiSync/queue/3", check=checkpoint)
     elif version != b"NamiSync/queue/1":
         raise ValueError("unsupported saved input")
     elif task.execution is not None:
-        result = _execution(frames, task, options)
+        result = _execution(frames, task, options, check=checkpoint)
     else:
         binding = _binding(frames, task.folders[-1])
         count = _count(_read(frames), INTEGRITY_CANDIDATE_ROW_LIMIT)

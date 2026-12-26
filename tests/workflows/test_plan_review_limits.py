@@ -97,6 +97,16 @@ def test_saved_input_refuses_out_of_domain_subjects_before_the_next_frame(subjec
         queued.decode_input(frames(), task, None)
 
 
+@pytest.mark.parametrize("raw", [
+    b'{"v":1,"v":1}', b'{"z":1,"a":2}', b'["\\u0061"]', b'[NaN]', b'[1e999]', b'[-0]',
+])
+def test_saved_record_requires_exact_canonical_json(raw):
+    from namisync.workflows import queued
+
+    with pytest.raises(ValueError):
+        queued._read(iter([raw]))
+
+
 def test_saved_progress_batches_bound_count_and_bytes(monkeypatch):
     from namisync.workflows import queued
 
@@ -170,6 +180,26 @@ def test_encoded_plan_cache_misses_on_changed_input_and_evicts_without_losing_fr
     monkeypatch.setattr(queued, "_CACHE_BYTES", 1)
     assert list(plans.blocks(request, execution)) == list(plans.blocks(request, execution)) == first
     assert calls[-3:] == ["1"] * 3
+
+
+def test_saved_copy_validates_intended_before_reusing_equal_source_stat():
+    from namisync.workflows import queued
+    from tests._identity_hash_fixtures import two_copy_plan
+
+    op = two_copy_plan(True).operations[0]
+    row = queued.operation_projection(op) | {"dependencies": 0, "excluded": False}
+
+    def restore():
+        frames = iter([queued.canonical_json_bytes(row)])
+        return next(queued._operations(frames, 1, set(), PlanReviewAdmission()))
+
+    restored = restore()
+    assert restored == op
+    assert restored.source_expected is restored.intended
+    assert row["intended"]["nlink"] == 1
+    row["intended"]["nlink"] = True
+    with pytest.raises(TypeError):
+        restore()
 
 
 def test_saved_input_refuses_oversize_and_malformed_frames_and_aggregate_reference_overflow():

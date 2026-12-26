@@ -989,6 +989,35 @@ Consider a single descriptor for each kind and scanner-owned coverage for
 publication warnings, and the planner. A wider consolidation needs its own
 scope.
 
+### Post-C saved Sync opening
+
+Approved together after C closed at `d438066b`. Two independent commits
+share an integrated review. Neither reopens C nor starts D.
+
+- **Open coordination** — DesktopRecovery owns bounded committed reads,
+  TaskRecovery owns durable opening marks and current rail updates,
+  Dispatcher owns session publication and release eligibility. Service,
+  runtime and the desktop registry must discard abandoned work before
+  installing progress, selections or views. Prove with stalled reconstruction
+  in recovery and desktop tests that siblings can read, start and save,
+  bulk controls and exit can proceed, and same-task Stop, Close, Stay and
+  relaunch preserve settlement, warnings and single ownership. Challenge
+  late completion after cancellation and during shutdown. Update DATABASE,
+  DISPATCHER and INTERFACES where contracts change.
+- **Open cost** — Optimize queued input decoding, plan fingerprinting and
+  their direct presentation consumers locally. Challenge equivalence with
+  malformed and legacy inputs, ordered results, complete checkpoint and
+  History checks. Compare fresh 90,000-completion full open and Resume
+  reconstruction, control latency and peak working set against the same
+  fixture in PERFORMANCE. Require measured improvement. Eight seconds and
+  five seconds are diagnostic goals only.
+
+Retain C11 bounds, commitments, reviewed identity, selection and exit
+semantics. No new release policy, process-wide GC change or unrelated fixes.
+Run affected composition tests, ordinary suite, import checks, applicable
+desktop journeys and the unchanged 75,000-copy exit gate on integrated
+inputs. Standard safety and recurrence stops apply to both outcomes.
+
 ### Segment D — Look Before Syncing
 
 - **Aim.** Compare folders, inspect storage and optionally adopt checksums

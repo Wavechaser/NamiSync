@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from hashlib import blake2b
@@ -11,7 +11,7 @@ from typing import Mapping
 
 from namisync.core.models import DirRecord, EntryKind, FileStat, ScanWarning
 from namisync.core.pathing import fold_validated_path
-from namisync.core.planning import OpId, OperationKind, Plan, PlanOperation
+from namisync.core.planning import OpId, OperationKind, Plan, PlanOperation, cancelable
 from namisync.core.scalars import MAX_SIGNED_64
 
 from .models import PlanArtifact
@@ -279,6 +279,7 @@ def build_plan_projection(
     *,
     user_deselected: frozenset[OpId] = frozenset(),
     selection_decision: ExecutionSelection | None = None,
+    checkpoint: Callable[[], None] | None = None,
 ) -> PlanProjection:
     """Project operations, old-path ancestry, and all informational notices."""
 
@@ -304,7 +305,7 @@ def build_plan_projection(
     excluded = {str(item.op_id): item.reason for item in decision.exclusions}
     selectable = frozenset(str(item) for item in safety_decision.selection)
 
-    target_tree = _operation_tree(request_id, plan.operations, prior=False)
+    target_tree = _operation_tree(request_id, plan.operations, prior=False, checkpoint=checkpoint)
     drafts: list[_PlanProjectionDraft] = []
     operation_draft_by_id: dict[str, int] = {}
     target_draft_by_tree_position: dict[int, int] = {}
@@ -320,7 +321,17 @@ def build_plan_projection(
         operation_draft_by_id,
         parent_override=None,
         row_prefix="",
+        checkpoint=checkpoint,
     )
+    if isinstance(artifact, CommittedPlan):
+        # The saved input has no scan notices, prior-directory groups or verdict.
+        del target_tree, target_draft_by_tree_position
+        return _materialize_projection(
+            request_id, drafts, selected, operation_draft_by_id,
+            source_recall=RecallSummary(), target_recall=RecallSummary(),
+            preflight_ready=False, preflight_refusal_count=0, warning_count=0,
+            checkpoint=checkpoint,
+        )
     target_paths = {
         node.rel_path_key: target_draft_by_tree_position[node.position]
         for node in target_tree.nodes
@@ -332,14 +343,6 @@ def build_plan_projection(
         if item.prior_target_rel_path is not None
         and _presentation_kind(item) != "rename"
     )
-    if isinstance(artifact, CommittedPlan):
-        # Only operation facts survived. Do not reconstruct scan notices,
-        # prior-directory groupings or a preflight verdict.
-        return _materialize_projection(
-            request_id, drafts, selected, operation_draft_by_id,
-            source_recall=RecallSummary(), target_recall=RecallSummary(),
-            preflight_ready=False, preflight_refusal_count=0, warning_count=0,
-        )
     groups = _prior_move_groups(artifact, prior_operations)
     target_directories = (
         {item.rel_path_key: item for item in artifact.target_scan.directories} if groups else {}
@@ -763,6 +766,7 @@ def _operation_tree(
     *,
     prior: bool,
     strip_ancestor: str = "",
+    checkpoint: Callable[[], None] | None = None,
 ) -> NodeTree:
     def member(operation: PlanOperation) -> _ValidatedNodeTreeMember:
         rel_path = (
@@ -782,7 +786,7 @@ def _operation_tree(
     return _build_validated_node_tree(
         tree_kind=NodeTreeKind.PLAN,
         scope_identity=scope_identity,
-        members=(member(operation) for operation in operations),
+        members=(member(operation) for operation in cancelable(operations, checkpoint)),
     )
 
 
@@ -800,10 +804,9 @@ def _append_operation_tree(
     parent_override: int | None,
     row_prefix: str,
     path_prefix: str = "",
+    checkpoint: Callable[[], None] | None = None,
 ) -> None:
     start_position = 0 if parent_override is None else 1
-    direct_selectable = [0] * len(tree.nodes)
-    direct_selected = [0] * len(tree.nodes)
     subtree_selectable = [0] * len(tree.nodes)
     subtree_selected = [0] * len(tree.nodes)
     subtree_operations = [0] * len(tree.nodes)
@@ -811,12 +814,10 @@ def _append_operation_tree(
     subtree_partial = [False] * len(tree.nodes)
     direct_sizes: list[int | None] = [None] * len(tree.nodes)
     direct_conflict = [False] * len(tree.nodes)
-    for node in tree.nodes:
+    for node in cancelable(tree.nodes, checkpoint):
         ids = node.member_ids
-        direct_selectable[node.position] = sum(item in selectable for item in ids)
-        direct_selected[node.position] = sum(item in selected for item in ids)
-        subtree_selectable[node.position] = direct_selectable[node.position]
-        subtree_selected[node.position] = direct_selected[node.position]
+        subtree_selectable[node.position] = sum(item in selectable for item in ids)
+        subtree_selected[node.position] = sum(item in selected for item in ids)
         subtree_operations[node.position] = len(ids)
         if row_prefix == "":
             file_facts: set[int] = set()
@@ -853,7 +854,7 @@ def _append_operation_tree(
             subtree_sizes[parent] += subtree_sizes[position]
             subtree_partial[parent] = subtree_partial[parent] or subtree_partial[position]
 
-    for node in tree.nodes[start_position:]:
+    for node in cancelable(tree.nodes[start_position:], checkpoint):
         if node.parent_index is None:
             parent = None
         elif parent_override is not None and node.parent_index == 0:
@@ -1079,6 +1080,7 @@ def _materialize_projection(
     warning_count: int,
     source_recall: RecallSummary,
     target_recall: RecallSummary,
+    checkpoint: Callable[[], None] | None = None,
 ) -> PlanProjection:
     subtree_ends = [index + 1 for index in range(len(drafts))]
     for index in range(len(drafts) - 1, 0, -1):
@@ -1086,7 +1088,7 @@ def _materialize_projection(
         assert parent is not None
         subtree_ends[parent] = max(subtree_ends[parent], subtree_ends[index])
     nodes: list[PlanProjectionNode] = []
-    for index, draft in enumerate(drafts):
+    for index, draft in enumerate(cancelable(drafts, checkpoint)):
         nodes.append(PlanProjectionNode(
             node_id=draft.node_id,
             display=draft.display,

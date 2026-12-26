@@ -169,6 +169,8 @@ def require_utf16_text(
         raise ValueError(f"{field_name} cannot contain NUL")
     if len(value) > maximum_units:
         raise ValueError(f"{field_name} exceeds the UTF-16 text bound")
+    if value.isascii():
+        return value  # One UTF-16 unit per character, with no surrogates.
     try:
         units = len(value.encode("utf-16-le")) // 2
     except UnicodeEncodeError as error:

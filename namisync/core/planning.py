@@ -5,8 +5,10 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import batched
 from pathlib import PureWindowsPath
 from typing import Callable, Iterable, Iterator, Mapping, NewType, Protocol, Sequence, TypeVar
 
@@ -290,13 +292,12 @@ def _require_destination_assignment_fields(
         "assignment conflict",
         allow_none=True,
     )
-    if value.source_rel_path_key != normalize_relative_path(
-        value.source_rel_path
-    ):
+    source_key = normalize_relative_path(value.source_rel_path)
+    if value.source_rel_path_key != source_key:
         raise ValueError("source assignment key is not canonical")
-    if value.target_rel_path_key != normalize_relative_path(
-        value.target_rel_path
-    ):
+    target_key = (source_key if value.source_rel_path == value.target_rel_path
+                  else normalize_relative_path(value.target_rel_path))
+    if value.target_rel_path_key != target_key:
         raise ValueError("target assignment key is not canonical")
 
 
@@ -310,7 +311,7 @@ class Assignment:
         _require_assignment_fields(self)
 
 
-def _require_assignment_fields(value: Assignment) -> None:
+def _require_assignment_header(value: Assignment) -> None:
     _require_assignment_text(
         value.policy_name,
         "assignment policy name",
@@ -325,6 +326,10 @@ def _require_assignment_fields(value: Assignment) -> None:
         raise TypeError("assignment items must be a tuple")
     if len(value.items) > ASSIGNMENT_ITEM_LIMIT:
         raise ValueError("assignment items exceed the plan row limit")
+
+
+def _require_assignment_fields(value: Assignment) -> None:
+    _require_assignment_header(value)
     for item in value.items:
         if type(item) is not DestinationAssignment:
             raise TypeError(
@@ -479,9 +484,11 @@ class PlanOperation:
     def __post_init__(self) -> None:
         if not re_fullmatch_op_id(str(self.op_id)):
             raise ValueError("operation id must be 32 lowercase hexadecimal characters")
-        if self.source_rel_path is not None:
-            validate_relative_path(self.source_rel_path)
         validate_relative_path(self.target_rel_path)
+        if self.source_rel_path is not None and (
+            type(self.source_rel_path) is not str or self.source_rel_path != self.target_rel_path
+        ):
+            validate_relative_path(self.source_rel_path)
         if self.prior_target_rel_path is not None:
             validate_relative_path(self.prior_target_rel_path)
         require_signed_64(self.content_bytes, "operation content bytes")
@@ -535,8 +542,11 @@ class Plan:
             known_ids.add(operation.op_id)
 
 
+_OP_ID = re.compile(r"[0-9a-f]{32}")
+
+
 def re_fullmatch_op_id(value: str) -> bool:
-    return len(value) == 32 and all(character in "0123456789abcdef" for character in value)
+    return _OP_ID.fullmatch(value) is not None
 
 
 def _require_json_tree(value: object) -> None:
@@ -606,11 +616,19 @@ def destination_assignment_projection(value: DestinationAssignment) -> dict[str,
     }
 
 
-def assignment_projection(value: Assignment) -> dict[str, object]:
-    validate_assignment(value)
+def _assignment_header(value: Assignment) -> dict[str, object]:
+    if type(value) is not Assignment:
+        raise TypeError("destination policy must return an Assignment")
+    _require_assignment_header(value)
     return {
         "policy_name": value.policy_name,
         "policy_version": value.policy_version,
+    }
+
+
+def assignment_projection(value: Assignment) -> dict[str, object]:
+    return {
+        **_assignment_header(value),
         "items": [destination_assignment_projection(item) for item in value.items],
     }
 
@@ -643,9 +661,7 @@ def operation_projection(value: PlanOperation) -> dict[str, object]:
     }
 
 
-def plan_projection(
-    value: Plan, checkpoint: Callable[[], None] | None = None
-) -> dict[str, object]:
+def _plan_header(value: Plan) -> dict[str, object]:
     if type(value) is not Plan:
         raise TypeError("plan projection requires Plan")
     if (
@@ -670,8 +686,6 @@ def plan_projection(
         "target_profile": capability_profile_projection(value.target_profile),
         "source_complete": value.source_complete,
         "target_complete": value.target_complete,
-        "operations": [operation_projection(operation) for operation in cancelable(value.operations, checkpoint)],
-        "assignment": assignment_projection(value.assignment),
         "preservation": preservation_policy_projection(value.preservation),
         "filter_snapshot": filter_set_projection(value.filter_snapshot),
         "deletion_policy": value.deletion_policy.value,
@@ -680,6 +694,16 @@ def plan_projection(
         "required_volumes": volumes,
         "required_bytes": value.required_bytes,
         "fingerprint": value.fingerprint,
+    }
+
+
+def plan_projection(
+    value: Plan, checkpoint: Callable[[], None] | None = None
+) -> dict[str, object]:
+    return {
+        **_plan_header(value),
+        "operations": [operation_projection(operation) for operation in cancelable(value.operations, checkpoint)],
+        "assignment": assignment_projection(value.assignment),
     }
 
 
@@ -785,14 +809,46 @@ def policy_fingerprint(options: SyncOptions) -> str:
     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
+def _canonical_rows(rows: Iterable[dict[str, object]]) -> Iterator[bytes]:
+    """Emit one canonical array without retaining every row projection."""
+    yield b"["
+    for index, group in enumerate(batched(rows, CANCELLATION_STRIDE)):
+        if index:
+            yield b","
+        yield canonical_json_bytes(list(group))[1:-1]
+    yield b"]"
+
+
+def _canonical_object(fields: dict[str, object], **streams: Iterator[bytes]) -> Iterator[bytes]:
+    yield b"{"
+    for index, key in enumerate(sorted(fields.keys() | streams.keys())):
+        if index:
+            yield b","
+        yield canonical_json_bytes(key)
+        yield b":"
+        if key in streams:
+            yield from streams[key]
+        else:
+            yield canonical_json_bytes(fields[key])
+    yield b"}"
+
+
 def plan_fingerprint(
     plan: Plan, checkpoint: Callable[[], None] | None = None
 ) -> PlanFingerprint:
-    payload = plan_projection(plan, checkpoint)
-    del payload["fingerprint"]
+    header = _plan_header(plan)
+    del header["fingerprint"]
+    assignment = _canonical_object(
+        _assignment_header(plan.assignment),
+        items=_canonical_rows(map(destination_assignment_projection, cancelable(plan.assignment.items, checkpoint))),
+    )
+    operations = _canonical_rows(map(operation_projection, cancelable(plan.operations, checkpoint)))
+    digest = hashlib.sha256()
+    for chunk in _canonical_object(header, assignment=assignment, operations=operations):
+        digest.update(chunk)
     if checkpoint is not None:
         checkpoint()
-    return PlanFingerprint(hashlib.sha256(canonical_json_bytes(payload)).hexdigest())
+    return PlanFingerprint(digest.hexdigest())
 
 
 def selection_digest(selection: Sequence[OpId] | frozenset[OpId]) -> bytes:

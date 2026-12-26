@@ -363,6 +363,9 @@ execution session:
 
 The human reviews between sessions, with no volume locks held. A commitment
 binds the deterministic plan fingerprint and the exact reviewed selection.
+Fingerprinting streams the canonical assignment and operation arrays in
+bounded batches. The digest remains SHA-256 over the same canonical JSON
+projection with its fingerprint field omitted.
 Execution never accepts an uncommitted or mismatched set and never silently
 replans after drift.
 
