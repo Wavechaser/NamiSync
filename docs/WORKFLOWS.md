@@ -231,24 +231,24 @@ before starting the next side. A current checksum requires a present row
 in that scope, an observation and attestation matching the fresh stat
 under `matches_expected_stat`, and no invalidation. A missing row or
 checksum supplies no evidence. Stale evidence cannot establish agreement
-or disagreement. Suppress evidence for ambiguous keys. Retain only the
-status and pair verdict for Details. No hashing, adoption or changes to
-the metadata comparison.
+or disagreement. Suppress evidence for ambiguous keys. Details retain the
+status and pair verdict from the scan, including the distinction between
+ordinary and adopted checksums. For a matched file pair, also keep the
+two row identities, locations, scope tokens and exact recorded stats.
+Recording itself never hashes or adopts checksums.
 
 ### Checksum adoption
 
-D4 contract for Browse (accepted 2026-12-26). Use a
-recorded comparison to give a matching file an expected checksum
+Browse uses a recorded comparison to give a matching file an expected checksum
 without copying or hashing either file. Sync plans and execution stay
 unchanged.
 
 - **Scope.** Offer the whole comparison from the toolbar and a whole
   subtree from a folder's context menu. Resolve scope from the reviewed
   comparison, including collapsed and filtered-out descendants. Sorting,
-  filtering and highlighting never change eligibility. No persistent
-  multiselection. If subtree support proves unexpectedly difficult, ship
-  only the whole comparison action and omit the folder action. Never
-  broaden a requested subtree to the whole tree.
+  filtering and highlighting never change eligibility. Resolve a folder
+  to its contiguous range in the original tree. Reject unknown nodes
+  and single files. Never broaden a requested subtree to the whole tree.
 - **Direction.** Work out both directions from the same comparison and offer
   the one with eligible files. If both have some, show both counts and let
   the user choose one. A copy records its checksum on the target, so after
@@ -256,14 +256,18 @@ unchanged.
 - **Review.** Show direction, both paths, the eligible count and any
   disagreements. Explain that contents have not been compared and Verify
   is still needed. Only the pairs counted in the review may be adopted.
-  A pair that becomes eligible later waits for a new review.
+  Read both sides' current evidence by recorded row id. Check the same
+  location, exact path, token and stat on each side. The latest review
+  for this comparison holds the counted pairs under a one-use token.
+  A pair that becomes eligible later waits for a new review. Closing
+  the comparison retires its review.
 - **Eligibility.** Both scans of the comparison must have finished. Unreadable
   and one-sided items are not eligible and do not block the rest. Require
   a matched pair of ordinary files with equal planner metadata. A pair whose
   names differ only in case is eligible, as Sync plans it as a no-op. The
   donor's evidence must match its current observation and have no
   invalidation. The recipient must lack evidence. Never replace a checksum.
-  Report differing existing digests as disagreements.
+  Report differing current digests as disagreements even when metadata differs.
 - **No file access** (user, 2026-12-26). Adoption uses the recorded comparison
   even when a drive is offline. It takes no volume custody and never opens,
   stats or hashes either side. It needs no task, progress, pause or saved state.
@@ -289,12 +293,9 @@ unchanged.
   no claim about either file's current contents.
 - **No chaining.** An adopted checksum cannot be donated until a successful
   Verify reads the file and replaces it with ordinary evidence.
-- **History.** Reuse the advisory [Forget and Purge](HISTORY.md#incomplete-runs)
-  model. Record one summary per confirmed action with the direction, scope,
-  outcome and actual adopted count. Preview and cancellation create no run.
-  Store no file list, digests or per-file provenance in History. Keep its
-  format unchanged. Report incomplete or unavailable recording separately
-  without undoing or repeating a committed adoption.
+- **History.** Report an incomplete or unavailable
+  [adoption summary](HISTORY.md#checksum-adoption) separately without
+  undoing or repeating a committed adoption.
 
 ## Plan Session
 

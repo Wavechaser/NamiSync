@@ -937,6 +937,15 @@ for (const key of ["Last observed", "Last verified", "Observation time"]) {
 for (const key of ["Missing since", "Acknowledged", "Reappeared", "Verification invalidated"]) {
   assert.ok(!text(detail).includes(key), `${key} is omitted when inapplicable`);
 }
+// A fresh detail can have a different checksum source from the published window.
+review.detail.response = structuredClone(fixture.detail);
+review.detail.response.detail.attestation.content.provenance = "adopted";
+review.detail.response.detail.row.verification_state = "unverified";
+review.detail.response.detail.row.last_verified_at = null;
+pane.render(task);
+assert.match(text(detail), /Checksum source Adopted/);
+assert.match(text(detail), /Present · Unverified/);
+assert.doesNotMatch(text(detail), /Last verified/);
 const dateKeys = ["last_observed_at", "last_verified_at", "missing_since", "acknowledged_at",
   "reappeared_at", "verification_invalidated_at"];
 review.detail.response = { ...fixture.detail, detail: { ...fixture.detail.detail,
@@ -951,6 +960,7 @@ assert.match(text(detail), /Observed modified 2262-04-12 07:47/);
 process.env.TZ = "UTC";
 review.detail.response = fixture.invalidated_detail;
 pane.render(task);
+assert.doesNotMatch(text(detail), /Adopted/);
 assert.match(text(detail), /Present · Mismatch/);
 assert.match(text(detail), /Invalidation reason hash-mismatch/);
 assert.match(text(detail), new RegExp(fixture.invalidated_detail.detail.attestation.content.digest));
@@ -2205,6 +2215,7 @@ const presentationRows = [
     is_container:true, expanded:false, rollup:{...real.rollup, size_partial:true, size_overflow:false}},
   {...real, node_id:"overflow-folder", row_id:null, presence:null, verification_state:null,
     is_container:true, expanded:false, rollup:{...real.rollup, size_partial:false, size_overflow:true}},
+  {...real, node_id:"adopted", checksum_provenance:"adopted", verification_state:"unverified"},
 ].map((row, index) => ({...row, visible_index:index}));
 const presentationReview = {...fixture.views.default, pending:null, detail:null,
   window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows},
@@ -2217,9 +2228,10 @@ const presentationPane = createInventoryReviewPanel({onViewChange:()=>{}, onDeta
 presentationPane.render(presentationTask);
 const presented = walk(presentationPane.element).filter(value => value.getAttribute("role") === "treeitem");
 assert.deepEqual(presented.map(value => value.querySelector(".nami-file-state-label").textContent),
-  ["Reappeared", "Mismatch", "Missing", "", ""]);
+  ["Reappeared", "Mismatch", "Missing", "", "", "Unverified"]);
 assert.deepEqual(presented.map(value => value.querySelector(".nami-file-row__notes").textContent),
-  ["", "", "Acknowledged", "Partial size", "Size overflow"]);
+  ["", "", "Acknowledged", "Partial size", "Size overflow", "Adopted"]);
+assert.equal(presented[5].querySelector(".nami-inventory-row__checksum").title, `Adopted checksum: ${real.recorded_checksum}`);
 assert.equal(presented[0].querySelector(".nami-inventory-row__checksum").textContent, real.recorded_checksum.slice(0, 8));
 assert.equal(presented[1].querySelector(".nami-integrity-row__presence").dataset.integrity, "mismatched");
 for (const [patch, expected] of [[{presence:"present", verification_state:"unverified", reappeared:false}, "Present"],

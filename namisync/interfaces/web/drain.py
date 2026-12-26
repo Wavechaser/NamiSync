@@ -1550,12 +1550,31 @@ class TaskRegistry:
         with self._condition:
             return next((item.task_id for item in self._tasks.values() if item.session_id == blocker), None)
 
+    @staticmethod
+    def _require_comparison_locked(task: _TaskState) -> None:
+        if (task.task_kind != "comparison" or task.transition or task.retiring or not task.session_released
+                or task.terminal_record is None or task.terminal_record.state != "completed"):
+            raise TaskUnavailableError("comparison is unavailable")
+
+    def _require_recorded_comparison(self, task_id: str, request_id: str) -> None:
+        task = self._setup_task(task_id)
+        with task.condition:
+            self._require_comparison_locked(task)
+            if not task.recorded_comparison or task.request_id != request_id:
+                raise TaskUnavailableError("recorded comparison is unavailable")
+
+    def review_adoption(self, task_id: str, request_id: str, node_id: str | None) -> dict[str, object]:
+        self._require_recorded_comparison(task_id, request_id)
+        return asdict(self._lifecycle.review_task_adoption(task_id, request_id, node_id))
+
+    def commit_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> dict[str, object]:
+        self._require_recorded_comparison(task_id, request_id)
+        return asdict(self._lifecycle.commit_task_adoption(task_id, request_id, token, direction))
+
     def read_comparison(self, task_id: str, action: str, **gesture) -> dict[str, object]:
         task = self._setup_task(task_id)
         with task.condition:
-            if (task.task_kind != "comparison" or task.transition or task.retiring or not task.session_released
-                    or task.terminal_record is None or task.terminal_record.state != "completed"):
-                raise TaskUnavailableError("comparison is unavailable")
+            self._require_comparison_locked(task)
             if task.comparison is None:
                 task.comparison = ComparisonReview(self._lifecycle.get_task_comparison(task_id, task.request_id))
             view = task.comparison

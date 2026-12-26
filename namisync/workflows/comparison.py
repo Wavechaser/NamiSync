@@ -6,21 +6,24 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
+from uuid import uuid4
 
 from namisync.core.events import PhaseChanged
-from namisync.core.evidence import RecordingStatus
+from namisync.core.evidence import Provenance, RecordingStatus
 from namisync.core.exception_graph import retire_exception_graph, retired_failure_detail
 from namisync.core.execution import TaskRecordingIssue, TaskRecordingIssueReason
 from namisync.core.integrity import RecordDisposition, matches_expected_stat
 from namisync.core.models import (
-    DirRecord, EntryKind, FileRecord, IgnoreSet, Root, ScanResult, ScanWarningCode,
+    DirRecord, EntryKind, FileRecord, FileStat, IgnoreSet, Root, ScanResult, ScanWarningCode,
     UnsupportedRecord, VolumeId, unenumerated_directory_keys,
 )
 from namisync.core.pathing import lexical_absolute_path, normalize_relative_path
 from namisync.core.review import REVIEW_FACT_ROW_LIMITS, adopt_scan_result
+from namisync.core.scalars import require_utf16_path
 from namisync.core.session import (
     Canceled, Disposition, FailureDetail, OperationResult, PhaseResult, PhaseStatus, RunContext, SessionState,
 )
+from namisync.db.adoption import LedgerChanged, can_donate, can_receive, has_current_checksum
 from namisync.db.recorder import LedgerRecorder
 from namisync.db.repositories import InventoryPresence, InventorySnapshot, LedgerRepository
 from namisync.modules.planner import metadata_equal
@@ -40,6 +43,14 @@ type Observation = FileRecord | DirRecord | UnsupportedRecord
 
 
 @dataclass(frozen=True, slots=True)
+class _RecordedFile:
+    row_id: str
+    location_id: int
+    token: str
+    stat: FileStat
+
+
+@dataclass(frozen=True, slots=True)
 class ComparisonSide:
     path: str
     kind: str
@@ -47,16 +58,17 @@ class ComparisonSide:
     modified: int | None
     attributes: int | None
     evidence: str | None = None
+    recorded: _RecordedFile | None = None
 
 
-def _side(value: Observation | None, evidence: str | None) -> ComparisonSide | None:
+def _side(value: Observation | None, evidence: str | None, recorded: _RecordedFile | None) -> ComparisonSide | None:
     if value is None:
         return None
     if type(value) is UnsupportedRecord:
         return ComparisonSide(value.rel_path, "unreadable", None, None, None)
     return ComparisonSide(value.rel_path, "folder" if _directory(value) else "file",
                           value.size if type(value) is FileRecord else None,
-                          value.mtime_ns, value.metadata.attributes, evidence)
+                          value.mtime_ns, value.metadata.attributes, evidence, recorded)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +87,7 @@ class ComparisonSnapshot:
     granularity_ns: int
     large: bool
     unread: bool
+    recording: ComparisonCheckpoint | None = None
 
     def order(self, column: str, descending: bool) -> list[int]:
         def value(index: int):
@@ -165,7 +178,7 @@ def _status(a: Observation | None, b: Observation | None, granularity: int) -> s
     return "case" if case else "same"
 
 
-type _Evidence = dict[str, tuple[str, bytes | None]]
+type _Evidence = dict[str, tuple[str, bytes | None, _RecordedFile | None]]
 
 
 def _evidence(file: FileRecord, row: InventorySnapshot | None, token: str) -> tuple[str, bytes | None]:
@@ -178,12 +191,21 @@ def _evidence(file: FileRecord, row: InventorySnapshot | None, token: str) -> tu
         return "missing", None
     if row.invalidation is not None or not matches_expected_stat(row.attestation.subject, file.stat):
         return "stale", None
-    return "current", row.attestation.content.digest
+    content = row.attestation.content
+    return ("adopted" if content.provenance is Provenance.ADOPTED else "current"), content.digest
+
+
+def _readback(file: FileRecord, row: InventorySnapshot | None, token: str):
+    recorded = None
+    if (row is not None and row.scope_token == token and row.rel_path == file.rel_path
+            and row.presence is InventoryPresence.PRESENT and row.observed == file.stat):
+        recorded = _RecordedFile(row.row_id, row.location_id, token, row.observed)
+    return (*_evidence(file, row, token), recorded)
 
 
 def merge_comparison(
     request_id: str, a: ScanResult, b: ScanResult, admission: _Admission,
-    evidence: tuple[_Evidence, ...] = (),
+    evidence: tuple[_Evidence, ...] = (), recording: ComparisonCheckpoint | None = None,
 ) -> ComparisonSnapshot:
     """Merge by folded path. Unobservable subtrees cannot prove absence."""
     granularity = max(a.profile.mtime_granularity_ns, b.profile.mtime_granularity_ns)
@@ -248,15 +270,109 @@ def merge_comparison(
     for i, node in enumerate(tree.nodes):
         key = node.rel_path_key
         left, right = records.get(key, (None, None))
-        a_status = b_status = checksums = None
+        a_status = b_status = checksums = a_record = b_record = None
         if evidence and key not in collisions:
-            a_status, a_digest = evidence[0].get(key, (None, None))
-            b_status, b_digest = evidence[1].get(key, (None, None))
+            a_status, a_digest, a_record = evidence[0].get(key, (None, None, None))
+            b_status, b_digest, b_record = evidence[1].get(key, (None, None, None))
             if a_digest is not None and b_digest is not None:
                 checksums = "agree" if a_digest == b_digest else "differ"
-        rows.append(ComparisonRow(_side(left, a_status), _side(right, b_status), status[i], counts[i], checksums))
+        if status[i] == "unreadable" or a_record is None or b_record is None:
+            a_record = b_record = None
+        rows.append(ComparisonRow(_side(left, a_status, a_record), _side(right, b_status, b_record),
+                                  status[i], counts[i], checksums))
     return ComparisonSnapshot(tree, tuple(rows), granularity, admission.large,
-                              bool(unread[0] or unread[1] or collisions))
+                              bool(unread[0] or unread[1] or collisions), recording)
+
+
+@dataclass(frozen=True, slots=True)
+class AdoptionReview:
+    token: str
+    a: str
+    b: str
+    a_to_b: int
+    b_to_a: int
+    disagreements: int
+
+
+@dataclass(frozen=True, slots=True)
+class AdoptionResult:
+    adopted: int
+    skipped: int
+    recording: str
+    refused: str | None = None
+
+
+type _Pair = tuple[InventorySnapshot, InventorySnapshot]
+
+
+@dataclass(frozen=True, slots=True)
+class AdoptionSelection:
+    review: AdoptionReview
+    ledger_instance: str
+    a_to_b: tuple[_Pair, ...]
+    b_to_a: tuple[_Pair, ...]
+
+
+def _current_rows(repository: LedgerRepository, sides: list[ComparisonSide]) -> dict[str, InventorySnapshot]:
+    """Refresh evidence only for observations that still belong to this scan."""
+    if not sides:
+        return {}
+    rows = repository.get_inventory_by_row_ids(
+        sides[0].recorded.location_id, (side.recorded.row_id for side in sides),
+    )
+    by_id = {row.row_id: row for row in rows}
+    current = {}
+    for side in sides:
+        expected = side.recorded
+        row = by_id.get(expected.row_id)
+        if (row is not None and row.rel_path == side.path and row.scope_token == expected.token
+                and row.observed == expected.stat and row.presence is InventoryPresence.PRESENT):
+            current[expected.row_id] = row
+    return current
+
+
+def review_adoption(
+    snapshot: ComparisonSnapshot, repository: LedgerRepository, node_id: str | None,
+) -> AdoptionSelection:
+    recording = snapshot.recording
+    if recording is None:
+        raise ValueError("Record a comparison before adopting checksums.")
+    if recording.ledger_instance != repository.ledger_instance_id():
+        raise LedgerChanged("The ledger changed since the comparison.")
+    tree = snapshot.tree
+    node = tree.nodes[0] if node_id is None else tree.node_for_id(node_id)
+    if node_id is not None and (not node.position or not node.is_container):
+        raise ValueError("Choose a folder in this comparison.")
+    folder = snapshot.rows[node.position]
+
+    def scope(root, side):
+        if not node.position:
+            return root
+        return require_utf16_path(str(Path(root) / (side.path if side else node.rel_path)), "scope")
+
+    # Report conflicting digests even where metadata rules out adoption.
+    candidates = [row for row in snapshot.rows[node.position + 1:node.subtree_end]
+                  if row.a is not None and row.a.recorded is not None]
+    left = _current_rows(repository, [row.a for row in candidates])
+    right = _current_rows(repository, [row.b for row in candidates])
+    forward, reverse = [], []
+    disagreements = 0
+    for row in candidates:
+        a = left.get(row.a.recorded.row_id)
+        b = right.get(row.b.recorded.row_id)
+        if a is None or b is None:
+            continue
+        if has_current_checksum(a) and has_current_checksum(b):
+            disagreements += a.attestation.content.digest != b.attestation.content.digest
+        elif row.status not in ("same", "case"):
+            continue
+        elif can_donate(a) and can_receive(b):
+            forward.append((a, b))
+        elif can_donate(b) and can_receive(a):
+            reverse.append((b, a))
+    review = AdoptionReview(uuid4().hex, scope(recording.request.a, folder.a),
+                            scope(recording.request.b, folder.b), len(forward), len(reverse), disagreements)
+    return AdoptionSelection(review, recording.ledger_instance, tuple(forward), tuple(reverse))
 
 
 class ComparisonInvocation:
@@ -374,12 +490,12 @@ class ComparisonInvocation:
                     rows = {row.rel_path_key: row for row in repository.get_inventory(
                         command.location_id, (file.rel_path for file in scan.files),
                     )}
-                    evidence.append({f.rel_path_key: _evidence(f, rows.get(f.rel_path_key), token)
+                    evidence.append({f.rel_path_key: _readback(f, rows.get(f.rel_path_key), token)
                                      for f in scan.files})
                     del rows
                     scans.append(scan)
             ctx.checkpoint()
-            result = merge_comparison(request.request_id, *scans, admission, tuple(evidence))
+            result = merge_comparison(request.request_id, *scans, admission, tuple(evidence), self.checkpoint)
             ctx.checkpoint()
             if result.unread:
                 phases.append(PhaseResult("coverage", PhaseStatus.INCOMPLETE, 0, None, 0, None))

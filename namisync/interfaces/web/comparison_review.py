@@ -67,6 +67,7 @@ class ComparisonReview:
             "total": max(0, len(self.visible.visible_positions) - self.focus.depth - 1),
             "differences": self.snapshot.rows[self.focus.position].differences,
             "unread": self.snapshot.unread, "large": self.snapshot.large,
+            "recorded": self.snapshot.recording is not None,
             "granularity_ns": str(self.snapshot.granularity_ns),
         }
 

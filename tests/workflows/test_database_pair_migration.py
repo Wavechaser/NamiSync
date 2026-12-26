@@ -456,7 +456,7 @@ def _ledger_facts(ledger: Path) -> dict[str, object]:
         }
 
 
-def test_the_saved_v5_pair_reaches_v6_through_startup_migration(tmp_path: Path) -> None:
+def test_the_saved_v5_pair_reaches_v7_through_startup_migration(tmp_path: Path) -> None:
     ledger, history = copy_v5_pair(tmp_path / "data")
     rows = v5_rows(ledger, tmp_path / "before", history=False)
     facts = _ledger_facts(ledger)
@@ -474,7 +474,7 @@ def test_the_saved_v5_pair_reaches_v6_through_startup_migration(tmp_path: Path) 
     assert re.fullmatch(r"history\.db\.backup-v9-\d{8}T\d{12}Z", result.backups[1].name)
     assert sorted(ledger.parent.glob("*.backup-v*")) == sorted(result.backups)
     assert v5_rows(history, tmp_path / "history-after", history=True) == history_rows
-    assert _metadata(ledger)["schema_version"] == str(LEDGER_SCHEMA_VERSION) == "6"
+    assert _metadata(ledger)["schema_version"] == str(LEDGER_SCHEMA_VERSION) == "7"
     assert v5_rows(ledger, tmp_path / "after", history=False) == rows
     assert _ledger_facts(ledger) == facts
     assert _topology(ledger) == _topology(initialize_ledger(tmp_path / "fresh" / "ledger.db"))
@@ -517,8 +517,8 @@ def test_a_released_ledger_runs_every_step_in_one_transaction_with_one_backup(
     result = upgrade_database_pair(ledger, history, create=True)
 
     assert result.contract.state is DatabasePairState.READY
-    assert calls == [("ledger", 4, 6), ("history", 8, HISTORY_SCHEMA_VERSION)]
-    # Minted once by the 0.1.0 import, kept by the v6 step, stamped on History.
+    assert calls == [("ledger", 4, LEDGER_SCHEMA_VERSION), ("history", 8, HISTORY_SCHEMA_VERSION)]
+    # Minted once by the 0.1.0 import, kept by later steps, stamped on History.
     assert minted == [_assert_migrated(ledger, history)]
     assert sorted(
         (database.role, database.source_version) for database in result.migrated
@@ -552,7 +552,7 @@ _V5_KILL_STAGES = ("backup-written", "backup-published", "stepped", "copied", "c
 
 
 @pytest.mark.parametrize("stage", _V5_KILL_STAGES)
-def test_killed_v5_migration_leaves_v5_or_v6_and_the_next_call_finishes(
+def test_killed_v5_migration_leaves_v5_or_v7_and_the_next_call_finishes(
     tmp_path: Path, stage: str,
 ) -> None:
     ledger, history = copy_v5_pair(tmp_path / "data")
@@ -572,9 +572,9 @@ def test_killed_v5_migration_leaves_v5_or_v6_and_the_next_call_finishes(
     finally:
         child.kill()
 
-    # Whole v5 or whole v6, never neither.
+    # Whole v5 or whole v7, never neither.
     assert _classify(ledger, history=False) == ("current" if stage == "committed" else "older")
-    assert _metadata(ledger)["schema_version"] == ("6" if stage == "committed" else "5")
+    assert _metadata(ledger)["schema_version"] == ("7" if stage == "committed" else "5")
     assert v5_rows(ledger, tmp_path / "killed", history=False) == rows
     assert _ledger_facts(ledger) == facts
     assert _bytes(history) == history_files

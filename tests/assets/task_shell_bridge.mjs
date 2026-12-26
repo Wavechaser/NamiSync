@@ -70,6 +70,8 @@ export const replaceTask = (...args) => globalThis.taskHarness.replaceTask(...ar
   export const getComparisonDetail = () => { throw new Error("unused getComparisonDetail"); };
   export const getComparisonWindow = () => { throw new Error("unused getComparisonWindow"); };
   export const openComparisonView = () => { throw new Error("unused openComparisonView"); };
+  export const reviewAdoption = () => { throw new Error("unused reviewAdoption"); };
+  export const commitAdoption = () => { throw new Error("unused commitAdoption"); };
   export const updateComparisonView = () => { throw new Error("unused updateComparisonView"); };
   export const readVolumes = () => { throw new Error("unused readVolumes"); };
   export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };

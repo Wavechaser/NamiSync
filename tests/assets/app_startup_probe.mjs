@@ -129,6 +129,8 @@ globalThis.startupHarness = {
   getComparisonDetail: () => { throw new Error("unexpected comparison"); },
   getComparisonWindow: () => { throw new Error("unexpected comparison"); },
   openComparisonView: () => { throw new Error("unexpected comparison"); },
+  reviewAdoption: () => { throw new Error("unexpected adoption"); },
+  commitAdoption: () => { throw new Error("unexpected adoption"); },
   updateComparisonView: () => { throw new Error("unexpected comparison"); },
   readVolumes: () => { throw new Error("unexpected volume read"); },
   readSetup: async (task_id = null) => ({

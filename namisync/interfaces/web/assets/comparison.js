@@ -1,5 +1,6 @@
 import { wording } from "./causes.js";
 import { createTableHeader, createTree } from "./data_table.js";
+import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, element, iconButton } from "./page_parts.js";
@@ -59,9 +60,10 @@ export function createComparisonPanel(callbacks, detailsState) {
   paths.append(a, b);
   const home = button("Browse");
   const rescan = button("Rescan");
+  const adopt = button("Adopt checksums");
   const send = button("Send to Sync", "nami-button nami-button--primary");
   const actions = element("div", "nami-plan-review__control-group");
-  actions.append(home, rescan, send);
+  actions.append(home, rescan, adopt, send);
   top.append(paths, actions);
   const summary = element("div", "nami-card nami-plan-review__summary");
   const message = element("p", "nami-plan-review__status");
@@ -98,6 +100,14 @@ export function createComparisonPanel(callbacks, detailsState) {
   details.task.append(facts);
   root.append(top, summary, content, details.element);
   const menu = createRowMenu(root);
+  const choices = element("div", "nami-execution-confirmation__choices");
+  const confirmation = createExecutionConfirmation([root], {
+    id:"adoption-confirmation", heading:"Adopt checksums", confirm:"Adopt",
+    consequence:"File contents haven’t been compared. Run Verify on the receiving folder to check them.",
+    content:choices, live:true, least:0,
+    count:(count, direction) => direction ? `${direction} · ${count.toLocaleString()} eligible` : "Choose a direction",
+  });
+  root.append(confirmation.element);
   let visit = null;
   const focus = view => view.crumbs.at(-1)?.node_id ?? null;
   const currentRow = id => visit?.page?.rows.find(row => row.node_id === id);
@@ -118,6 +128,7 @@ export function createComparisonPanel(callbacks, detailsState) {
 
   function suspend() {
     if (!visit) return;
+    visit.dismiss?.();
     clearTimeout(visit.timer);
     clearPage();
     search.cancelTimer();
@@ -136,10 +147,13 @@ export function createComparisonPanel(callbacks, detailsState) {
     cancel.hidden = !live;
     cancel.disabled = !taskCanStop(task) && !stop?.recovery?.canCheck;
     renderText(cancel, stop?.recovery?.canCheck ? "Check cancellation" : "Cancel");
+    home.disabled = Boolean(visit.browse.adopting);
     rescan.disabled = Boolean(info.replaced || info.setup.closePending || model.attempt && !check);
     renderText(rescan, check ? "Check outcome" : "Rescan");
     send.hidden = !completed;
     send.disabled = Boolean(info.unclosedNotice || model.attempt || info.setup.closePending);
+    adopt.hidden = !completed || !view?.recorded;
+    adopt.disabled = send.disabled || info.replaced || visit.busy || home.disabled;
     toggle.hidden = content.hidden = view === null;
     reload.hidden = !error;
     toggle.disabled = visit.busy || !visit.page;
@@ -158,7 +172,7 @@ export function createComparisonPanel(callbacks, detailsState) {
       view?.large || progress?.phase === "comparison-large" ? LARGE : null,
       live && progress?.phase === "comparison-prior-large"
         ? "Inventory previously held over 120,000 entries. A smaller folder may avoid the 150,000 limit." : null,
-      wording(stop?.recovery?.message ?? stop?.refusal ?? info.setup.startNotice), error, note,
+      wording(stop?.recovery?.message ?? stop?.refusal ?? info.setup.startNotice), error, note, visit.browse.adoptionNotice,
     ].filter(Boolean).join(" "));
     if (view) {
       header.render({sortColumn:view.sort_column, sortDirection:view.sort_direction, disabled:visit.busy});
@@ -199,7 +213,9 @@ export function createComparisonPanel(callbacks, detailsState) {
           details.fact(side, value?.path ?? (item.status === "unreadable" ? "Unknown" : "Absent"), {filesystem:true, block:true});
           if (!value) continue;
           details.fact("Type", value.kind);
-          if (value.evidence) details.fact("Checksum", {current:"Current", missing:"Missing", stale:"Stale"}[value.evidence]);
+          if (value.evidence) details.fact("Checksum at scan", {
+            current:"Current", missing:"Missing", stale:"Stale", adopted:"Adopted · unverified",
+          }[value.evidence]);
           if (value.size !== null) details.fact("Size", value.size + (value.size === "1" ? " byte" : " bytes"));
           if (value.modified !== null) details.fact("Modified", modified(value.modified) + " (" + value.modified + " ns)");
           if (value.attributes !== null) details.fact("Attributes", "0x" + value.attributes.toString(16));
@@ -248,10 +264,85 @@ export function createComparisonPanel(callbacks, detailsState) {
         filters.close();
         const available = [{id:"details", label:"Details", run:() => showDetails(id)}];
         if (currentRow(id)?.is_container) available.unshift({id:"open", label:"Open folder", run:() => navigate(id)});
+        if (!adopt.hidden && !adopt.disabled && currentRow(id)?.is_container) {
+          available.push({id:"adopt", label:"Adopt checksums in folder", run:() => review(id)});
+        }
         menu.open(event, node, rows, available, () => visit === owner && node.isConnected && !owner.busy);
       },
     }, 24, list, 24);
   }
+
+  async function review(nodeId) {
+    if (adopt.hidden || adopt.disabled) return;
+    const owner = visit;
+    const {task, browse} = owner;
+    const request = task.snapshot.requestId;
+    browse.adopting = true;
+    browse.adoptionNotice = "Checking recorded checksums…";
+    callbacks.renderTasks();
+    function finish(message) {
+      owner.dismiss = null;
+      browse.adopting = false;
+      browse.adoptionNotice = message;
+      callbacks.renderTasks();
+    }
+    try {
+      const result = await callbacks.reviewAdoption(task.id, request, nodeId);
+      if (visit !== owner || task.snapshot.requestId !== request) return finish(null);
+      const options = [["a-to-b", "A → B", result.a_to_b], ["b-to-a", "B → A", result.b_to_a]]
+        .filter(([, , count]) => count);
+      let selected = options.length === 1 ? options[0] : null;
+      const notes = [nodeId === null ? "Entire comparison, including hidden items." : "Entire folder, including hidden items."];
+      if (result.disagreements) notes.push(`${result.disagreements.toLocaleString()} conflicting checksums will stay unchanged.`);
+      function prompt() {
+        return {destructiveOperationCount:selected?.[2] ?? 0, ready:Boolean(selected), notes,
+          countDetail:selected?.[1] ?? (options.length ? null : "No matching files"), dismiss:options.length ? "Cancel" : "Close"};
+      }
+      choices.replaceChildren();
+      for (const side of ["a", "b"]) {
+        const path = element("div", "nami-execution-confirmation__subject");
+        renderFilesystemText(path, side.toUpperCase() + "   " + result[side]);
+        choices.append(path);
+      }
+      if (options.length === 2) for (const option of options) {
+        const label = element("label", "nami-execution-confirmation__choice");
+        const radio = element("input");
+        radio.type = "radio";
+        radio.name = "adoption-direction";
+        radio.addEventListener("change", () => {
+          if (radio.checked) {
+            selected = option;
+            confirmation.update(prompt());
+          }
+        });
+        label.append(radio, element("span", "", option[1] + " (" + option[2].toLocaleString() + ")"));
+        choices.append(label);
+      }
+      const dismiss = confirmation.show({...prompt(), returnFocus:nodeId === null ? adopt : rows,
+        onTurn:() => visit === owner, onCancel:() => finish(null),
+        onConfirm:async () => {
+          owner.dismiss = null;
+          if (visit !== owner || task.snapshot.requestId !== request) return finish(null);
+          browse.adoptionNotice = "Adopting checksums…";
+          paint();
+          try {
+            const reply = await callbacks.commitAdoption(task.id, request, result.token, selected[0], selected[2]);
+            const history = {"recorded":"", partial:" History is incomplete.", "not-recorded":" History is unavailable."};
+            finish((reply.refused ? "The ledger changed. Compare again before adopting."
+              : `Adopted ${reply.adopted.toLocaleString()}. Skipped ${reply.skipped.toLocaleString()}. The comparison shows the original scan.`)
+              + history[reply.recording]);
+          } catch {
+            finish("Adoption outcome unknown. Check Inventory before trying again.");
+          }
+        },
+      });
+      owner.dismiss = () => { dismiss(); finish(null); };
+    } catch {
+      finish("Couldn’t review checksums. Compare again or check Inventory.");
+    }
+  }
+
+  adopt.addEventListener("click", () => review(null));
 
   function showDetails(id) {
     detailsState.expanded = true;

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .claims import DatabaseClaim
 
 
-LEDGER_SCHEMA_VERSION = 6
+LEDGER_SCHEMA_VERSION = 7
 HISTORY_SCHEMA_VERSION = 12
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
@@ -56,12 +56,20 @@ _RELEASED_HISTORY_TOPOLOGY_SHA256 = (
 # aside), never derived from the current sources. A database of an older
 # version this table names classifies as older and supported only when both
 # match. The 0.1.0 imports build their targets to the same pins. Tests check
-# the pins against the saved v5/v9 pair and the saved History v10 and v11.
+# the pins against the saved v5/v9 pair, ledger v6 and History v10 and v11.
 _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]] = {
     ("ledger", 5): (
         "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5",
         (
             ("role", "ledger"), ("schema_version", "5"), ("format.event", "5"),
+            ("format.evidence", "2"), ("format.identity", "1"), ("format.numeric", "1"),
+            ("format.path-key", "2"), ("format.preimage", "1"), ("format.recording", "1"),
+        ),
+    ),
+    ("ledger", 6): (
+        "9419e58bd0f1d3606b4aee1b227baf5e4390b9ca527701725123c4f5d0c1653e",
+        (
+            ("role", "ledger"), ("schema_version", "6"), ("format.event", "5"),
             ("format.evidence", "2"), ("format.identity", "1"), ("format.numeric", "1"),
             ("format.path-key", "2"), ("format.preimage", "1"), ("format.recording", "1"),
         ),

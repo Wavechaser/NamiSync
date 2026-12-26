@@ -18,7 +18,7 @@ from namisync.workflows import (
     RecoveryTask,
     BASELINE_KIND, REBASELINE_KIND, VERIFY_KIND,
     EXECUTION_KIND,
-    COMPARISON_KIND, ComparisonSnapshot,
+    COMPARISON_KIND, AdoptionResult, AdoptionReview, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     ExecutionEvidenceWindow,
@@ -777,6 +777,10 @@ class TaskLifecyclePort(Protocol):
     ) -> TaskStartView | TaskStartOutcome: ...
 
     def get_task_comparison(self, task_id: str, request_id: str) -> ComparisonSnapshot: ...
+
+    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None) -> AdoptionReview: ...
+
+    def commit_task_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> AdoptionResult: ...
 
     def start_task_setup_inventory(
         self,

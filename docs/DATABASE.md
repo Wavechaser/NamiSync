@@ -1,25 +1,28 @@
 # Database Module
 
 Status: schema bones, safe connection factories, ledger/repositories, inventory
-reconciliation, bounded receipt-journal history, the ledger-v6/history-v12
-schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9
+reconciliation, bounded receipt-journal history, the ledger-v7/history-v12
+schemas with forward migration from NamiSync 0.1.0, ledger v5 or v6 and History v9
 through v11, the maintenance claim, and
 the semantic settings store are implemented, as are check, backup, restore and
 backup rotation ([Data Protection](#data-protection)). History supports reviewed pruning.
 
 ## Persistence Versions
 
-Ledger v6 and history v12 are current. Each database is judged on its own as
+Ledger v7 and history v12 are current. Each database is judged on its own as
 current, older and supported, newer, or refused;
 [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
-| ledger | 6 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
+| ledger | 7 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
 | history | 12 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
 formats; each row holds that format's `FORMAT_VERSIONS` value.
+
+**Ledger v7** uses evidence format 3 for [checksum adoption](#checksum-adoption).
+It keeps v6's topology and all existing evidence.
 
 **Ledger v6** adds only two indexes to v5, `mapping_correspondence_source_idx`
 and `mapping_correspondence_target_idx` on
@@ -135,10 +138,11 @@ statement list (`_LEDGER_STATEMENTS`, `_HISTORY_STATEMENTS`), so one authority
 holds. A released v0.1.0 database is compared with its released topology
 instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
 `schema.py` and checked against the fixture. A frozen later version (ledger
-v5 and History v9 through v11, in `_FROZEN_VERSIONS`) is compared the same way with
+v5 or v6 and History v9 through v11, in `_FROZEN_VERSIONS`) is compared the same way with
 its pinned digest, checked against the saved v5 pair under
-`tests/assets/v5_pair/` and the [saved History v10 and v11 databases](TESTS.md#history-v10-and-v11-database-fixtures).
-Tests also pin the current ledger v6's and History v12's digest and metadata
+`tests/assets/v5_pair/`, the [saved v6 ledger](TESTS.md#ledger-v6-database-fixture)
+and the [saved History v10 and v11 databases](TESTS.md#history-v10-and-v11-database-fixtures).
+Tests also pin the current ledger v7's and History v12's digest and metadata
 literals, for a fresh and a stepped database alike, so the next change to
 either must be a step that freezes them.
 
@@ -393,7 +397,7 @@ state is interface-owned and never shares this file.
 
 ## Implemented Foundation
 
-`schema.py` creates a version-6 ledger, with a random `instance_id` and
+`schema.py` creates a version-7 ledger, with a random `instance_id` and
 `AUTOINCREMENT` ids for locations, mappings and inventory, and a version-12
 history schema. The ledger freezes hosts, stable volumes plus mutable evidence,
 role-free locations, mappings, current versus attested inventory state,
@@ -711,11 +715,11 @@ mutex or retry loop. A persistent multi-process service must add a pair-scoped
 initialization gate and two-process regression before claiming stronger startup
 liveness.
 
-The serialized recorder owns normal writes. Schema creation/migration,
-dedicated maintenance and the one delete transaction of a forget
-(`db/forget.py`, [Forget](#forget)) or a purge (`db/purge.py`,
-[Purge](#purge)), under the exclusive claim, are the only other write owners
-and do not run inside ordinary sync module code.
+The serialized recorder owns normal writes. Other ledger writes are
+schema creation and migration, dedicated maintenance, the exclusive
+transactions for [Forget](#forget) and [Purge](#purge), and the shared-claim
+transaction for [checksum adoption](#checksum-adoption). All stay outside
+ordinary sync module code.
 
 ## Repository Rules
 
@@ -881,6 +885,26 @@ Stale-inventory reads include rows with no evidence, no true verification time,
 an age-expired verification, a durable invalidation, or a current/attested stat
 contradiction. A matching later scan cannot erase a prior mismatch or drift;
 only a guarded positive evidence transaction can make the row current again.
+
+## Checksum adoption
+
+[Browse](WORKFLOWS.md#checksum-adoption) supplies only the reviewed
+donor and recipient pairs in the chosen direction. `db/adoption.py`
+requires the ledger's shared maintenance claim and checks the instance
+inside one `BEGIN IMMEDIATE`. Each conditional update matches both ids,
+locations, exact paths and keys, presence, tokens and complete observations.
+An unchanged observation on each side preserves the planner's metadata
+decision. A valid donor must still have the same attestation and verification
+time with no invalidation. A recipient must still lack a checksum. A
+competing writer therefore either precedes this check or follows the commit.
+
+The update keeps the digest's original observation time, takes the entire
+attested stat from the recipient and stores `adopted` without a donor link.
+It leaves `last_verified_at` null. Baseline skips the row. Verify compares
+against the recipient's own stat and digest and on success replaces this
+evidence with `verify`. Adopted evidence alone cannot supply another adoption.
+The transaction returns SQLite's actual update count after commit.
+[Write timing](PERFORMANCE.md#checksum-adoption) covers the ledger transaction.
 
 ## Forget
 
@@ -1078,7 +1102,8 @@ its target and keeps the ledger's instance id, `ledger_lineage` rows and
 any table it adds empty. A step that breaks one raises inside the caller's
 transaction, which rolls back. The first is ledger v5 to v6 (M2-B21): it
 creates the two correspondence indexes in place and sets the version, with
-no rebuild, so the instance, lineage and ids stay as they were. History v9
+no rebuild, so the instance, lineage and ids stay as they were. Ledger v6
+to v7 changes only `schema_version` and `format.evidence`. History v9
 to v10 adds only `history_prune_marks`, `history_prune_counts` and their
 write guards, and History v10 to v11 (M2-B11) only the empty `history_notes`
 table. History v11 to v12 adds the empty `history_desktop_runs` table and
@@ -1124,11 +1149,9 @@ transaction, verified once, with one backup of its source version.
   path, or refused. A newer database (a `role` row naming the expected role,
   and a schema version or a `format.<name>` row above this NamiSync's) is
   refused with direction to use the NamiSync that wrote it, never with reset
-  guidance. So NamiSync before ledger v6 reads a ledger the v6 step wrote as
-  newer: `check` reports `ledger: newer` and pair admission refuses
-  `ledger-newer`, with no file changed (a test pins it with this reader's
-  version set back to 5; run once from `eb422342`'s source, the pre-v6 reader
-  said the same). A database that is recognisably the other role (a `role` row
+  guidance. With the reader's ledger version set back to 5 or 6, a stepped
+  v7 ledger yields `ledger: newer` from `check` and pair admission refuses
+  `ledger-newer` with no file changed. A database that is recognisably the other role (a `role` row
   naming it, or no `role` row and the other role's released contract id) is
   refused as `DatabaseRoleMismatch`: the two paths look swapped, check them;
   no reset and no "newer" text. A `role` row this version does not know (only
@@ -1137,7 +1160,7 @@ transaction, verified once, with one backup of its source version.
   no reset and no "newer" claim. Any other role-less database above the current
   version is refused as unsupported. The supported older sources are v0.1.0's
   format, ledger v4 or history v8 with its released contract id, no `role`
-  row, and exactly the released topology, and ledger v5 and History v9 through v11
+  row, and exactly the released topology, and ledger v5 or v6 and History v9 through v11
   with exactly their frozen metadata and topology (`_FROZEN_VERSIONS`).
   `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user decision).
 - Each database is judged and migrated on its own, in its own transaction (user decision). A pair left at different versions by an interrupted

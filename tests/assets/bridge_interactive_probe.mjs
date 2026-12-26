@@ -681,6 +681,18 @@ for (const invalid of [
   await assert.rejects(bridge.startComparison(taskId, previous, "C:\\A", "D:\\B", true), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1, "invalid replacement receipt never repeats the start");
   const item = "node-" + "8".repeat(32);
+  const review = {token:"7".repeat(32), a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:1, disagreements:1};
+  testWindow.queueResults("review_adoption", review);
+  assert.deepEqual(await bridge.reviewAdoption(taskId, previous, item), review);
+  assert.equal(testWindow.requests.at(-1).payload.node_id, item);
+  assert.throws(() => bridge.reviewAdoption(taskId, previous, ""), TypeError);
+  const receipt = {adopted:1, skipped:1, recording:"partial", refused:null};
+  const commit = () => bridge.commitAdoption(taskId, previous, review.token, "a-to-b", 2);
+  testWindow.queueResults("commit_adoption", receipt, {...receipt, adopted:2});
+  assert.deepEqual(await commit(), receipt);
+  const sent = testWindow.requests.length;
+  await assert.rejects(commit(), bridge.BridgeTransportError);
+  assert.equal(testWindow.requests.length, sent + 1, "an uncertain adoption cannot be retried");
   const detail = {view_revision:1, node_id:item, status:"only-a", differences:0,
     a:{path:"photo", kind:"file", size:"9007199254740994", modified:"100", attributes:1, evidence:"missing"},
     b:null, checksums:null};

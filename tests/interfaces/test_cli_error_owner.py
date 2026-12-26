@@ -409,7 +409,8 @@ def test_the_table_counts() -> None:
     # M2-C1 adds three Unreachable errors owned by desktop recovery.
     # M2-C7 adds ResumeBlocked for desktop continuation readiness.
     # Only desktop folder slots can raise LiteralLocationChanged.
-    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 34}
+    # D4 adds LedgerChanged for the desktop-only adoption review and write.
+    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 35}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

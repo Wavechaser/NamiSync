@@ -267,6 +267,8 @@ async function loadScenario({
     export const getComparisonDetail = (...args) => harness.getComparisonDetail(...args);
     export const getComparisonWindow = (...args) => harness.getComparisonWindow(...args);
     export const openComparisonView = (...args) => harness.openComparisonView(...args);
+    export const reviewAdoption = (...args) => harness.reviewAdoption(...args);
+    export const commitAdoption = (...args) => harness.commitAdoption(...args);
     export const updateComparisonView = (...args) => harness.updateComparisonView(...args);
     export const readVolumes = () => { throw new Error("unexpected volume read"); };
     export const editSetup = (...args) => harness.editSetup(...args);
@@ -462,9 +464,20 @@ cases.set("comparison-view", async () => {
   installFakeDom();
   const {createComparisonPanel} = await importAsset(process.argv[2], "comparison.js");
   const view = {view_revision:0, sort_column:"filename", sort_direction:"ascending", filters:[],
-    search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100"};
+    search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100", recorded:true};
   const pages = [], details = [];
+  const adoptions = [];
+  const receipt = deferred();
   const panel = createComparisonPanel({
+    renderTasks:() => { h.callbacks.renderTasks(); show(); },
+    reviewAdoption:async (task, request, node) => {
+      adoptions.push([task, request, node]);
+      return {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1};
+    },
+    commitAdoption:async (...args) => {
+      adoptions.push(args);
+      return receipt.promise;
+    },
     openComparisonView: async () => view,
     updateComparisonView: async (_task, revision, change, focus) => {
       assert.equal(revision, focus === null ? 0 : 1);
@@ -514,6 +527,39 @@ cases.set("comparison-view", async () => {
   assert.equal(rescan.disabled, true);
   show();
   assert.equal(rescan.disabled, false);
+  const dialog = panel.element.querySelector("dialog");
+  document.documentElement.style.getPropertyPriority = () => "";
+  globalThis.requestAnimationFrame = window.requestAnimationFrame;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  dialog.getAnimations = () => [];
+  const adopt = panel.element.querySelectorAll("button").find(b => b.textContent === "Adopt checksums");
+  adopt.dispatch("click");
+  await turns();
+  assert.deepEqual(adoptions, [[TASK_A, h.task.snapshot.requestId, null]]);
+  assert.equal(h.railViews.get(TASK_A).closeBlockReason?.code, "close_wait_review");
+  assert.ok(rescan.disabled);
+  await h.callbacks.compare(true);
+  assert.equal(h.task.attempts.start.form.attempt, null);
+  const confirm = dialog.querySelector("[data-confirm-execution]");
+  assert.ok(dialog.open && confirm.disabled && dialog.textContent.includes("1 conflicting"));
+  const reverse = dialog.querySelectorAll("input")[1];
+  reverse.checked = true;
+  reverse.dispatch("change");
+  assert.ok(!confirm.disabled && dialog.textContent.includes("B → A · 3 eligible"));
+  confirm.dispatch("click");
+  confirm.dispatch("click");
+  await turns();
+  assert.equal(adoptions.length, 2);
+  assert.deepEqual(adoptions[1].slice(2), ["review", "b-to-a", 3]);
+  assert.equal(h.railViews.get(TASK_A).closeBlockReason?.code, "close_wait_review");
+  assert.ok(rescan.disabled);
+  receipt.reject(new Error("lost reply"));
+  await turns();
+  assert.ok(panel.element.textContent.includes("Adoption outcome unknown"));
+  assert.equal(h.railViews.get(TASK_A).closeBlockReason, null);
+  assert.equal(rescan.disabled, false);
+  while (document.frames.length) document.frames.shift()();
   assert.ok(!panel.element.textContent.includes(wording(kept)));
   rows.dispatch("focus");
   assert.equal(details[0].node, "first");

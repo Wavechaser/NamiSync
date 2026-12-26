@@ -720,6 +720,7 @@ export function createTaskCommands(commands) {
     if (fixedOutcome(closeRecovery(task)) || fixedOutcome(startRecovery(task))
         || fixedOutcome(task.attempts.drain.releaseRecovery)
         || taskAdmissionUncertain(task)) return UNKNOWN_OUTCOME_GUIDANCE;
+    if (task.attempts.start.form?.browse?.adopting) return cause("close_wait_review");
     if (taskExecuteAttemptOpen(task)) return cause("close_execution_in_flight");
     if (listedSessionStale(task)) return cause(listedSessionRead !== null ? "execution_refresh_delayed" : "execution_refresh_retry");
     const inventory = task.attempts.inventoryAction;

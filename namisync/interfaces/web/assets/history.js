@@ -10,7 +10,8 @@ import { NOT_RECORDED, comparisonRecording, endedRunStatement, executionLabel, s
 // History's activity kinds, in the filter's order, as the session kinds whose
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
-  sync: "sync-execution", comparison: "comparison", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
+  sync: "sync-execution", comparison: "comparison", adoption: "adoption",
+  inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
   purge: "purge", forget: "forget", restore: "restore", reset: "reset", prune: "prune",
 });
 const ACTIVITIES = Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)]);
@@ -131,6 +132,10 @@ function restoredParts(run) {
 
 function runFolders(run) {
   if (run.activity_kind === "comparison") return [["A", run.source_context], ["B", run.target_context]];
+  if (run.activity_kind === "adoption") {
+    const forward = run.subject_id === "a-to-b";
+    return [[forward ? "From A" : "From B", run.source_context], [forward ? "To B" : "To A", run.target_context]];
+  }
   if (run.activity_kind === "reset") {
     return [["Reset", restoredParts(run).database], ["Kept at", run.source_context]];
   }
@@ -151,7 +156,9 @@ function runFolders(run) {
 // The run list's Folders cell: a sync run's source → target; a restored
 // database and its backup file's name; a shown location says what it is.
 function placeText(run) {
-  if (run.activity_kind === "comparison") return `A: ${run.source_context} · B: ${run.target_context}`;
+  if (["comparison", "adoption"].includes(run.activity_kind)) {
+    return runFolders(run).map(([label, path]) => `${label}: ${path}`).join(" · ");
+  }
   if (run.activity_kind === "prune") return "History";
   if (run.activity_kind === "reset") {
     return `${restoredParts(run).database} reset, kept at ${run.source_context.split(/[\\/]/).at(-1)}`;
@@ -171,6 +178,11 @@ const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
 
 function countsText(run) {
   if (run.activity_kind === "comparison") return comparisonRecording(run.completion_status === "finalized" ? run : null);
+  if (run.activity_kind === "adoption") {
+    if (run.completion_status !== "finalized") return "Count unknown";
+    const [phase] = run.phases;
+    return `${phase.items_done.toLocaleString("en-US")} of ${phase.items_total.toLocaleString("en-US")} adopted`;
+  }
   if (run.activity_kind === "prune") {
     if (!run.phases.length) return "Count unavailable";
     const removed = run.phases.reduce((total, phase) => total + phase.items_done, 0);

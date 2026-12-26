@@ -410,7 +410,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "icons.js": [],
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./comparison.js", "./plan_review.js", "./inventory_review.js"],
-        "comparison.js": ["./causes.js", "./data_table.js", "./filter_menu.js", "./format.js",
+        "comparison.js": ["./causes.js", "./data_table.js", "./execution_confirmation.js", "./filter_menu.js", "./format.js",
                           "./page_parts.js", "./render.js", "./review_details.js", "./review_toolbar.js",
                           "./row_menu.js", "./task_record.js", "./task_status.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],

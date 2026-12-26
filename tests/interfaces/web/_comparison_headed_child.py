@@ -33,10 +33,23 @@ _STEPS = (
       return press("Compare");
     """, None),
     ("default", """
-      await until(() => rows().length === 3);
+      await until(() => rows().length === 5);
       return layout();
     """, "comparison-default"),
+    ("folder_menu", """
+      const pair = [...document.querySelectorAll(".nami-comparison .nami-tree-row")]
+        .find(row => row.textContent.startsWith("pair"));
+      pair.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
+      return press("Adopt checksums in folder");
+    """, None),
+    ("folder_review", """
+      const dialog = find("#adoption-confirmation");
+      await until(() => dialog.open);
+      return {text:dialog.textContent};
+    """, None),
+    ("dismiss", 'return {key:"Escape"};', None),
     ("focus", """
+      await until(() => !find("#adoption-confirmation").open);
       find('.nami-comparison [role="tree"]').focus();
       return {key:"Home"};
     """, None),
@@ -50,7 +63,7 @@ _STEPS = (
       return {key:"Enter"};
     """, None),
     ("sort", """
-      await until(() => rows().length === 3);
+      await until(() => rows().length === 5);
       find('[data-sort-column="a-size"]').focus();
       return {key:"Enter"};
     """, None),
@@ -68,6 +81,19 @@ _STEPS = (
       return {...layout(), details:find(".nami-plan-review__detail-body").textContent,
         forced:matchMedia("(forced-colors: active)").matches};
     """, "comparison-minimum"),
+    ("preview", 'return press("Adopt checksums");', None),
+    ("review", """
+      await until(() => find("#adoption-confirmation")?.open);
+      const dialog = find("#adoption-confirmation");
+      const rect = control("Adopt").getBoundingClientRect();
+      return {text:dialog.textContent, fits:rect.bottom <= innerHeight && rect.right <= innerWidth};
+    """, "adoption-minimum"),
+    ("confirm", 'return press("Adopt");', None),
+    ("adopted", """
+      const status = find(".nami-comparison .nami-plan-review__status");
+      await until(() => !find("#adoption-confirmation").open && status.textContent.includes("Adopted 1"));
+      return {text:status.textContent};
+    """, None),
     ("home", 'return press("Browse");', None),
     ("return", """
       await until(() => find("#setup-a-path"));
@@ -88,8 +114,8 @@ _STEPS = (
       return press("Compare");
     """, None),
     ("off", """
-      await until(() => rows().length === 3);
-      return layout();
+      await until(() => rows().length === 5);
+      return {...layout(), no_adoption:!control("Adopt checksums")};
     """, None),
     ("send", """
       return press("Send to Sync");
@@ -99,6 +125,14 @@ _STEPS = (
       const source = find("#setup-source-path");
       return {source:source.value, target:find("#setup-target-path").value, editable:!source.disabled,
         cards:[...document.querySelectorAll(".nami-task-card__title")].map(card => card.textContent)};
+    """, None),
+    ("history", """
+      find(".nami-task-rail__history").click();
+      await until(() => find('[data-action="pane-history"]'));
+      find('[data-action="pane-history"]').click();
+      const list = () => find(".nami-history__list")?.textContent;
+      await until(() => list()?.includes("Checksum adoption"));
+      return {text:list()};
     """, None),
 )
 

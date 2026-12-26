@@ -1,6 +1,7 @@
 """Real Browse scans through the same rail, release and recovery owners as Setup."""
 
 from dataclasses import replace
+import os
 from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
@@ -8,14 +9,18 @@ from uuid import uuid4
 import pytest
 
 from namisync.core.models import ScanWarning, ScanWarningCode
+from namisync.db.claims import acquire_database_claim
 from namisync.db.history import HistoryObserver
 from namisync.db.recorder import LedgerRecorder
 from namisync.db.repositories import LedgerRepository
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 from namisync.interfaces.task_port import LedgerRestoringError, TaskCapacityError, TaskUnavailableError
+from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
 from namisync.interfaces.web.drain import TaskRegistry
-from namisync.workflows import comparison
+from namisync.workflows import comparison, runtime
+from _db_fixtures import replace_ledger_instance
+from tests.interfaces._location_cli import _cli
 from tests.interfaces.web._drain_fixtures import (
     _recovery_desktop, _release_terminal, _wait_terminal, _wait_terminal_snapshot,
 )
@@ -34,6 +39,218 @@ def _finish(registry, run, state="completed"):
     assert end["session_state"] == state, end["terminal_result"]
     _release_terminal(registry, *ids)
     return end["terminal_result"]
+
+
+def _sample(path, data=b"abc"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+
+
+def _check(service, root, *, verify=False):
+    start = service.start_verify if verify else service.start_baseline
+    seed = start(root_path=str(root))
+    _wait_terminal(service._dispatcher, seed.session_id)
+    service.close_session(seed.session_id)
+    return service.get_history_summary(seed.request_id)
+
+
+def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monkeypatch):
+    a, b = tmp_path / "A", tmp_path / "B"
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        for root, name in ((a, "Sub"), (b, "sub")):
+            _sample(root / name / "conflict", root.name.encode())
+        _sample(a / "Sub" / "One")
+        _sample(a / "outside")
+        _sample(a / "only")
+        _sample(a / "different")
+        _sample(a / "different-conflict", b"a")
+        _sample(b / "different-conflict", b"bb")
+        _sample(b / "sub" / "two")
+        _check(service, a)
+        _check(service, b)
+        _sample(b / "outside")
+        _sample(b / "sub" / "one")
+        _sample(b / "different", b"different")
+        _sample(a / "Sub" / "two")
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        assert registry.read_comparison(run.task_id, "summary")["recorded"]
+        rows = registry.read_comparison(run.task_id, "window", expected_revision=0, offset=0, limit=20,
+                                        anchor_node_id=None)["rows"]
+        ids = {r["display"]: r["node_id"] for r in rows}
+        registry.read_comparison(run.task_id, "update", expected_revision=0, search_query="outside",
+                                 filters=["only-a"], sort_column="status", sort_direction="descending",
+                                 collapse_node_id=ids["Sub"], collapsed=True, focus_node_id=None)
+        commands = production_command_specs(
+            picker=lambda: None, slots=None, registry=registry, cosmetics=None,
+            shell_ready=lambda _: None, readiness_echo=lambda *_: False,
+        )
+        review, commit = commands["review_adoption"], commands["commit_adoption"]
+        task = {"task_id": run.task_id, "request_id": run.request_id}
+        whole = task | {"node_id": None}
+        for invalid in (task, whole | {"path": str(a)}, whole | {"node_id": "Sub"}, whole | {"request_id": 1}):
+            with pytest.raises(CommandPayloadError):
+                review.validate_payload(invalid)
+        with pytest.raises(ValueError):
+            review.handler(review.validate_payload(task | {"node_id": ids["One"]}))
+        a.rename(tmp_path / "offline-a")
+        b.rename(tmp_path / "offline-b")
+        resolver = service._runtime._mounted_volume_resolver
+        monkeypatch.setattr(resolver, "mounted_volumes", lambda volume, hints=(): ())
+        stat = os.stat
+
+        def guard_stat(path, *args, **kwargs):
+            for root in (a, b):
+                if str(path) == str(root) or str(path).startswith(str(root) + os.sep):
+                    pytest.fail("Adoption must not stat either comparison tree")
+            return stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "stat", guard_stat)
+        first = review.handler(review.validate_payload(whole))
+        assert first == {"a": str(a), "b": str(b), "token": first["token"],
+                         "a_to_b": 2, "b_to_a": 1, "disagreements": 2}
+        scoped = review.handler(review.validate_payload(task | {"node_id": ids["Sub"]}))
+        assert scoped == {"a": str(a / "Sub"), "b": str(b / "sub"), "token": scoped["token"],
+                          "a_to_b": 1, "b_to_a": 1, "disagreements": 1}
+        assert not service.list_history_page(activity_kind="adoption").runs
+        chosen = task | {"token": scoped["token"], "direction": "b-to-a"}
+        for invalid in (chosen | {"direction": "both"}, chosen | {"token": True}, chosen | {"count": 3}):
+            with pytest.raises(CommandPayloadError):
+                commit.validate_payload(invalid)
+        with pytest.raises(ValueError):
+            commit.handler(commit.validate_payload(chosen | {"token": first["token"]}))
+        with pytest.raises(TaskUnavailableError):
+            commit.handler(commit.validate_payload(chosen | {"request_id": uuid4().hex}))
+        payload = commit.validate_payload(chosen)
+        assert commit.handler(payload) == {"adopted": 1, "skipped": 0, "recording": "recorded", "refused": None}
+        with pytest.raises(ValueError):
+            commit.handler(payload)
+        after = review.handler(review.validate_payload(whole))
+        monkeypatch.setattr(os, "stat", stat)
+        assert (after["a_to_b"], after["b_to_a"]) == (2, 0)
+        history, = service.list_history_page(activity_kind="adoption").runs
+        assert (history.subject_kind, history.subject_id, history.source_context, history.target_context) == (
+            "comparison", "b-to-a", str(b / "sub"), str(a / "Sub"),
+        )
+        assert history.filesystem_status == "completed" and history.item_count == 0
+        phase, = history.phases
+        assert (phase.phase, phase.items_done, phase.items_total) == ("adoption", 1, 1)
+        paths = ("--database", str(service._runtime.ledger_path), "--history-database", str(service._runtime.history_path))
+        for args in (("--kind", "adoption"), (history.run_token,)):
+            code, text, error = _cli("history", *args, *paths)
+            assert code == 0, error
+            assert "b-to-a" in text and "adopted=1 reviewed=1" in text
+        registry.close_task(run.task_id, run.session_id)
+        assert not store.read()
+
+
+def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp_path):
+    a, b, c = tmp_path / "A", tmp_path / "B", tmp_path / "C"
+    for root in (a, b, c):
+        _sample(root / "same")
+        _sample(root / "other", b"xyz" if root == b else b"abc")
+    stamp = (a / "same").stat().st_mtime_ns
+    os.utime(b / "same", ns=(stamp, stamp + 100))
+    with _recovery_desktop(tmp_path) as (service, registry, _):
+        _check(service, a)
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        pair = next(r for r in service.get_task_comparison(run.task_id, run.request_id).rows if r.a and r.a.path == "same")
+        assert pair.status == "same" and pair.b.modified - pair.a.modified == 100
+        review = registry.review_adoption(run.task_id, run.request_id, None)
+        result = registry.commit_adoption(run.task_id, run.request_id, review["token"], "a-to-b")
+        assert result["adopted"] == 2
+        second = _start(registry, b, c, run, record=True)
+        _finish(registry, second)
+        assert registry.review_adoption(second.task_id, second.request_id, None)["a_to_b"] == 0
+        snapshot = service.get_task_comparison(second.task_id, second.request_id)
+        assert [row.a.evidence for row in snapshot.rows[1:]] == ["adopted", "adopted"]
+        location = snapshot.rows[1].a.recorded.location_id
+        assert all(row.last_verified_at is None and row.verification_state == "unverified"
+                   for row in service.list_inventory(location))
+        _check(service, b)
+        assert all(row.last_verified_at is None for row in service.list_inventory(location))
+        _check(service, b, verify=True)
+        rows = {r.path: r for r in service.list_inventory(location)}
+        assert rows["same"].last_verified_at is not None
+        assert rows["other"].verification_invalidated_reason == "hash-mismatch"
+        third = _start(registry, b, c, second, record=True)
+        _finish(registry, third)
+        assert registry.review_adoption(third.task_id, third.request_id, None)["a_to_b"] == 1
+        registry.close_task(third.task_id, third.session_id)
+
+
+@pytest.mark.parametrize("intervening", ["scan-a", "scan-b", "baseline", "ledger", "history", "end", "reply"])
+def test_adoption_confirmation_and_history_are_independent(tmp_path, monkeypatch, intervening):
+    a, b = tmp_path / "A", tmp_path / "B"
+    for root in (a, b):
+        _sample(root / "one")
+        _sample(root / "two")
+    with _recovery_desktop(tmp_path) as (service, registry, _):
+        _check(service, a)
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        task = run.task_id, run.request_id
+        review = registry.review_adoption(*task, None)
+        assert review["a_to_b"] == 2
+        location = service.get_task_comparison(*task).rows[1].b.recorded.location_id
+
+        def commit():
+            return registry.commit_adoption(*task, review["token"], "a-to-b")
+
+        def lost(*args, **kwargs):
+            raise OSError("reply unavailable")
+
+        if intervening == "reply":
+            write = runtime.commit_adoption
+
+            def lose_receipt(*args, **kwargs):
+                write(*args, **kwargs)
+                lost()
+
+            monkeypatch.setattr(runtime, "commit_adoption", lose_receipt)
+            with pytest.raises(OSError):
+                commit()
+        elif intervening == "history":
+            with acquire_database_claim(service._runtime.history_path, exclusive=True):
+                result = commit()
+            assert result["recording"] == "not-recorded"
+        elif intervening == "end":
+            monkeypatch.setattr(HistoryObserver, "finalize", lost)
+            assert commit()["recording"] == "partial"
+        elif intervening == "ledger":
+            replace_ledger_instance(service._runtime.ledger_path)
+            assert commit() == {"adopted": 0, "skipped": 0, "recording": "recorded", "refused": "ledger-changed"}
+        elif intervening == "baseline":
+            _check(service, b)
+            before = service._runtime.list_inventory(location)
+            assert all(row.attestation.content.provenance == "verify" for row in before)
+            assert commit() == {"adopted": 0, "skipped": 2, "recording": "recorded", "refused": None}
+            assert service._runtime.list_inventory(location) == before
+        else:
+            scan = service.start_inventory(root_path=str(a if intervening == "scan-a" else b), selected_paths=("one",))
+            _wait_terminal(service._dispatcher, scan.session_id)
+            service.close_session(scan.session_id)
+            assert commit() == {"adopted": 1, "skipped": 1, "recording": "recorded", "refused": None}
+        with pytest.raises(ValueError):
+            commit()
+        rows = {row.path for row in service.list_inventory(location) if row.has_baseline}
+        history = service.list_history_page(activity_kind="adoption").runs
+        if intervening == "ledger":
+            assert not rows and history[0].filesystem_status == "refused"
+        elif intervening == "baseline":
+            assert history[0].phases[0].items_done == 0 and history[0].phases[0].items_total == 2
+        elif intervening.startswith("scan"):
+            assert rows == {"two"} and history[0].phases[0].items_done == 1
+        else:
+            assert rows == {"one", "two"}
+            if intervening == "history":
+                assert not history
+            else:
+                unfinished, = history
+                assert not unfinished.phases and unfinished.unfinished.outcome == "unknown"
+        registry.close_task(run.task_id, run.session_id)
 
 
 def test_recorded_comparison_one_run_and_family_through_off(tmp_path):
@@ -116,6 +333,8 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
         assert all(service.list_inventory(location)[0].path == "one" for location in writes)
         with pytest.raises(TaskUnavailableError):
             registry.read_comparison(run.task_id, "summary")
+        with pytest.raises(TaskUnavailableError):
+            registry.review_adoption(run.task_id, run.request_id, None)
         registry.close_task(run.task_id, run.session_id)
 
 
@@ -328,6 +547,8 @@ def test_recovery_desktop_comparison_replacement(tmp_path, monkeypatch):
                 patch.setattr(service._runtime, name, forbidden)
             run = _start(registry, a, b)
             _finish(registry, run)
+            with pytest.raises(TaskUnavailableError):
+                registry.review_adoption(run.task_id, run.request_id, None)
             assert not store.read()
             command = uuid4().hex
             child = _start(registry, b, a, run, command)

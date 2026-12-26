@@ -893,6 +893,8 @@ raw size/mtime and rollup, or an informational warning. Its nullable
 32 lowercase hex characters; it is null when there is no baseline, on synthetic
 ancestors and on notices. It remains stored baseline evidence for modified,
 missing and reappeared rows and never claims verification of current bytes.
+`checksum_provenance` is present with the digest (`copy`, `readback`,
+`verify` or `adopted`) and otherwise null.
 The source-owned exact
 shapes are serialized by `inventory_review.py` and validated by `bridge.js`.
 `InventoryFilter` admits present, unverified, verified, modified, reappeared,
@@ -1366,16 +1368,27 @@ the tree gesture and expected revision with a nullable folder node id
 (`focus_node_id`), the comparison's six sort columns and status filters.
 A stale update returns the current summary without applying the gesture.
 The summary names the revision, path crumbs, matching view settings,
-total, difference count, unread and advisory flags and timestamp tolerance.
+total, difference count, unread, recorded and advisory flags and timestamp tolerance.
 `get_comparison_window` uses the Inventory window request including its
 nullable anchor. `get_comparison_detail` takes the task id, expected
 revision and node id. Both require the current revision. Size and
 timestamp values use decimal strings or null. Details can return
 both relative spellings. Each side's `evidence` is null or a file
-checksum status (`current`, `missing`, `stale`). Only two current
-checksums supply a non-null `checksums` verdict (`agree` or `differ`).
+checksum status (`current`, `adopted`, `missing`, `stale`). A non-null
+`checksums` verdict (`agree` or `differ`) requires two current observations
+with valid stored expectations, including adopted ones.
 The [view](PRESENTATION.md#views-windows-and-selection)
 exposes no selection.
+
+`review_adoption` takes task and comparison request ids and a required
+`node_id` (null for the entire tree or a folder id). It returns a review
+token, scoped paths `a` and `b`, and counts `a_to_b`, `b_to_a` and
+`disagreements`. `commit_adoption` takes those task and request ids, the
+one-use token and direction (`a-to-b` or `b-to-a`). It returns actual
+`adopted` and `skipped` counts summing to the chosen review count, or
+both zero for `refused: "ledger-changed"` (otherwise null). `recording`
+reports History separately. Both use feedback only with no command id,
+revision or automatic retry. An unconfirmed write has unknown outcome.
 
 `read_volumes` accepts no path or letter. Volume and picker commands forbid a command id
 and revision. A refresh lists current letters and starts independent
@@ -1605,12 +1618,14 @@ The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `save_history_note`, at the end of this section, is the only History command
 here that writes.
-`ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `comparison`, `inventory`,
+`ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `comparison`, `adoption`, `inventory`,
 `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`, `prune`).
-The activity filter accepts null for all, one kind, or an array of 2–11
+The activity filter accepts null for all, one kind, or an array of 2–12
 unique kinds. A run must match any one selected kind before paging.
 [Comparison runs](HISTORY.md#recorded-comparisons) require both folder
 contexts and have no location subject.
+Adoption uses the comparison subject with direction as its id and
+the scoped donor and recipient paths as source and target.
 `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
 UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the

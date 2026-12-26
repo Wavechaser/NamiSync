@@ -1,6 +1,7 @@
 """Installed Browse controls, volume table, contrast and exit during a stalled read."""
 
 import json
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from _page_journey import installed_page
 from tests.conftest import HeadedInstalledWheel
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web.paths import AppPaths
+from tests.interfaces.web._drain_fixtures import _wait_terminal
 
 
 @pytest.mark.headed
@@ -60,6 +62,15 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
         folder.mkdir()
     (a / "alone").mkdir()
     (a / "alone" / "child").touch()
+    (a / "pair").mkdir()
+    (b / "pair").mkdir()
+    (b / "pair" / "same").write_bytes(b"expected")
+    shutil.copy2(b / "pair" / "same", a / "pair" / "same")
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        seed = service.start_baseline(root_path=str(b))
+        _wait_terminal(service._dispatcher, seed.session_id)
+        service.close_session(seed.session_id)
     (a / "file.txt").write_text("a")
     (b / "File.txt").write_text("other")
     (b / "other").touch()
@@ -86,9 +97,15 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
     assert report["minimum"]["forced"] and "File.txt" in report["minimum"]["details"]
     assert report["minimum"]["details"].count("Missing") == 2
     assert "recorded" not in report["off"]["status"]
-    paths = AppPaths.from_root(data)
+    assert "B → A" in report["review"]["text"] and "1 eligible" in report["review"]["text"]
+    assert all(str(root / "pair") in report["folder_review"]["text"] for root in (a, b))
+    assert "1 of 1 adopted" in report["history"]["text"]
+    assert report["review"]["fits"] and report["off"]["no_adoption"]
+    assert "Skipped 0" in report["adopted"]["text"]
     with NamiSyncService(paths.ledger, paths.history) as service:
-        run, = service.list_history_page().runs
+        adoption, run, baseline = service.list_history_page().runs
+        assert baseline.activity_kind == "baseline"
+        assert adoption.activity_kind == "adoption" and adoption.phases[0].items_done == 1
         assert (run.activity_kind, run.source_context, run.target_context) == ("comparison", str(a), str(b))
         assert [p.status for p in run.phases] == ["completed", "completed"]
         assert len(service.list_locations().locations) == 2

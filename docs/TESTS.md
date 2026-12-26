@@ -907,6 +907,15 @@ tracked files. The [producer](TOOLS.md#v5v9-database-fixture) refuses
 to run at any other schema, so regenerating is not possible after a schema
 change; promote by manual copy as for the released pair.
 
+## Ledger v6 database fixture
+
+`tests/assets/ledger_v6.db` is the ledger from `copy_v5_pair` after a
+ledger-only `migrate_database` under its exclusive claim at `53ced0cb`
+(Python 3.15.2, SQLite 3.53.4). The closed database had no WAL. Git keeps
+the main file byte-exact. `tests/database/test_migration.py` opens a copy,
+pins its SHA-256 and metadata, checks older-version admission against its
+frozen topology and compares the rows and ids before and after migration.
+
 ## History v10 and v11 database fixtures
 
 `tests/assets/history_v10/` and `tests/assets/history_v11/` hold History

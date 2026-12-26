@@ -376,6 +376,9 @@ Setup. Storage shows drive space and device details without a folder scan.
 differences. Send to Sync opens a new draft and leaves the comparison open.
 Record in Inventory defaults off. Turn it on to update both locations and
 see one [Comparison run](docs/HISTORY.md#recorded-comparisons) in History.
+From a recorded comparison, [adopt checksums](docs/WORKFLOWS.md#checksum-adoption)
+for matching files in the whole tree or a folder, even offline. Run Verify
+on the receiving folder to check its contents.
 Disk usage scans remain pending.
 
 ### M2 Segment C

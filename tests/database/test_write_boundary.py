@@ -18,6 +18,8 @@ def test_production_ledger_mutation_sql_is_owned_by_recorder_or_schema() -> None
         # exclusive claim.
         package / "db" / "forget.py",
         package / "db" / "purge.py",
+        # Browse can bind an expected checksum only through this guarded update.
+        package / "db" / "adoption.py",
     }
     mutation_markers = (
         "INSERT INTO ",

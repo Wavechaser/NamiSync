@@ -1,6 +1,6 @@
 import {
   admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs, readVolumes,
-  comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, updateComparisonView,
+  commitAdoption, comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, reviewAdoption, updateComparisonView,
   openSavedTask, readSetup, replaceTask, startComparison, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
@@ -261,7 +261,7 @@ export function createSetupCommands({
         : batchBlockReason === null ? null
           : batchTaskStartMessage(task.id)
             ?? cause("batch_return_to_sync"),
-      closePending: closeHoldsReview(task) || fixedOutcome(startRecovery(task)),
+      closePending: closeHoldsReview(task) || fixedOutcome(startRecovery(task)) || Boolean(form.browse?.adopting),
     });
   }
 
@@ -756,7 +756,7 @@ export function createSetupCommands({
 
   function browseHome(home) {
     const form = currentForm();
-    if (form?.setup.task_kind !== "comparison") return;
+    if (form?.setup.task_kind !== "comparison" || form.browse.adopting) return;
     form.browse.home = home;
     form.revision += 1;
     renderTasks();
@@ -773,7 +773,7 @@ export function createSetupCommands({
   async function compare(rescan = false) {
     const task = currentTask();
     const form = currentForm();
-    if (form?.mode !== "browse") return;
+    if (form?.mode !== "browse" || form.browse.adopting) return;
     if (form.attempt !== null) return retryFormAttempt(form, form.attempt.kind);
     if (blocked(task, "comparison")) return;
     const {a, b} = rescan ? {a: form.setup.source.display, b: form.setup.target.display} : form.browse;
@@ -1653,8 +1653,8 @@ export function createSetupCommands({
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     resumeComparison,
     setupCallbacks: {
-      readVolumes, editBrowse, pickBrowse, swapBrowse, compare, browseHome,
-      comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, updateComparisonView,
+      readVolumes, editBrowse, pickBrowse, swapBrowse, compare, browseHome, renderTasks,
+      commitAdoption, comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, reviewAdoption, updateComparisonView,
       onEdit: editLocation,
       onValidate: validateLocation,
       onChoiceChanged,

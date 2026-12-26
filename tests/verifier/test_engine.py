@@ -212,13 +212,15 @@ def test_xxh3_128_digest_encoding_is_raw_canonical_big_endian() -> None:
         (_stat(), b"abc", IntegrityResult.VERIFIED),
     ],
 )
+@pytest.mark.parametrize("provenance", [Provenance.VERIFY_ATTESTED, Provenance.ADOPTED])
 def test_verify_classifies_stat_drift_before_digest_mismatch(
     tmp_path: Path,
     live_stat: FileStat,
     content: bytes,
     expected_result: IntegrityResult,
+    provenance: Provenance,
 ) -> None:
-    item = _item(tmp_path)
+    item = _item(tmp_path, baseline_evidence=_attestation(b"abc", _stat(), provenance))
     selection = IntegritySelection((item,))
     reader = _FakeReader(
         {item.display_path: _StreamSpec(live_stat, (content,), live_stat)}
@@ -236,6 +238,9 @@ def test_verify_classifies_stat_drift_before_digest_mismatch(
     assert result.outcomes[0].result is expected_result
     assert len(_integrity_events(events)) == 1
     assert len(recorder.commands) == (1 if expected_result is IntegrityResult.VERIFIED else 0)
+    if expected_result is IntegrityResult.VERIFIED:
+        assert recorder.commands[0].attestation.content.provenance is Provenance.VERIFY_ATTESTED
+        assert recorder.commands[0].advances_last_verified
     assert len(recorder.invalidation_commands) == (
         0 if expected_result is IntegrityResult.VERIFIED else 1
     )

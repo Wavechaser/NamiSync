@@ -333,8 +333,8 @@ desktop reaches `list_history_page`, `get_history_summary` and
 its commands fix page sizes and answer reader states in band
 ([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
 runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
-resolves a location itself, and none words an unfinished purge, forget or
-restore: both show the summary's `unfinished` sentence. The CLI's human output
+resolves a location itself. Both adapters show the summary's `unfinished`
+sentence for incomplete maintenance runs. The CLI's human output
 shows a recorded or forgotten path beside the id; its `--json` summaries hold all
 of them and `history_holds`.
 
@@ -1559,7 +1559,8 @@ shutdowns keep the owned Retry/Cancel interaction. Only completed
 shutdown closes appearance and permits programmatic destroy. A repeated
 load replaces the cached status target.
 
-**Database work at close (M2-B3b, M2-B3c).** A check, backup, restore, prune, forget or purge
+**Database work at close.** A check, backup, restore, prune, forget, purge,
+adoption review or adoption
 running in the window ends before the bounded wait for handlers starts, however
 long it takes; nothing stops a restore partway. The order is: refuse new
 commands, wake the waiting readers, finish maintenance, wait at most 35 seconds
@@ -1569,7 +1570,7 @@ lock is held across each of these calls, a restore's History record included,
 and names its holder. `finish_maintenance` refuses, for good, whatever has not
 started under that lock and waits for what has. Meanwhile the status line reads
 "NamiSync closes when the restore finishes." (or "database check", "backup",
-"forget", "purge", "prune", "database file listing"), then "Closing safely…" again. A
+"forget", "purge", "prune", "adoption review", "adoption", "database file listing"), then "Closing safely…" again. A
 second close request changes nothing, and nothing more is asked of the user. A
 call that fails ends the wait like one that succeeds. Final cleanup takes the
 same steps when the window is already gone. A restore that did not complete
@@ -1686,6 +1687,12 @@ replacement and receipt rules, without an approval dialog. If still
 live, cancel and observe release before submitting the replacement.
 Refused admission keeps the original task and snapshot. A lost reply
 is reconciled through the authoritative task list.
+
+Only a released, completed comparison recorded in Inventory can start
+[checksum adoption](WORKFLOWS.md#checksum-adoption). The registry checks
+the task and request together. The service serializes review and confirmation
+with maintenance so closing waits for an admitted write and its History
+record. Neither operation starts a dispatcher session or resolves a drive.
 
 ### Volume overview
 

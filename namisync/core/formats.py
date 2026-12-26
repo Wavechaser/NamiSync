@@ -44,7 +44,8 @@ Scope and owning symbols, one entry per format:
     (``4b2af386``, data epoch 6) changed the core hash preimages and the db
     recorder's hash projections (now owned by ``preimage`` and ``identity``
     here, and by ``namisync/db``); the digest, provenance and stat encodings it
-    names did not change after ``evidence-v1``.
+    names were unchanged from ``evidence-v1``. Version 3 adds the
+    ``adopted`` provenance for an unverified expected checksum.
 
 ``recording`` (the recording contract)
     The recording-truth vocabulary and facts that history and the ledger run
@@ -109,7 +110,7 @@ from namisync.core.event_v5 import EVENT_V5_SCHEMA_VERSION
 
 
 EVENT_FORMAT_VERSION = EVENT_V5_SCHEMA_VERSION
-EVIDENCE_FORMAT_VERSION = 2
+EVIDENCE_FORMAT_VERSION = 3
 RECORDING_FORMAT_VERSION = 1
 PREIMAGE_FORMAT_VERSION = 1
 IDENTITY_FORMAT_VERSION = 1

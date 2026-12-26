@@ -97,6 +97,16 @@ response = fixture.detail;
 const node = fixture.detail.node_id;
 assert.deepEqual(await bridge.getInventoryDetail(task, 0, node), fixture.detail);
 assert.equal(fixture.detail.detail.attestation.content.digest.length, 32);
+response = structuredClone(fixture.window);
+const adopted = response.rows.find(row => row.row_id === "1");
+adopted.checksum_provenance = "adopted";
+adopted.verification_state = "unverified";
+assert.deepEqual(await bridge.getInventoryWindow(task, 0, 0, 256), response);
+response = structuredClone(fixture.detail);
+response.detail.attestation.content.provenance = "adopted";
+response.detail.row.verification_state = "unverified";
+response.detail.row.last_verified_at = null;
+assert.deepEqual(await bridge.getInventoryDetail(task, 0, node), response);
 assert.equal(fixture.detail.detail.observed.file_identity.file_index, "1267650600228229401496703205377");
 for (const patch of [
   {rows: [...fixture.window.rows, fixture.window.rows[0]]},
@@ -107,6 +117,9 @@ for (const patch of [
   ...["f".repeat(31), "f".repeat(33), "F".repeat(32), 1, "z".repeat(32)].map(recorded_checksum => ({rows: [{...fixture.window.rows[0], recorded_checksum}]})),
   {rows: [{...fixture.window.rows[0], has_baseline: false}]},
   {rows: [{...fixture.window.rows[0], recorded_checksum: null}]},
+  {rows: [{...adopted, checksum_provenance: null}]},
+  {rows: [{...adopted, checksum_provenance: "foreign"}]},
+  {rows: [{...adopted, recorded_checksum: null, has_baseline: false}]},
   {rows: [{...fixture.window.rows[0], display: "x".repeat(301)}]},
   {rows: [{...fixture.window.rows[0], display: "\ud800"}]},
   {rows: [{...fixture.window.rows[0], selectable: false, selection: "all"}]},

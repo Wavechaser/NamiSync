@@ -13,7 +13,7 @@ the active count and request bounds described in `DEFENSE.md`.
 The external bridge contract is owned by `BRIDGE.md`; scalar and containment
 walls are owned by `DEFENSE.md` §1.3. Scoped recording continuation and terminal
 checkpoint cleanup are active below. Live events use v5; current persistence
-uses ledger v6/history v12 (migrated from v0.1.0's v4/v8 and from ledger v5
+uses ledger v7/history v12 (migrated from v0.1.0's v4/v8 and from ledger v5 or v6
 and History v9 through v11), including the corrected ledger/plan
 identity hash contract. Prior event epochs
 have no supported decode or compatibility route; public paths reject them and
@@ -847,6 +847,13 @@ as a record and are not executed. Projections and hashes built in `db`
 (recorder payload hashes, history receipt hashes, UTC timestamp text) are not
 core formats; `db` owns their versions.
 
+`evidence` version 3 adds `Provenance.ADOPTED`. It binds a reviewed
+expected digest to the recipient's own observation. The evidence time
+remains the time the digest was observed. The recipient remains unverified
+until an independent check succeeds. [Checksum adoption](DATABASE.md#checksum-adoption)
+owns the conditional write and [migration](DATABASE.md#migration) preserves
+older values.
+
 `path-key` version 2 (M2-A9d) changed only keys of names with non-ASCII code
 points. The unreleased ledger v5 took it in place: its v0.1.0 import rekeys
 stored rows
@@ -923,7 +930,8 @@ are not additional cancellation requirements.
   locally.
 - Workflows pass typed outputs between modules and own coordination.
 - Dispatcher alone enforces transitions and custody; it remains domain-blind.
-- Recorder is the only main-ledger writer and receives complete evidence units.
+- The recorder receives complete evidence units. [Database connection rules](DATABASE.md#connection-rules)
+  define the other permitted ledger transactions.
 - Interfaces render reason codes but never branch on free-form detail text.
 - Every long loop calls the single checkpoint at documented safe boundaries.
 

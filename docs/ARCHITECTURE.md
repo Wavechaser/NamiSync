@@ -328,8 +328,8 @@ retained Progress.
 
 Version numbers are boundary-specific, not one global product number. The
 active core event envelope is exact v5; the desktop bridge command/response
-envelope remains v1; and the persistence is ledger v6/history v12, to which
-v0.1.0's ledger v4/history v8, ledger v5 and History v9 through v11 migrate.
+envelope remains v1; and the persistence is ledger v7/history v12, to which
+v0.1.0's ledger v4/history v8, ledger v5–v6 and History v9 through v11 migrate.
 Process-local workflow continuation is an unversioned typed semantic
 checkpoint, not a wire protocol. The exact browser-facing `SessionEventView`
 carries nested core version 5, and current history cannot contain another event
@@ -636,6 +636,9 @@ an `Attestation` binds that evidence to the observed subject it describes.
 The attested byte count must equal the subject size.
 
 Copy evidence describes the published target, never the source identity.
+[Adoption](WORKFLOWS.md#checksum-adoption) records an expectation for the
+recipient's own observation. Its digest and content observation time come
+from the donor. Only a later successful read can establish verified evidence.
 Plan fingerprints, custody keys, history identities, and other small
 non-content hashes use SHA-256. Repositories retain the algorithm identifier so
 stored evidence remains self-describing.

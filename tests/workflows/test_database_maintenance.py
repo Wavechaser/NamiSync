@@ -662,7 +662,7 @@ def _backup_history_elsewhere(tmp_path: Path) -> Path:
 
 
 def _upgraded_v5_pair(directory: Path) -> tuple[Path, Path, Path]:
-    """The saved v5 pair updated to v6, and one of its saved v5 ledger backups."""
+    """The saved v5 pair updated to v7, and one of its saved v5 ledger backups."""
 
     ledger, history = copy_v5_pair(directory, backups=True)
     saved = directory / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
@@ -693,7 +693,7 @@ def test_restore_sources_it_cannot_update_are_refused_and_change_nothing(
     newer = tmp_path / "newer.db"
     newer.write_bytes(_backup(ledger, history)["ledger"].read_bytes())
     with closing(sqlite3.connect(newer)) as connection, connection:
-        connection.execute("UPDATE schema_metadata SET value = '7' WHERE key = 'schema_version'")
+        connection.execute("UPDATE schema_metadata SET value = '8' WHERE key = 'schema_version'")
     before = _bytes(ledger, history)
     files = _files(ledger.parent)
 
@@ -992,7 +992,7 @@ def test_killed_inside_the_image_step_leaves_the_live_ledger_and_a_rerun_finishe
     # connection, which may leave an empty -wal and never changes one.
     assert after["ledger.db-wal"] in (live["ledger.db-wal"], *((b"",) if target == "in-place" else ()))
     if target == "in-place":
-        assert _state_of_v6(ledger) == (old, "6")
+        assert _state_of_v7(ledger) == (old, "7")
     temporaries = sorted(path.name for path in tmp_path.glob("ledger.db.restore-*"))
     assert len(temporaries) == 2
 
@@ -1001,13 +1001,13 @@ def test_killed_inside_the_image_step_leaves_the_live_ledger_and_a_rerun_finishe
     ))
     assert result.contract.state is DatabasePairState.READY, result.contract
     assert result.restore.updated_from == 5
-    assert _state_of_v6(ledger) == (result.restore.instance_id, "6")
+    assert _state_of_v7(ledger) == (result.restore.instance_id, "7")
     assert result.restore.instance_id != old
     # A crash's temporary is neither removed nor reused.
     assert sorted(path.name for path in tmp_path.glob("ledger.db.restore-*")) == temporaries
 
 
-def _state_of_v6(ledger: Path) -> tuple[str, str]:
+def _state_of_v7(ledger: Path) -> tuple[str, str]:
     return (
         _instance(ledger),
         _query(ledger, "SELECT value FROM schema_metadata WHERE key = 'schema_version'")[0][0],

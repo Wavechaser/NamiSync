@@ -411,7 +411,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // A scan notice is not an item, so its item cells stay empty.
     const itemCell = (value) => row.warning !== null ? "" : cellText(value);
     const checksum = element("div", "nami-file-row__cell nami-inventory-row__checksum nami-integrity-row__checksum", itemCell(row.recorded_checksum?.slice(0, 8)));
-    checksum.title = row.warning !== null ? "" : row.recorded_checksum === null ? "No stored baseline evidence" : `Stored baseline checksum: ${row.recorded_checksum}`;
+    const adopted = row.checksum_provenance === "adopted";
+    checksum.title = row.warning !== null ? "" : row.recorded_checksum === null ? "No stored baseline evidence"
+      : `${adopted ? "Adopted" : "Stored baseline"} checksum: ${row.recorded_checksum}`;
     const sizeValue = row.is_container ? row.rollup.size : row.size;
     const size = element("div", "nami-file-row__cell nami-file-row__size nami-inventory-row__size",
       itemCell(byteCount(sizeValue)));
@@ -421,7 +423,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const modified = element("div", "nami-file-row__cell nami-plan-row__modified nami-inventory-row__modified",
       itemCell(localTime(row.mtime_ns)));
     modified.title = row.mtime_ns === null ? "" : `Own modified time: ${modifiedTime(row.mtime_ns)}`;
-    const notesText = [row.warning?.detail, row.acknowledged ? "Acknowledged" : null,
+    const notesText = [row.warning?.detail, adopted ? "Adopted" : null, row.acknowledged ? "Acknowledged" : null,
       row.warning === null && row.is_container && row.rollup.size_overflow ? "Size overflow" : null,
       row.warning === null && row.is_container && row.rollup.size_partial ? "Partial size" : null]
       .filter(Boolean).join(" · ");
@@ -705,6 +707,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       details.fact("Checksum", value.attestation?.content.digest ?? "No baseline evidence", {
         fullWidth: true, block: true, className: value.attestation ? "nami-checksum" : "",
       });
+      if (value.attestation?.content.provenance === "adopted") details.fact("Checksum source", "Adopted");
       if (value.attestation !== null) details.fact("Observation time", formatLocalDateTime(value.attestation.content.observed_at));
       if (ordinaryItem !== null) {
         const outcome = runOutcome(ordinary.session_id, ordinary.outcome ?? null);

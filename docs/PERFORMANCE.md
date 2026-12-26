@@ -1013,6 +1013,24 @@ product `e99cd993`, warm cache; no window, no task; three runs, medians.
   restore was not measured. Not measured: a hard disk, a cold cache, a large
   History, the command line.
 
+## Checksum adoption
+
+One warm diagnostic on 2026-12-26 for the [ledger write](DATABASE.md#checksum-adoption)
+on Windows 11 build 26300, CPython 3.15.2 x64, SQLite 3.53.4. The machine
+was shared. Product base `53ced0cb` with the D4 ledger changes, LF-normalized
+SHA-256 of `db/adoption.py` beginning `3c0bb8da5ab88ee6`. No latency threshold.
+
+Create a v7 ledger with two locations on one synthetic volume, each with
+150,000 present three-byte files named `f000000.bin` through `f149999.bin`.
+Use distinct 128-bit identities, mtimes 101 and 102 ns, verified all-zero
+16-byte digests on A and no evidence on B. Read the two ordered populations
+through the repository and pair them in memory before timing. With an
+admitted database owner, `perf_counter` measured 1.717928 s from just
+before shared claim acquisition to just before commit and 1.868029 s through
+commit and claim release. SQLite reported 150,000 updates. A fresh read
+counted 150,000 adopted B rows with the expected digest, recipient identity
+and mtime and null verification time. This excludes preview, History and UI.
+
 ## Ledger cascade delete
 
 ### Forget at the row ceiling — 2026-12-19

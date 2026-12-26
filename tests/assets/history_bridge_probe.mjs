@@ -248,7 +248,27 @@ assert.equal(sent.length, 1);
 const run = (token) => clone(replies.runs[token].run);
 const listing = (runs, nextCursor = null) => ({ state: "listed", reason: null,
   page: { runs, next_cursor: nextCursor } });
+const context = {activity_kind:"adoption", subject_kind:"comparison", subject_id:"a-to-b",
+  source_context:"C:\\A", target_context:"D:\\B", subject_location:null};
+const phase = {...replies.counted.runs[forget].run.phases[0], phase:"adoption", items_done:4, items_total:7};
+const adoption = {...replies.counted.runs[forget].run, ...context, phases:[phase]};
+const pending = {...replies.counted.runs[forgetOpen].run, ...context, subject_id:"b-to-a",
+  unfinished:{outcome:"unknown", text:"Adoption outcome unknown."}};
+sent = await accepts(() => bridge.listHistoryRuns({activityKind:"adoption"}), listing([pending, adoption]));
+assert.equal(sent[0].payload.activity_kind, "adoption");
+await accepts(() => bridge.readHistoryRun(adoption.run_token), {...replies.counted.runs[forget], run:adoption});
+await accepts(() => bridge.listHistoryRuns(), listing([{...adoption, filesystem_status:"failed", headline:"failed",
+  phases:[{...phase, status:"failed", items_done:0}]}]));
 const invalidLists = {
+  "an adoption with no direction": listing([{...adoption, subject_id:"unknown"}]),
+  "an adoption without a donor": listing([{...adoption, source_context:null}]),
+  "an adoption without a recipient": listing([{...adoption, target_context:null}]),
+  "an adoption with no count": listing([{...adoption, phases:[]}]),
+  "an adoption with no reviewed count": listing([{...adoption, phases:[{...phase, items_total:null}]}]),
+  "a failed adoption claiming writes": listing([{...adoption, filesystem_status:"failed",
+    phases:[{...phase, status:"failed"}]}]),
+  "an unfinished adoption with counts": listing([{...pending, phases:[phase]}]),
+  "an unfinished adoption without a verdict": listing([{...pending, unfinished:null}]),
   "a cursor after a partial page": listing([run(whole)], cursor),
   "26 runs": { ...full, page: { ...full.page, runs: [...full.page.runs, run(prefix)] } },
   "a run listed twice": listing([run(whole), run(whole)]),

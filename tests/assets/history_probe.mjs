@@ -305,7 +305,7 @@ const cases = {
     const trigger = view.filterTrigger();
     const menu = byClass(trigger.parentElement, "nami-filter-menu__popup");
     assert.deepEqual(menu.children.map((option) => option.ariaLabel),
-      ["All", "Sync", "Comparison", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset", "Prune"]);
+      ["All", "Sync", "Comparison", "Checksum adoption", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset", "Prune"]);
     menu.dispatch("keydown", { key: "Escape" });
     assert.equal(trigger.ariaExpanded, "false");
     trigger.dispatch("keydown", { key: "ArrowDown" });
@@ -316,7 +316,7 @@ const cases = {
     view.filter("inventory");
     assert.deepEqual(sent(), [["list", ["sync", "inventory"], null]]);
     assert.equal(menu.children[1].ariaChecked, "true");
-    assert.equal(menu.children[3].ariaChecked, "true");
+    assert.equal(menu.children[4].ariaChecked, "true");
     await answer("list", fullPage(1, cursor(100)));
     view.button("Older").click();
     assert.deepEqual(sent(), [["list", ["sync", "inventory"], cursor(100)]]);
@@ -326,6 +326,9 @@ const cases = {
     await answer("list", listed([]));
     view.filter("comparison");
     assert.deepEqual(sent(), [["list", "comparison", null]]);
+    await answer("list", listed([]));
+    view.filter("adoption");
+    assert.deepEqual(sent(), [["list", ["comparison", "adoption"], null]]);
     await answer("list", listed([]));
     view.filter("");
     // The list never draws a run's note.
@@ -615,7 +618,7 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "comparison", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]) {
+    for (const kind of ["sync", "comparison", "adoption", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
@@ -642,6 +645,31 @@ const cases = {
       assert.equal(cells[3].textContent, "A: C:\\Source · B: D:\\Target");
       assert.equal(cells[4].textContent, recording);
     }
+
+    const adoption = {activity_kind:"adoption", subject_kind:"comparison", subject_id:"b-to-a",
+      source_context:"D:\\B\\Photos", target_context:"C:\\A\\PHOTOS", item_count:0, succeeded_count:0};
+    const phase = {phase:"adoption", status:"completed", items_done:1080, items_total:1082};
+    for (const [run, title, count] of [
+      [summary({...adoption, phases:[phase]}), "Checksum adoption completed", "1,080 of 1,082 adopted"],
+      [summary({...adoption, filesystem_status:"failed", headline:"failed",
+        phases:[{...phase, status:"failed", items_done:0}]}), "Checksum adoption needs review", "0 of 1,082 adopted"],
+      [unfinished({...adoption, unfinished:{outcome:"unknown", text:"Adoption outcome unknown."}}),
+        "No recorded end", "Count unknown"],
+    ]) {
+      const detail = await openedRun(run, 0);
+      assert.equal(detail.outcome().textContent, title);
+      assert.deepEqual(detail.folders(), ["From B:D:\\B\\Photos", "To A:C:\\A\\PHOTOS"]);
+      assert.equal(byClass(detail.root, "nami-history__counts").textContent, count);
+      if (run.unfinished) assert.equal(detail.holds().textContent, run.unfinished.text);
+      assert.equal(detail.button("Open in Setup").hidden, true);
+      detail.button("Back to runs").click();
+      const cells = detail.rows(detail.list())[0].children;
+      assert.equal(cells[3].textContent, "From B: D:\\B\\Photos · To A: C:\\A\\PHOTOS");
+      assert.equal(cells[4].textContent, count);
+    }
+    const forward = await openedRun(summary({...adoption, subject_id:"a-to-b", source_context:"C:\\A",
+      target_context:"D:\\B", phases:[phase]}), 0);
+    assert.deepEqual(forward.folders(), ["From A:C:\\A", "To B:D:\\B"]);
 
     // A prefix: the History warning, then what History holds, never the whole run.
     const prefix = summary({ audit_status: "degraded", history_holds: "prefix" });
@@ -707,7 +735,7 @@ const cases = {
     const failed = (kind) => summary({ activity_kind: kind, headline: "failed", filesystem_status: "failed",
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
-      sync: [error], comparison: ["Comparison failed.", error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
+      sync: [error], comparison: ["Comparison failed.", error], adoption: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
       purge: [error], forget: [error], restore: [error], reset: [error], prune: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {

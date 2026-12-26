@@ -2432,6 +2432,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     runtime._retained_inventory_integrity = {}
     runtime._inventory_details = {"request": inventory_details}
     runtime._comparisons = {"request": comparison}
+    runtime._adoptions = {"request": Details()}
     runtime._execution_started = {"run": NOW}
     runtime._execution_ledger = {"run": "a" * 32}
     del plan, execution_details, inventory_details, comparison
@@ -2449,6 +2450,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert execution_ref() is not None
     assert inventory_ref() is not None
     assert comparison_ref() is runtime._comparisons["request"]
+    assert "request" in runtime._adoptions
 
     runtime.close()
     assert runtime._closed
@@ -2462,6 +2464,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert execution_ref() is None
     assert inventory_ref() is None
     assert comparison_ref() is None and runtime._comparisons == {}
+    assert runtime._adoptions == {}
     assert attempts == 2
 
 
@@ -2502,6 +2505,7 @@ def test_concurrent_workflow_runtime_close_waits_for_failed_attempt() -> None:
     runtime._retained_inventory_integrity = {}
     runtime._inventory_details = {}
     runtime._comparisons = {}
+    runtime._adoptions = {}
     runtime._execution_started = {}
     runtime._execution_ledger = {}
     first_errors: list[Exception] = []

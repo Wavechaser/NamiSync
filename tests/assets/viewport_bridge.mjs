@@ -65,6 +65,7 @@ const names = [
   "getComparisonDetail",
   "getComparisonWindow",
   "openComparisonView",
+  "reviewAdoption", "commitAdoption",
   "updateComparisonView",
   "readVolumes",
   "readSetup",

@@ -1864,7 +1864,7 @@ admission or a reviewed choice. No action starts Sync.
   establish that the other side is absent.
 - [Recorded comparisons](WORKFLOWS.md#recording-a-comparison) show
   each side's Inventory outcome, including after cancellation. Details
-  shows whether each file's checksum is current, stale or missing and
+  shows whether each file's checksum at scan was current, adopted, stale or missing and
   whether two current checksums agree. Keep checksum evidence out of the
   table. A prior size advisory refers to the earlier Inventory count.
 - A replacement explains a kept task's audit or Close problem. The old
@@ -1885,6 +1885,16 @@ admission or a reviewed choice. No action starts Sync.
   for any row and Open folder for a folder. Back at the start of travel
   returns to Browse. Send to Sync remains available on the completed
   comparison, including after a full rail refuses the new task.
+- On a completed recorded comparison, **Adopt checksums** reviews the
+  whole tree. **Adopt checksums in folder** in a folder's context menu
+  reviews that subtree. Include hidden items in either count. Show both
+  paths and any conflicts. When both directions have eligible files,
+  require an explicit choice. Explain why the recipient still needs Verify.
+  Hold task closure and replacement until the reply settles. Report actual
+  adopted and skipped counts and any History problem. If the reply is lost,
+  explain that the result is unknown and point to Inventory.
+  The comparison remains a snapshot. Inventory marks adopted checksums
+  in the list and Details. History lists **Checksum adoption** by direction.
 
 ### History page
 

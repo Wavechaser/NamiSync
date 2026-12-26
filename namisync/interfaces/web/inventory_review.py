@@ -324,6 +324,7 @@ class InventoryReviewState:
         rows = []
         for frame in window.rows:
             node, row = frame.node, frame.node.row
+            content = None if row is None or row.attestation is None else row.attestation.content
             rows.append({
                 "node_id": node.node_id, "display": (
                     f"{node.warning.code.value}: {_tail_text(node.warning.rel_path or 'root', 255)}"
@@ -341,8 +342,9 @@ class InventoryReviewState:
                 "row_id": None if row is None else row.row_id,
                 "presence": None if row is None else row.presence.value,
                 "verification_state": None if row is None else row.verification_state.value,
-                "has_baseline": row is not None and row.attestation is not None,
-                "recorded_checksum": None if row is None or row.attestation is None else row.attestation.content.digest.hex(),
+                "has_baseline": content is not None,
+                "recorded_checksum": None if content is None else content.digest.hex(),
+                "checksum_provenance": None if content is None else content.provenance.value,
                 "acknowledged": row is not None and row.acknowledged_at is not None,
                 "recall": node.recall,
                 "reappeared": row is not None and row.reappeared_at is not None,

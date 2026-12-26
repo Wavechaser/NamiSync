@@ -51,7 +51,7 @@ from namisync.workflows import (
     HistoryRunPageView,
     HistoryRunSummaryView,
     HISTORY_ACTIVITY_KINDS,
-    COMPARISON_KIND, ComparisonRequest, ComparisonSnapshot,
+    COMPARISON_KIND, AdoptionResult, AdoptionReview, ComparisonRequest, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     PreservationPolicy,
@@ -1643,6 +1643,16 @@ class NamiSyncService:
         if self._task_setup(task_id)[0].comparison_id != request_id:
             raise TaskUnavailableError("comparison is unavailable")
         return self._runtime.get_comparison(request_id)
+
+    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None) -> AdoptionReview:
+        with self._claims("adoption review"):
+            self.get_task_comparison(task_id, request_id)
+            return self._runtime.review_adoption(request_id, node_id)
+
+    def commit_task_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> AdoptionResult:
+        with self._claims("adoption"):
+            self.get_task_comparison(task_id, request_id)
+            return self._runtime.commit_adoption(request_id, token, direction)
 
     def start_task_setup_inventory(
         self,

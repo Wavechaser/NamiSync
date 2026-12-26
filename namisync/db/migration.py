@@ -443,6 +443,12 @@ def _add_correspondence_indexes(
     connection.execute("UPDATE schema_metadata SET value = '6' WHERE key = 'schema_version'")
 
 
+def _allow_adopted_evidence(connection: sqlite3.Connection, context: MigrationContext) -> None:
+    # Evidence v3 extends the provenance vocabulary. Existing values keep their meaning.
+    connection.execute("UPDATE schema_metadata SET value = '3' WHERE key = 'format.evidence'")
+    connection.execute("UPDATE schema_metadata SET value = '7' WHERE key = 'schema_version'")
+
+
 def _add_history_pruning(connection: sqlite3.Connection, context: MigrationContext) -> None:
     for statement in HISTORY_V10_PRUNING:
         connection.execute(statement)
@@ -462,6 +468,7 @@ def _add_history_desktop_runs(connection: sqlite3.Connection, context: Migration
 
 
 _LEDGER_V5 = MigrationStep("ledger", 5, 6, _add_correspondence_indexes)
+_LEDGER_V6 = MigrationStep("ledger", 6, 7, _allow_adopted_evidence)
 _HISTORY_V9 = MigrationStep("history", 9, 10, _add_history_pruning)
 _HISTORY_V10 = MigrationStep("history", 10, 11, _add_history_notes)
 _HISTORY_V11 = MigrationStep("history", 11, 12, _add_history_desktop_runs)
@@ -470,6 +477,7 @@ _HISTORY_V11 = MigrationStep("history", 11, 12, _add_history_desktop_runs)
 MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
     ("ledger", _LEDGER_V4.source_version): _LEDGER_V4,
     ("ledger", _LEDGER_V5.source_version): _LEDGER_V5,
+    ("ledger", _LEDGER_V6.source_version): _LEDGER_V6,
     ("history", _HISTORY_V8.source_version): _HISTORY_V8,
     ("history", _HISTORY_V9.source_version): _HISTORY_V9,
     ("history", _HISTORY_V10.source_version): _HISTORY_V10,

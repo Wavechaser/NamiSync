@@ -26,9 +26,25 @@ phase marks unread entries in that snapshot. CLI and desktop History
 show the comparison as incomplete even when both writes were confirmed.
 Audit degradation never changes a side's recording outcome.
 
+## Checksum adoption
+
+One `adoption` run records each confirmed [Browse action](WORKFLOWS.md#checksum-adoption)
+in the existing History format. Its subject is the comparison direction
+(`a-to-b` or `b-to-a`). The source and target contexts give the donor and
+recipient folder paths, including the requested subtree. The `adoption`
+phase reports checksums written out of the count reviewed in that direction.
+There are no item rows, digests or file lists. Reviewing or dismissing a
+choice leaves no run.
+
+As for Forget and Purge, flush the start before the ledger transaction.
+A refused ledger instance or failure before commit records zero writes.
+After commit begins, losing its receipt leaves the run unfinished. An
+unavailable History or a failure to record the end does not alter the
+ledger outcome or authorize another attempt.
+
 ## Active Schema-V12 Persistence Boundary
 
-Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
+Status: active beside ledger v7. `DATABASE.md` owns the pair metadata,
 classification, refusal and reset guidance, and the migration of v0.1.0's
 history v8 ([Schema Evolution](DATABASE.md#schema-evolution)).
 
@@ -549,9 +565,10 @@ kind is `database`, its id is `ledger` or `history`, and `source_context`
 names the archive or set-aside main. Its target is null. A History reset
 records this run in the new History.
 
-A purge, forget, restore or reset with no recorded end has one verdict, `unfinished`
-(`{outcome,text}`, null for every other run), made in the workflows layer; the
-desktop and the command line show its `text` as it is. An unfinished forget or purge is always
+An adoption, purge, forget, restore or reset with no recorded end has one
+verdict, `unfinished` (`{outcome,text}`, null for every other run), made in
+the workflows layer. Desktop and command line show its `text` as it is.
+An unfinished adoption, forget or purge is always
 `unknown`. Neither current tracking nor a later run establishes what
 that run did. Restore and reset report `restored` and `reset` because their runs open only
 after confirmation. Location display and ledger membership stay separate.

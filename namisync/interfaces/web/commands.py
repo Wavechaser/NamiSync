@@ -437,6 +437,10 @@ class TaskAuthority(Protocol):
 
     def read_comparison(self, *args, **kwargs) -> dict[str, object]: ...
 
+    def review_adoption(self, task_id: str, request_id: str, node_id: str | None) -> dict[str, object]: ...
+
+    def commit_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> dict[str, object]: ...
+
     def open_plan_view(self, *args, **kwargs) -> dict[str, object]: ...
 
     def open_inventory_view(self, *args, **kwargs) -> dict[str, object]: ...
@@ -2815,6 +2819,20 @@ def production_command_specs(
                 revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
             ),
+            "review_adoption": CommandSpec(
+                validate_payload=_validate_adoption_review,
+                handler=lambda value: registry.review_adoption(value.task_id, value.request_id, value.node_id),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "commit_adoption": CommandSpec(
+                validate_payload=_validate_adoption_commit,
+                handler=lambda value: registry.commit_adoption(value.task_id, value.request_id, value.token, value.direction),
+                access=CommandAccess.MUTATING, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "start_inventory": CommandSpec(
                 validate_payload=_validate_start_inventory,
                 handler=start_inventory,
@@ -4008,6 +4026,42 @@ def _validate_open_plan_view(value: object) -> _OpenPlanViewPayload:
     if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
         raise CommandPayloadError("open_plan_view payload is invalid")
     return _OpenPlanViewPayload(task_id)
+
+
+@dataclass(frozen=True, slots=True)
+class _AdoptionReview:
+    task_id: str
+    request_id: str
+    node_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _AdoptionCommit:
+    task_id: str
+    request_id: str
+    token: str
+    direction: str
+
+
+def _valid_adoption_task(value: object) -> bool:
+    return (type(value) is dict and type(value.get("task_id")) is str and _TASK_ID.fullmatch(value["task_id"]) is not None
+            and type(value.get("request_id")) is str and _OPAQUE_ID.fullmatch(value["request_id"]) is not None)
+
+
+def _validate_adoption_review(value: object) -> _AdoptionReview:
+    if (not _valid_adoption_task(value) or set(value) != {"task_id", "request_id", "node_id"}
+            or value["node_id"] is not None and (
+                type(value["node_id"]) is not str or not re.fullmatch(r"node-[0-9a-f]{32}", value["node_id"]))):
+        raise CommandPayloadError("review_adoption payload is invalid")
+    return _AdoptionReview(**value)
+
+
+def _validate_adoption_commit(value: object) -> _AdoptionCommit:
+    if (not _valid_adoption_task(value) or set(value) != {"task_id", "request_id", "token", "direction"}
+            or type(value["token"]) is not str or not _OPAQUE_ID.fullmatch(value["token"])
+            or value["direction"] not in ("a-to-b", "b-to-a")):
+        raise CommandPayloadError("commit_adoption payload is invalid")
+    return _AdoptionCommit(**value)
 
 
 @dataclass(frozen=True, slots=True)

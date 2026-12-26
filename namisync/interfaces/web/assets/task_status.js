@@ -3,7 +3,8 @@ import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { cause, wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
-  "sync-plan": "Planning", comparison: "Comparison", inventory: "Inventory scan", "sync-execution": "Execution",
+  "sync-plan": "Planning", comparison: "Comparison", adoption: "Checksum adoption",
+  inventory: "Inventory scan", "sync-execution": "Execution",
   baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
   purge: "Purge", forget: "Forget", restore: "Restore", reset: "Reset", prune: "Prune",
 });

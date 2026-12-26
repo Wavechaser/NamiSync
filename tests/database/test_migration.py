@@ -92,6 +92,10 @@ PINNED_FORMATS = {
         "event": 5, "evidence": 2, "identity": 1, "numeric": 1,
         "path-key": 2, "preimage": 1, "recording": 1,
     },
+    ("ledger", 7): {
+        "event": 5, "evidence": 3, "identity": 1, "numeric": 1,
+        "path-key": 2, "preimage": 1, "recording": 1,
+    },
     ("history", 9): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
     ("history", 10): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
     ("history", 11): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
@@ -561,7 +565,7 @@ def test_a_later_ledger_step_keeps_instance_lineage_sequence_and_counts(
 
     result = _migrate_ledger(ledger)
 
-    # From the saved v5 ledger through the real v6 step to the synthetic one.
+    # From the saved v5 ledger through the real v6 and v7 steps to the synthetic one.
     assert result.source_version == 5
     assert result.backup is not None
     assert result.backup.name.startswith("ledger.db.backup-v5-")
@@ -680,7 +684,7 @@ def test_a_later_step_leaving_a_dangling_reference_is_refused_by_the_callers_che
     assert _facts(ledger, history=False) == before
 
 
-# --- ledger v5 to v6 (M2-B21) --------------------------------------------------
+# --- ledger v5 and v6 to v7 --------------------------------------------------
 
 
 def _topology(main: Path) -> list[tuple]:
@@ -688,7 +692,7 @@ def _topology(main: Path) -> list[tuple]:
         return schema_module._without_statistics(schema_module._schema_topology(connection))
 
 
-def test_a_v5_ledger_steps_to_v6_in_place_with_a_backup_in_the_maintenance_format(
+def test_a_v5_ledger_steps_to_v7_in_place_with_a_backup_in_the_maintenance_format(
     tmp_path: Path,
 ) -> None:
     ledger, _history = copy_v5_pair(tmp_path / "data")
@@ -699,7 +703,7 @@ def test_a_v5_ledger_steps_to_v6_in_place_with_a_backup_in_the_maintenance_forma
 
     assert (result.source_version, result.ledger_instance_id) == (5, before["instance"])
     after = _facts(ledger, history=False)
-    assert (after.pop("version"), before.pop("version")) == ("6", "5")
+    assert (after.pop("version"), before.pop("version")) == ("7", "5")
     assert after == before
     assert v5_rows(ledger, tmp_path / "after", history=False) == rows
     assert _topology(ledger) == _topology(initialize_ledger(tmp_path / "fresh" / "ledger.db"))
@@ -725,10 +729,7 @@ def test_a_v5_ledger_steps_to_v6_in_place_with_a_backup_in_the_maintenance_forma
     }
 
 
-# Ledger v6's complete schema topology (statistics tables aside) and literal
-# metadata rows, pinned as the saved pair pins v5 and v9: changing the current
-# ledger schema or its metadata without a version step fails here. The step
-# that replaces v6 moves these literals into ``_FROZEN_VERSIONS``.
+# Ledger v7 keeps v6's topology. Only two metadata values change.
 LEDGER_V6_TOPOLOGY = (
     "9419e58bd0f1d3606b4aee1b227baf5e4390b9ca527701725123c4f5d0c1653e", 34,
 )
@@ -743,13 +744,39 @@ LEDGER_V6_METADATA = {
     "format.preimage": "1",
     "format.recording": "1",
 }
+LEDGER_V7_METADATA = {**LEDGER_V6_METADATA, "schema_version": "7", "format.evidence": "3"}
 
 
-def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -> None:
-    assert LEDGER_SCHEMA_VERSION == 6
+def test_saved_ledger_v6_steps_to_v7_without_rewriting_evidence(tmp_path: Path) -> None:
+    # Produced at 53ced0cb by copy_v5_pair and migrate_database on its ledger.
+    saved = Path(__file__).parents[1] / "assets" / "ledger_v6.db"
+    ledger = tmp_path / "ledger.db"
+    shutil.copyfile(saved, ledger)
+    assert hashlib.sha256(ledger.read_bytes()).hexdigest() == (
+        "83e987946623c6773cf0af1cc89d494565a4c225c7e89cbe510e0776426b76f3"
+    )
+    assert _classify_cold(ledger, history=False) == "older"
+    before = _facts(ledger, history=False)
+    rows = v5_rows(ledger, tmp_path / "before", history=False)
+    assert rows["inventory"] and rows["recording_commands"]
+    with closing(sqlite3.connect(ledger)) as connection:
+        metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
+    assert metadata == {**LEDGER_V6_METADATA, "instance_id": before["instance"]}
+
+    result = _migrate_ledger(ledger)
+
+    assert result.source_version == 6
+    assert result.backup.name.startswith("ledger.db.backup-v6-")
+    assert _classify_cold(ledger, history=False) == "current"
+    assert _facts(ledger, history=False) == {**before, "version": "7"}
+    assert v5_rows(ledger, tmp_path / "after", history=False) == rows
+
+
+def test_ledger_v7_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -> None:
+    assert LEDGER_SCHEMA_VERSION == 7
     instance = "0" * 32
     assert dict(schema_module._metadata_rows(False, instance)) == {
-        **LEDGER_V6_METADATA, "instance_id": instance,
+        **LEDGER_V7_METADATA, "instance_id": instance,
     }
     stepped, _history = copy_v5_pair(tmp_path / "data")
     _migrate_ledger(stepped)
@@ -759,14 +786,14 @@ def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -
         with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
             metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
         assert {key: value for key, value in metadata.items() if key != "instance_id"} == (
-            LEDGER_V6_METADATA
+            LEDGER_V7_METADATA
         )
 
 
 # --- History v10 and v11 to v12 -------------------------------------------------
 
 # Each saved History predates its next step. History v12 is pinned as ledger
-# v6 is above. Its successor moves its literals into ``_FROZEN_VERSIONS``.
+# v7 is above. Its successor moves its literals into ``_FROZEN_VERSIONS``.
 HISTORY_V10_TOPOLOGY = (
     "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
 )

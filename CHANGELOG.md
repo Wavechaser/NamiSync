@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Adopt checksums from a recorded comparison (2026-12-26)
+
+Browse can fill missing checksums in either direction after a counted
+review of the whole comparison or a folder. Changed pairs are skipped.
+Inventory labels adopted checksums until verified. History records one
+summary per confirmation. Ledger v7 preserves existing evidence.
+
 #### Record a comparison in Inventory (2026-12-26)
 
 Turn on Record in Inventory to update both locations and see stored checksum

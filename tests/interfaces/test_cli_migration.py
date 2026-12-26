@@ -91,13 +91,14 @@ def test_mutating_command_migrates_a_released_pair_up_front_then_proceeds(
 
 
 def _step_back_to_v5(ledger: Path) -> None:
-    """Make a ledger this version wrote what ledger v5 held: v6 only added two indexes."""
+    """Make a ledger this version wrote what ledger v5 held: undo the index and evidence steps."""
 
     with closing(sqlite3.connect(ledger)) as connection:
         with connection:
             for statement in LEDGER_V6_INDEXES:
                 connection.execute(f"DROP INDEX {statement.split()[2]}")
             connection.execute("UPDATE schema_metadata SET value = '5' WHERE key = 'schema_version'")
+            connection.execute("UPDATE schema_metadata SET value = '2' WHERE key = 'format.evidence'")
 
 
 def test_a_commit_token_reviewed_at_v5_still_matches_after_the_upgrade(
@@ -188,7 +189,7 @@ def test_mutating_command_refuses_a_newer_database_without_reset_guidance(
     history = initialize_history(tmp_path / "history.db")
     with closing(sqlite3.connect(ledger)) as connection:
         with connection:
-            connection.execute("UPDATE schema_metadata SET value = '7' WHERE key = 'schema_version'")
+            connection.execute("UPDATE schema_metadata SET value = '8' WHERE key = 'schema_version'")
     before = _files(tmp_path)
     stderr = io.StringIO()
 
@@ -199,23 +200,16 @@ def test_mutating_command_refuses_a_newer_database_without_reset_guidance(
 
     assert result == EXIT_REFUSED
     assert "Database pair refused: ledger-newer." in stderr.getvalue()
-    assert "written by a newer NamiSync (schema version 7)" in stderr.getvalue()
+    assert "written by a newer NamiSync (schema version 8)" in stderr.getvalue()
     assert not re.search(r"delete|archive|reset", stderr.getvalue(), re.IGNORECASE)
     assert _files(tmp_path) == before
 
 
-def test_a_ledger_v5_reader_calls_a_stepped_v6_ledger_newer_and_changes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("reader_version", (5, 6))
+def test_an_older_reader_calls_a_stepped_v7_ledger_newer_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader_version: int,
 ) -> None:
-    """What NamiSync before M2-B21 (ledger v5) says of a ledger the v6 step wrote.
-
-    The older reader is this one with its current ledger version set back to
-    5 in every loaded module that binds it. That reader decides from the
-    ``role`` and ``schema_version`` rows alone, before anything v6 added, and
-    its branch is unchanged since `eb422342`: run once from that commit's
-    source against a stepped ledger, it printed these same states, reasons
-    and exits and changed no database file (M2-B21 O4).
-    """
+    """The reader decides from role and schema version before reading evidence."""
 
     root = tmp_path / "root"
     root.mkdir()
@@ -224,8 +218,8 @@ def test_a_ledger_v5_reader_calls_a_stepped_v6_ledger_newer_and_changes_nothing(
         migrate_database(ledger, history=False, claim=claim)
     before = _files(ledger.parent)
     for module in [module for name, module in sys.modules.items() if name.startswith("namisync.")]:
-        if getattr(module, "LEDGER_SCHEMA_VERSION", None) == 6:
-            monkeypatch.setattr(module, "LEDGER_SCHEMA_VERSION", 5)
+        if getattr(module, "LEDGER_SCHEMA_VERSION", None) == 7:
+            monkeypatch.setattr(module, "LEDGER_SCHEMA_VERSION", reader_version)
     selected = ["--database", str(ledger), "--history-database", str(history)]
     checked, refused = io.StringIO(), io.StringIO()
 
@@ -236,12 +230,12 @@ def test_a_ledger_v5_reader_calls_a_stepped_v6_ledger_newer_and_changes_nothing(
 
     assert checked.getvalue().startswith(
         "ledger: newer\n  - The ledger database was written by a newer NamiSync "
-        "(schema version 6)."
+        "(schema version 7)."
     )
     assert "\nhistory: ok\n" in checked.getvalue()
     assert refused.getvalue().startswith(
         "Database pair refused: ledger-newer.\nThe ledger database was written by a "
-        "newer NamiSync (schema version 6). Open it with that NamiSync version; "
+        "newer NamiSync (schema version 7). Open it with that NamiSync version; "
         "this version cannot use it and leaves it unchanged."
     )
     assert _files(ledger.parent) == before

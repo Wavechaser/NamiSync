@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 import namisync.interfaces.web.inventory_review as review_module
+from namisync.core.evidence import Provenance
 from namisync.core.models import EntryKind, ScanWarning, ScanWarningCode
 from namisync.core.pathing import normalize_relative_path
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
@@ -528,11 +529,12 @@ def test_acknowledged_folder_remains_only_as_required_ancestor_context():
     assert view.window(expected_revision=2, offset=0, limit=256)["rows"] == []
 
 
+@pytest.mark.parametrize("provenance", list(Provenance))
 @pytest.mark.parametrize("state", ["present", "missing", "modified", "reappeared", "mismatched"])
-def test_window_keeps_recorded_checksum_independent_of_observation_state(state):
+def test_window_keeps_recorded_checksum_independent_of_observation_state(state, provenance):
     from namisync.core.integrity import VerificationInvalidation, VerificationInvalidationReason
     stat = file_stat()
-    changes = {"attestation": attestation(stat)}
+    changes = {"attestation": attestation(stat, provenance=provenance)}
     if state == "missing":
         changes.update(presence=InventoryPresence.MISSING, observed=None)
     elif state in {"modified", "mismatched"}:
@@ -547,8 +549,11 @@ def test_window_keeps_recorded_checksum_independent_of_observation_state(state):
             ScanWarning(ScanWarningCode.ACCESS_DENIED, "unreadable", "read failed"),)),
         r"C:\root", True, 2, 0)
     rows = view.window(expected_revision=0, offset=0, limit=256)["rows"]
-    assert next(item for item in rows if item["row_id"] == "1")["recorded_checksum"] == row.attestation.content.digest.hex()
-    assert all(item["recorded_checksum"] is None for item in rows if item["row_id"] != "1")
+    subject = next(item for item in rows if item["row_id"] == "1")
+    assert subject["recorded_checksum"] == row.attestation.content.digest.hex()
+    assert subject["checksum_provenance"] == provenance.value
+    assert all(item["recorded_checksum"] is item["checksum_provenance"] is None
+               for item in rows if item["row_id"] != "1")
 
 
 def test_compact_windows_keep_complete_path_search_and_bound_unicode_labels():
@@ -587,13 +592,13 @@ def test_complete_inventory_256_row_envelope_has_margin_under_response_wall():
     row = _view().window(expected_revision=0, offset=1, limit=1)["rows"][0]
     assert set(row) == {"node_id", "display", "depth", "is_container", "visible_index",
         "parent_visible_index", "first_child_visible_index", "position_in_set", "set_size", "expanded",
-        "row_kind", "row_id", "presence", "verification_state", "has_baseline", "recorded_checksum",
+        "row_kind", "row_id", "presence", "verification_state", "has_baseline", "recorded_checksum", "checksum_provenance",
         "acknowledged", "reappeared", "size", "mtime_ns", "rollup", "warning", "selectable", "selection", "highlighted", "recall"}
     assert set(row["rollup"]) == {"domain_count", "file_count", "present", "unverified", "verified", "modified",
         "reappeared", "unsupported", "missing", "mismatched", "acknowledged", "size", "size_overflow", "size_partial"}
     assert set(actual) == {"disposition", "view_revision", "highlight_revision", "offset", "total", "rows"}
     assert set(actual["rows"][0]["warning"]) == {"code", "detail"}
-    row.update(display="\x01" * 300, row_id="9" * 19, recorded_checksum="f" * 32,
+    row.update(display="\x01" * 300, row_id="9" * 19, recorded_checksum="f" * 32, checksum_provenance="readback",
                size="9" * 19, mtime_ns="9" * 19, presence="unsupported",
                verification_state="unverified", selection="partial",
                warning={"code": "scalar_unrepresentable", "detail": "\x01" * 300})

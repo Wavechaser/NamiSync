@@ -68,6 +68,8 @@ const COMMAND_POLICY_JSON = `{
   "update_comparison_view": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "get_comparison_window": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "get_comparison_detail": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "review_adoption": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "commit_adoption": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_inventory": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "plan_again": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "replace_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -217,7 +219,7 @@ const PRESETS_LIMIT = 32;
 const PRESET_NAME_CHARACTERS = 64;
 const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
-const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "comparison", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
+const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "comparison", "adoption", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 export const HISTORY_NOTE_CHARACTERS = 256;
 const HISTORY_NOTE_INGRESS_UNITS = 1024;
@@ -891,13 +893,39 @@ const COMPARISON_STATES = ["same", "only-a", "only-b", "case", "case-differs", "
 
 function comparisonSummary(value) {
   return isExactObject(value, ["view_revision", "search_query", "filters", "sort_column", "sort_direction",
-    "crumbs", "total", "differences", "unread", "large", "granularity_ns"])
+    "crumbs", "total", "differences", "unread", "large", "granularity_ns", "recorded"])
+    && typeof value.recorded === "boolean"
     && [value.view_revision, value.total, value.differences].every(isNonnegativeInteger)
     && isScalar64(value.granularity_ns) && typeof value.unread === "boolean" && typeof value.large === "boolean"
     && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
       && isNodeId(item.node_id) && isBoundedPath(item.name))
     && isTreeViewGesture({searchQuery: value.search_query, filters: value.filters, sortColumn: value.sort_column,
       sortDirection: value.sort_direction, collapseNodeId: null, collapsed: null}, COMPARISON_FILTERS, COMPARISON_COLUMNS);
+}
+
+export function reviewAdoption(taskId, requestId, nodeId) {
+  requireTaskId(taskId, "reviewAdoption");
+  if (typeof requestId !== "string" || !ID_PATTERN.test(requestId)
+      || !(nodeId === null || isNodeId(nodeId))) throw new TypeError("Invalid adoption scope");
+  return dispatchData("review_adoption", {task_id:taskId, request_id:requestId, node_id:nodeId},
+    value => isExactObject(value, ["token", "a", "b", "a_to_b", "b_to_a", "disagreements"])
+      && typeof value.token === "string" && ID_PATTERN.test(value.token)
+      && isBoundedPath(value.a) && isBoundedPath(value.b)
+      && [value.a_to_b, value.b_to_a, value.disagreements].every(isNonnegativeInteger)
+      && value.a_to_b + value.b_to_a + value.disagreements <= 150000, null);
+}
+
+export function commitAdoption(taskId, requestId, token, direction, count) {
+  requireTaskId(taskId, "commitAdoption");
+  if (typeof requestId !== "string" || !ID_PATTERN.test(requestId) || typeof token !== "string"
+      || !ID_PATTERN.test(token) || !["a-to-b", "b-to-a"].includes(direction)
+      || !isNonnegativeInteger(count) || !count) throw new TypeError("Invalid adoption review");
+  return dispatchData("commit_adoption", {task_id:taskId, request_id:requestId, token, direction},
+    value => isExactObject(value, ["adopted", "skipped", "recording", "refused"])
+      && ["recorded", "partial", "not-recorded"].includes(value.recording)
+      && [value.adopted, value.skipped].every(isNonnegativeInteger)
+      && (value.refused === "ledger-changed" ? value.adopted === 0 && value.skipped === 0
+        : value.refused === null && value.adopted + value.skipped === count), null);
 }
 
 export function comparisonBlocker(taskId, sessionId) {
@@ -955,14 +983,14 @@ export function getComparisonDetail(taskId, revision, nodeId) {
   requireTaskId(taskId, "getComparisonDetail");
   if (!isNonnegativeInteger(revision) || !isNodeId(nodeId)) throw new TypeError("Invalid comparison item");
   const side = item => item === null || (isExactObject(item, ["path", "kind", "size", "modified", "attributes", "evidence"])
-    && (item.evidence === null || (item.kind === "file" && ["missing", "stale", "current"].includes(item.evidence)))
+    && (item.evidence === null || (item.kind === "file" && ["missing", "stale", "current", "adopted"].includes(item.evidence)))
     && isBoundedPath(item.path) && ["file", "folder", "unreadable"].includes(item.kind)
     && isNullableNonnegativeInteger(item.attributes) && [item.size, item.modified].every(n => n === null || isScalar64(n)));
   return inventoryRead("get_comparison_detail", {task_id: taskId, expected_revision: revision, node_id: nodeId},
     value => isExactObject(value, ["view_revision", "node_id", "status", "differences", "a", "b", "checksums"])
       && value.node_id === nodeId && value.view_revision === revision && isNonnegativeInteger(value.differences)
       && COMPARISON_STATES.includes(value.status) && side(value.a) && side(value.b)
-      && (value.a?.evidence === "current" && value.b?.evidence === "current"
+      && ([value.a, value.b].every(item => ["current", "adopted"].includes(item?.evidence))
         ? ["agree", "differ"].includes(value.checksums) : value.checksums === null));
 }
 
@@ -2019,6 +2047,7 @@ function validateHistoryRunSummary(value) {
       || !(value.review_refusal === null || validateReviewFactV5(value.review_refusal))
       || !Array.isArray(value.phases) || value.phases.length > 3
       || !value.phases.every(validatePhaseResultV5)
+      || (value.activity_kind === "adoption" && !validateAdoptionRun(value))
       // The recorded error type and message, 1,024 UTF-8 bytes each, and ": ".
       || !(value.error === null || (typeof value.error === "string" && isValidUnicode(value.error)
         && new TextEncoder().encode(value.error).length <= 2050))
@@ -2057,11 +2086,22 @@ function validateHistoryRunSummary(value) {
 // the ledger; only a forget of the current ledger is ever known.
 function validateUnfinishedRun(run) {
   const { unfinished } = run;
-  if (run.completion_status !== "incomplete" || !["purge", "forget", "restore", "reset"].includes(run.activity_kind)) {
+  if (run.completion_status !== "incomplete" || !["adoption", "purge", "forget", "restore", "reset"].includes(run.activity_kind)) {
     return unfinished === null;
   }
   return isExactObject(unfinished, ["outcome", "text"]) && isHistoryText(unfinished.text, 1024)
     && unfinished.outcome === (run.activity_kind === "restore" ? "restored" : run.activity_kind === "reset" ? "reset" : "unknown");
+}
+
+// The paths follow the direction of adoption, including a folder scope.
+function validateAdoptionRun(run) {
+  if (run.subject_kind !== "comparison" || !isOneOf(run.subject_id, ["a-to-b", "b-to-a"])
+      || run.source_context === null || run.target_context === null || run.item_count !== 0) return false;
+  if (run.completion_status === "incomplete") return run.phases.length === 0;
+  const [phase] = run.phases;
+  return run.phases.length === 1 && phase.phase === "adoption" && phase.items_total !== null
+    && (run.filesystem_status === "completed" ? phase.status === "completed"
+      : phase.status === "failed" && phase.items_done === 0);
 }
 
 // A restore's subject is the database, with the cut its backup records as only
@@ -4190,10 +4230,12 @@ function validateInventoryWindow(value) {
       && value.rows.every(row => (row.node_id === value.anchor_node_id) === (row.visible_index === value.anchor_visible_index))));
 }
 
+const INVENTORY_PROVENANCE = Object.freeze(["copy", "readback", "verify", "adopted"]);
+
 function validateInventoryRow(value) {
   return isExactObject(value, ["node_id", "display", "depth", "is_container", "visible_index",
     "parent_visible_index", "first_child_visible_index", "position_in_set", "set_size", "expanded",
-    "row_kind", "row_id", "presence", "verification_state", "has_baseline", "recorded_checksum", "acknowledged",
+    "row_kind", "row_id", "presence", "verification_state", "has_baseline", "recorded_checksum", "checksum_provenance", "acknowledged",
     "reappeared", "size", "mtime_ns", "rollup", "warning", "selectable", "selection", "highlighted", "recall"])
     && isNodeId(value.node_id) && isValidUnicode(value.display) && value.display.length <= 300
     && [value.depth, value.visible_index, value.position_in_set, value.set_size].every(isNonnegativeInteger)
@@ -4211,6 +4253,7 @@ function validateInventoryRow(value) {
     && [value.has_baseline, value.acknowledged, value.reappeared, value.highlighted, value.recall].every((item) => typeof item === "boolean")
     && (value.recorded_checksum === null || (typeof value.recorded_checksum === "string" && /^[0-9a-f]{32}$/.test(value.recorded_checksum)))
     && value.has_baseline === (value.recorded_checksum !== null)
+    && (value.has_baseline ? isOneOf(value.checksum_provenance, INVENTORY_PROVENANCE) : value.checksum_provenance === null)
     && [value.size, value.mtime_ns].every((item) => item === null || isScalar64(item))
     && validateInventoryRollup(value.rollup)
     && typeof value.selectable === "boolean" && (!value.selectable || value.rollup.file_count > 0)
@@ -4275,7 +4318,7 @@ function validateInventoryDetail(value) {
   return isExactObject(content, ["algorithm", "digest", "size", "provenance", "observed_at"])
     && content.algorithm === "xxh3_128" && typeof content.digest === "string" && /^[0-9a-f]{32}$/.test(content.digest)
     && isScalar64(content.size) && content.size === detail.attestation.subject.size
-    && ["copy", "readback", "verify"].includes(content.provenance) && isUtcTimestamp(content.observed_at);
+    && isOneOf(content.provenance, INVENTORY_PROVENANCE) && isUtcTimestamp(content.observed_at);
 }
 
 function validatePlanViewSummary(value) {

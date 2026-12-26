@@ -89,7 +89,7 @@ shows a presentation-only omission as history. `DATABASE.md` and `HISTORY.md`
 own the persisted consequence; `BRIDGE.md` owns the shared protocol shape
 and `DEFENSE.md` §1.3 owns the scalar wall.
 
-The current databases are ledger v6 and history v12 ([DATABASE](DATABASE.md#persistence-versions)).
+The current databases are ledger v7 and history v12 ([DATABASE](DATABASE.md#persistence-versions)).
 Opening any ledger v1-v3 database, any history v1-v7 database, a v4/v8 file
 with a pre-release contract id, or a current-version file with missing or
 mismatched metadata fails before schema mutation with an instruction to close
@@ -126,7 +126,7 @@ text adds the database's path and what SQLite found; for a database NamiSync
 
 Before the first sync or location command admission, the CLI calls the shared
 read-only database-pair preflight. A pair written by an earlier version of
-NamiSync (0.1.0, ledger v5, or History v9 through v11) is then
+NamiSync (0.1.0, ledger v5 or v6, or History v9 through v11) is then
 migrated before the command proceeds, but only once the command's roots are
 admitted with both databases outside them: a refused root or `--path`, a
 nested sync pair or a database inside a root reports its usual input error and migrates
@@ -1053,7 +1053,9 @@ service, renders and maps exits; the owners are the desktop's.
   Inventory write and incomplete coverage. Without a recorded end they
   report an unknown Inventory outcome. JSON retains the session headline
   and the separate recording and coverage phases.
-- `history --kind KIND` lists only runs of one activity kind (`sync`, `comparison`,
+- `history --kind adoption` shows the direction and scoped paths, with
+  adopted and reviewed counts when available. Adoption starts only in Browse.
+- `history --kind KIND` lists only runs of one activity kind (`sync`, `comparison`, `adoption`,
   `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`,
   `reset` or `prune`), and `--since DATE` only runs that started at or after a date or time:
   `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as

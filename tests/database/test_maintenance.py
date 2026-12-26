@@ -745,7 +745,7 @@ def test_a_migrated_pair_backs_up_and_restores(tmp_path: Path) -> None:
 
 
 def _upgraded_v5_pair(directory: Path) -> tuple[Path, Path, Path, Path]:
-    """The saved v5 pair updated to v6, a saved v5 ledger backup and the update's own."""
+    """The saved v5 pair updated to v7, a saved v5 ledger backup and the update's own."""
 
     ledger, history = copy_v5_pair(directory, backups=True)
     saved = directory / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
@@ -875,7 +875,7 @@ def test_a_v5_ledger_backup_is_updated_in_the_restore_image(
     assert result.cut_at == decode_utc(cut)
     assert result.kept_as == {"in-place": "backup", "missing": None, "set-aside": "replaced"}[target]
     restored = _ledger_facts(ledger)
-    assert restored["version"] == [(str(LEDGER_SCHEMA_VERSION),)] == [("6",)]
+    assert restored["version"] == [(str(LEDGER_SCHEMA_VERSION),)] == [("7",)]
     # A new instance; the backup's lineage, its own cut included, and its
     # sqlite_sequence are kept, and every typed row is the backup's.
     assert restored["instance"] == result.instance_id

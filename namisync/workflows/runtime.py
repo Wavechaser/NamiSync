@@ -106,6 +106,7 @@ from namisync.db.contracts import (
     DATABASE_UNAVAILABLE_DIRECTION, DatabaseBusyError, DatabaseConnectionOwner,
     DatabaseDamagedError, DatabaseMissingError,
 )
+from namisync.db.adoption import LedgerChanged, commit_adoption
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
 from namisync.db.maintenance import database_exists
 from namisync.db.prune import (
@@ -175,7 +176,10 @@ from namisync.modules.preflight import LocalObservationFileSystem, observe, pref
 from namisync.modules.scanner import NativeScannerBackend, WalkingScanner
 from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_copy
 
-from .comparison import COMPARISON_KIND, ComparisonCheckpoint, ComparisonInvocation, ComparisonRequest, ComparisonSnapshot
+from .comparison import (
+    COMPARISON_KIND, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
+    ComparisonInvocation, ComparisonRequest, ComparisonSnapshot, review_adoption,
+)
 from .inventory import (
     IntegrityDependencies,
     IntegrityRequest,
@@ -384,6 +388,7 @@ VERIFY_KIND = "verify"
 REBASELINE_KIND = "rebaseline"
 FORGET_KIND = "forget"
 PURGE_KIND = "purge"
+ADOPTION_KIND = "adoption"
 RESTORE_KIND = "restore"
 RESET_KIND = "reset"
 PRUNE_KIND = "prune"
@@ -395,7 +400,7 @@ _INTEGRITY_KINDS = {
 }
 # The activity kinds History records a run as, in the order a filter offers them.
 HISTORY_ACTIVITY_KINDS = (
-    "sync", COMPARISON_KIND, INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
+    "sync", COMPARISON_KIND, ADOPTION_KIND, INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
     RESTORE_KIND,
     RESET_KIND,
     PRUNE_KIND,
@@ -679,6 +684,7 @@ class LocalWorkflowRuntime:
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
         self._comparisons: dict[str, ComparisonSnapshot] = {}
+        self._adoptions: dict[str, AdoptionSelection] = {}
         self._inventory_details: dict[str, InventoryDetails] = {}
         self._execution_started: dict[str, datetime] = {}
         # The ledger instance a first-use run's first recorder opened, kept
@@ -2716,6 +2722,75 @@ class LocalWorkflowRuntime:
     def drop_comparison(self, request_id: str) -> None:
         with self._lock:
             self._comparisons.pop(request_id, None)
+            self._adoptions.pop(request_id, None)
+
+    def review_adoption(self, request_id: str, node_id: str | None) -> AdoptionReview:
+        snapshot = self.get_comparison(request_id)
+        if snapshot.recording is None:
+            raise ValueError("Record a comparison before adopting checksums.")
+        with acquire_database_claim(self.ledger_path, exclusive=False), self._ledger_read() as repository:
+            selection = review_adoption(snapshot, repository, node_id)
+        with self._lock:
+            if self._comparisons.get(request_id) is not snapshot:
+                raise ValueError("The comparison is no longer open.")
+            self._adoptions[request_id] = selection
+        return selection.review
+
+    def commit_adoption(self, request_id: str, token: str, direction: str) -> AdoptionResult:
+        with self._lock:
+            selection = self._adoptions.get(request_id)
+            if selection is None or selection.review.token != token:
+                raise ValueError("Review the adoption again.")
+            view = selection.review
+            if direction == "a-to-b":
+                source, target, pairs = view.a, view.b, selection.a_to_b
+            elif direction == "b-to-a":
+                source, target, pairs = view.b, view.a, selection.b_to_a
+            else:
+                raise ValueError("Unknown adoption direction.")
+            if not pairs:
+                raise ValueError("No eligible files in that direction.")
+            del self._adoptions[request_id]
+
+        with acquire_database_claim(self.ledger_path, exclusive=False) as claim:
+            recording = _MaintenanceRecording(
+                self, ADOPTION_KIND, COMPARISON_KIND, direction, source, target,
+                ledger_instance=lambda: selection.ledger_instance,
+            )
+            commit_began = False
+
+            def committing() -> None:
+                nonlocal commit_began
+                commit_began = True
+
+            try:
+                try:
+                    adopted = commit_adoption(
+                        self.ledger_path, database=self._database(), claim=claim,
+                        ledger_instance=selection.ledger_instance, pairs=pairs, committing=committing,
+                    )
+                except BaseException as error:
+                    # If SQLite may have committed, leave History without an end.
+                    if commit_began:
+                        raise
+                    changed = isinstance(error, LedgerChanged)
+                    recording.end(OperationResult(
+                        SessionState.REFUSED if changed else SessionState.FAILED,
+                        disposition=Disposition.UNRUN,
+                        phases=(PhaseResult(ADOPTION_KIND, PhaseStatus.FAILED, 0, len(pairs), 0, 0),),
+                        error=FailureDetail(type(error).__name__, "The ledger changed since the comparison."
+                                            if changed else "Could not adopt checksums."),
+                    ))
+                    if changed:
+                        return AdoptionResult(0, 0, recording.state, "ledger-changed")
+                    raise
+                recording.end(OperationResult(
+                    SessionState.COMPLETED,
+                    phases=(PhaseResult(ADOPTION_KIND, PhaseStatus.COMPLETED, adopted, len(pairs), 0, 0),),
+                ))
+                return AdoptionResult(adopted, len(pairs) - adopted, recording.state)
+            finally:
+                recording.close()
 
     def prepare_inventory(self, request: object) -> WorkflowPreparation:
         self._require_open()
@@ -3953,6 +4028,7 @@ class LocalWorkflowRuntime:
                 self._retained_execution_reviews.clear()
                 self._retained_inventory_integrity.clear()
                 self._comparisons.clear()
+                self._adoptions.clear()
                 self._inventory_details.clear()
                 self._execution_started.clear()
                 self._execution_ledger.clear()
@@ -4655,9 +4731,11 @@ _UNFINISHED = "History has no recorded end for this {}"
 def _unfinished_run(value: HistoryRunSummary) -> UnfinishedRunView | None:
     """Restore and reset start recording after the operation is confirmed."""
 
-    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND, RESTORE_KIND, RESET_KIND):
+    if value.finalized or value.activity_kind not in (ADOPTION_KIND, PURGE_KIND, FORGET_KIND, RESTORE_KIND, RESET_KIND):
         return None
     ended = _UNFINISHED.format(value.activity_kind)
+    if value.activity_kind == ADOPTION_KIND:
+        return UnfinishedRunView("unknown", f"{ended}. The number of checksums adopted is unknown.")
     if value.activity_kind in (RESTORE_KIND, RESET_KIND):
         outcome = "restored" if value.activity_kind == RESTORE_KIND else "reset"
         return UnfinishedRunView(

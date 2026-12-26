@@ -36,6 +36,7 @@ class Provenance(StrEnum):
     COPY_ATTESTED = "copy"
     READBACK_ATTESTED = "readback"
     VERIFY_ATTESTED = "verify"
+    ADOPTED = "adopted"
 
 
 class StreamingHasher(Protocol):

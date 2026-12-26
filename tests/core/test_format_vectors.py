@@ -1304,6 +1304,12 @@ EVIDENCE_V2 = (
     ),
 )
 
+EVIDENCE_V3 = (
+    *(vector for vector in EVIDENCE_V2 if vector.label != "provenance-values"),
+    _v("provenance-values", lambda: _values(Provenance),
+       frozenset({"copy", "readback", "verify", "adopted"})),
+)
+
 # --------------------------------------------------------------------------
 # recording v1
 
@@ -2004,6 +2010,7 @@ EVENT_V5 = (
 VECTORS: dict[tuple[str, int], tuple[Vector, ...]] = {
     ("event", 5): EVENT_V5,
     ("evidence", 2): EVIDENCE_V2,
+    ("evidence", 3): EVIDENCE_V3,
     ("recording", 1): RECORDING_V1,
     ("preimage", 1): PREIMAGE_V1,
     ("identity", 1): IDENTITY_V1,

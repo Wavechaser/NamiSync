@@ -2012,6 +2012,8 @@ def _run_history(
             occurred_at = run.started_at or run.created_at
             if run.activity_kind == "comparison":
                 context = f"A={_safe(run.source_context)} B={_safe(run.target_context)}  {_comparison_recording(run)}"
+            elif run.activity_kind == "adoption":
+                context = _adoption_recording(run)
             ledger_axis = "" if run.activity_kind == "prune" else f"ledger={run.recording_status} "
             axes = (
                 f"state={run.current_state} completion=incomplete"
@@ -5112,6 +5114,14 @@ def _comparison_recording(run) -> str:
     return f"Comparison {outcome}. Inventory A {side('a')}, B {side('b')}"
 
 
+def _adoption_recording(run) -> str:
+    scope = f"{_safe(run.subject_id)}  {_safe(run.source_context)} -> {_safe(run.target_context)}"
+    phase = next((p for p in run.phases if p.phase == "adoption"), None)
+    if phase is None:
+        return f"{scope}  adopted count unknown"
+    return f"{scope}  adopted={phase.items_done} reviewed={phase.items_total}"
+
+
 def _render_history_run(run, output: TextIO) -> None:
     print(f"Run: {run.run_token}", file=output)
     print(f"Activity: {run.activity_kind}", file=output)
@@ -5123,6 +5133,8 @@ def _render_history_run(run, output: TextIO) -> None:
         print(f"A: {_safe(run.source_context)}", file=output)
         print(f"B: {_safe(run.target_context)}", file=output)
         print(_comparison_recording(run), file=output)
+    elif run.activity_kind == "adoption":
+        print(_adoption_recording(run), file=output)
     elif run.activity_kind == "restore":
         role, cut_at = _restored_database(run)
         print(f"Restored: {_safe(role)}", file=output)

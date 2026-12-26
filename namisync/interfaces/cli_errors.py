@@ -144,6 +144,9 @@ TABLE: dict[str, Entry] = {
         "names the phase refused: planning, execution or the location command",
     ),
     # db
+    "namisync.db.adoption.LedgerChanged": Unreachable(
+        "Only Browse reviews or commits checksum adoption.",
+    ),
     "namisync.db.claims.DatabaseClaimRefused": _IN_USE,
     "namisync.db.claims.DatabaseInUse": _IN_USE,
     "namisync.db.claims.DatabaseMaintenanceActive": _IN_USE,
