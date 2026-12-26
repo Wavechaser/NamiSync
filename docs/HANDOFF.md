@@ -5,28 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Post-C saved Sync opening — 2026-12-26, against `25da362e`
+## M2 Browse D1–D3 — 2026-12-26, against `9733e81a`
 
-**Done** — Both [post-C outcomes](M2_PLAN.md#post-c-saved-sync-opening)
-are closed. One loader reconstructs each saved task privately. Siblings
-can start, save and pause while it reads. The desktop drains abandoned
-handlers on confirmed exit. Segment C remains closed.
+**Done** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
+is open. D1 volume overview (`4a84d334`), D2 comparison and Send to Sync
+(`bb50067c`) and D3 optional recording (`9733e81a`) are complete.
+Startup is unchanged. Recording off leaves the ledger and recents alone.
+[History](HISTORY.md#recorded-comparisons) shows one run per recorded pair.
 
-**Verified** — At `e0dbc6b7`, 11,850 ordinary tests passed with 12
-workers and six skips for link privileges and an unavailable admin
-share. All 26 installed private-desktop journeys and 13 import contracts
-passed. [EV-0072](../evidence/EV-0072/README.md) records the stalled
-opening checks and 90,000-copy comparison. Full opening fell from
-13.618 to 8.924 s median, missing both diagnostic targets. Resume
-reconstruction fell from 11.839 to 7.197 s. [EV-0073](../evidence/EV-0073/README.md)
-records a 1.161 s maximum for five 75,000-copy exit preparations.
-All passed the two-second gate. None met the optional one-second target.
+**Verified** — At `9733e81a`, 11,921 ordinary tests passed with 12 workers
+and six skips. All 28 installed private desktop journeys and 13 import
+contracts passed. Independent review checked cancellation during B,
+confirmed writes in A, both window sizes and recording off across replacements.
 
-**Next** — No further checkpoint authorized. [BUG-0506](BUGS.md#bug-0506)
-on Forget review remains open separately.
+**Next** — No further row authorized. [BUG-0510](BUGS.md#bug-0510)
+on selected rail contrast and [BUG-0506](BUGS.md#bug-0506) on Forget
+review remain open separately.
 
 **In flight** — None.
 
-**Not verified** — Actual Windows sign-out, simultaneous large openings
-or pauses, live transfer of the simulated files and release gates.
-Registry timings exclude window rendering.
+**Not verified** — Real network stalls, native picker interaction, an OS
+contrast theme switch or release gates. Browser probes cover the Comparison
+History page. The installed Browse journey checks History through the service.

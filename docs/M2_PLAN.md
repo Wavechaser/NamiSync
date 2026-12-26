@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-Segment D is open for D1–D3 in order. D4–D9, G25 and release remain proposed.
+Segment D is open. D1–D3 are complete. D4–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1055,35 +1055,14 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   ledger-free operation. 11,902 ordinary tests passed with six skips,
   along with 28 private journeys and 13 import contracts. D6 reuses
   the [scan cases](#shared-by-d2-and-d6).
-- **M2-D3 Record a comparison by choice** (active, accepted 2026-12-26, after D2). Route both
-  scans through ordinary Inventory only when the user opts in. Check
-  evidence in Details, missing and stale rows, cancellation between sides
-  and switching back off. On interruption identify each side's confirmed
-  Inventory outcome, preserve completed writes and flag the incomplete
-  pair. Never infer a completed recording from a start. No adoption.
-  - User decision (2026-12-26). Add one Comparison History run per recorded
-    pair, including both folder paths and the incomplete outcome. Include
-    History consumers and tests. No History run for recording off.
-  - Design at `25ff4239` and refreshed on integrated D2. Inventory owns
-    admission, registration, observations, missing coverage and recording.
-    Reuse its full scans for the comparison. The workflow owns the prior
-    count hint, evidence snapshot and per-side recording truth. Session
-    terminal phases feed both desktop and History. History owns the pair
-    summary, family and audit status. Task admission binds the switch.
-    Bridge, review and Details display only those facts. CLI and desktop
-    History recognize the new kind. No extra scan, hashing, adoption,
-    Sync policy, disk usage, startup or saved Browse task.
-  - One feature commit. Check Inventory, workflow, database and History,
-    CLI, task, bridge and browser tests plus real recorded scans in the
-    installed desktop. Gate on ordinary suite, import contracts, private
-    desktop journeys, diff and integrated review. Challenge earlier counts
-    around 120,000, stale and missing rows, same location, cancellation
-    before and between sides, write and post-write failures, union refusal,
-    audit failure, missing terminal evidence, lost replies, replacement
-    and recording on/off/on. Verify no false confirmation or duplicate
-    recording. Retain D2's ledger traps. Update WORKFLOWS, HISTORY,
-    INTERFACES, BRIDGE, COMMANDLINE, DESKTOP_UI and FEATURES. Apply AGENTS
-    stops including false durable or terminal success.
+- **M2-D3 Record a comparison by choice** (complete, 2026-12-26).
+  [Optional Inventory writes](WORKFLOWS.md#recording-a-comparison) and
+  [one Comparison run per recorded pair](HISTORY.md#recorded-comparisons)
+  shipped in `9733e81a` (History decision by user, 2026-12-26). Desktop
+  and CLI distinguish confirmed writes, interrupted pairs and incomplete
+  coverage. No checksum adoption or Browse recovery. Independent review,
+  11,921 ordinary tests (six more skipped), 28 private desktop journeys
+  and 13 import contracts passed.
 - **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
   [counted confirmation](#checksum-adoption) for a recorded comparison or
   a folder subtree, in either direction. Check filtered and collapsed
@@ -1435,7 +1414,8 @@ the two cards.
 - **While a scan runs** Browse home stays available. Resubmitting cancels
   the scan without confirmation. Wait for its [release](INTERFACES.md#replacing-a-task)
   before admitting the replacement. With recording on, cancellation leaves
-  any completed Inventory writes intact. D3 owns incomplete pair reporting.
+  any completed Inventory writes intact. [History](HISTORY.md#recorded-comparisons)
+  records the incomplete pair.
   A scan replacement never grants permission to adopt.
 - **Snapshots.** Rescan gives the current census. Browsing a comparison
   uses the snapshot. Adoption checks the recorded rows and never the files.
