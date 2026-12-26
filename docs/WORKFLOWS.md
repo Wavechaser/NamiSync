@@ -235,6 +235,67 @@ or disagreement. Suppress evidence for ambiguous keys. Retain only the
 status and pair verdict for Details. No hashing, adoption or changes to
 the metadata comparison.
 
+### Checksum adoption
+
+D4 contract for Browse (accepted 2026-12-26). Use a
+recorded comparison to give a matching file an expected checksum
+without copying or hashing either file. Sync plans and execution stay
+unchanged.
+
+- **Scope.** Offer the whole comparison from the toolbar and a whole
+  subtree from a folder's context menu. Resolve scope from the reviewed
+  comparison, including collapsed and filtered-out descendants. Sorting,
+  filtering and highlighting never change eligibility. No persistent
+  multiselection. If subtree support proves unexpectedly difficult, ship
+  only the whole comparison action and omit the folder action. Never
+  broaden a requested subtree to the whole tree.
+- **Direction.** Work out both directions from the same comparison and offer
+  the one with eligible files. If both have some, show both counts and let
+  the user choose one. A copy records its checksum on the target, so after
+  a Sync from A to B only B may have one. Changing direction never rescans.
+- **Review.** Show direction, both paths, the eligible count and any
+  disagreements. Explain that contents have not been compared and Verify
+  is still needed. Only the pairs counted in the review may be adopted.
+  A pair that becomes eligible later waits for a new review.
+- **Eligibility.** Both scans of the comparison must have finished. Unreadable
+  and one-sided items are not eligible and do not block the rest. Require
+  a matched pair of ordinary files with equal planner metadata. A pair whose
+  names differ only in case is eligible, as Sync plans it as a no-op. The
+  donor's evidence must match its current observation and have no
+  invalidation. The recipient must lack evidence. Never replace a checksum.
+  Report differing existing digests as disagreements.
+- **No file access** (user, 2026-12-26). Adoption uses the recorded comparison
+  even when a drive is offline. It takes no volume custody and never opens,
+  stats or hashes either side. It needs no task, progress, pause or saved state.
+- **Confirmation.** Under the shared maintenance claim, refuse a different
+  ledger instance. In one ledger transaction check and write only reviewed
+  pairs. Require the same two Inventory rows at their recorded locations
+  and paths, each still present with its token and observation from this
+  comparison. Integrity writes can change evidence or invalidate it without
+  changing the token. Recheck eligibility, including
+  unchanged valid donor evidence and a still-empty recipient. Skip changed
+  pairs and report actual adopted and skipped counts. If the outcome is
+  unknown after a lost reply, say so and never replay automatically.
+- **Recipient evidence.** Bind the donor's digest to the recipient's own
+  recorded stat and identity, even when the planner tolerates a timestamp
+  difference. Leave the donor unchanged. Show `adopted` in Inventory and
+  Details without retaining the original source on the row. Keep the
+  checksum unverified and never advance `last_verified_at`. Account for
+  the affected core and ledger formats.
+- **Verification.** Baseline skips the adopted checksum. Verify checks the
+  recipient against its recorded stat. Detectable size, timestamp or identity
+  drift yields Modified before hashing. With stable metadata, Verify reads
+  the bytes and reports a mismatch if the digest differs. Adoption makes
+  no claim about either file's current contents.
+- **No chaining.** An adopted checksum cannot be donated until a successful
+  Verify reads the file and replaces it with ordinary evidence.
+- **History.** Reuse the advisory [Forget and Purge](HISTORY.md#incomplete-runs)
+  model. Record one summary per confirmed action with the direction, scope,
+  outcome and actual adopted count. Preview and cancellation create no run.
+  Store no file list, digests or per-file provenance in History. Keep its
+  format unchanged. Report incomplete or unavailable recording separately
+  without undoing or repeating a committed adoption.
+
 ## Plan Session
 
 ### Plan review admission

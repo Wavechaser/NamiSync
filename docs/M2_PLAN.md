@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D3 are complete. D4–D9, G25 and release remain proposed.
+Segment D is open. D1–D3 are complete. D4 is active. D5–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1063,8 +1063,10 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   coverage. No checksum adoption or Browse recovery. Independent review,
   11,921 ordinary tests (six more skipped), 28 private desktop journeys
   and 13 import contracts passed.
-- **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
-  [counted confirmation](#checksum-adoption) for a recorded comparison or
+- **M2-D4 Adopt checksums in Browse** (active, accepted 2026-12-26).
+  D3 at `eb91a3f9` supplies readback and a complete tree but discards row
+  identities. Offer a separate
+  [counted confirmation](WORKFLOWS.md#checksum-adoption) for a recorded comparison or
   a folder subtree, in either direction. Check filtered and collapsed
   rows, case-only names, an unfinished comparison and a replaced ledger.
   Exercise a later scan, Sync or check on either side, changed evidence
@@ -1073,7 +1075,28 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   between sides, later recipient drift and equal metadata with different bytes.
   Time the write at 150,000 rows. Cover older databases, adopted provenance
   in Inventory and Details, the History summary and unavailable History.
-  Settle the optional single-file action at acceptance.
+  Use whole comparison and folder scopes only. No Sync, storage, recovery,
+  standalone CLI mutation, multiselection or unrelated bug work. No older
+  adoption deferrals found in M1 or D1–D3.
+  - **One product commit** after this contract move. Core evidence and
+    format vectors own provenance. Ledger schema, migration, fixtures and
+    pinned version consumers own compatibility. The ledger writer guards
+    both reviewed rows and owns actual counts. Comparison owns immutable
+    candidates and tree scope. Runtime owns the shared claim and advisory
+    History, including repository, CLI and desktop readers. Service, task
+    port and web commands bind a one-use review to its task and snapshot.
+    Browse owns the gesture and outcome text. Inventory and Details render
+    stored provenance. Update corresponding component docs and tests.
+  - **Gate.** Exercise the cases above through migration, repository,
+    integrity, workflow, bridge, browser and installed Browse tests,
+    including no chaining before Verify, rollback, keyboard, forced colors
+    and both window sizes. Check the assumption that snapshot review needs
+    no live paths by denying file access. Challenge transaction isolation
+    with a competing writer. Measure elapsed confirmation through commit
+    for 150,000 eligible recipients and check stored count (diagnostic).
+    Require ordinary suite, import contracts, private desktop journeys,
+    doc checks, independent diff and integrated adversarial review.
+    AGENTS stops apply, including unauthorized writes and false success.
 - **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in
@@ -1398,7 +1421,7 @@ the two cards.
   On restart keep only the paths and recording switch. Offer an explicit
   scan. Never carry a selection or approval forward.
 - [Record in Inventory](WORKFLOWS.md#recording-a-comparison) applies only
-  to comparisons. [Adoption](#checksum-adoption) remains a separate action.
+  to comparisons. [Adoption](WORKFLOWS.md#checksum-adoption) remains a separate action.
 - The [Segment D ledger boundary](#segment-d--look-before-syncing) applies
   to both cards, including refresh and rescan.
 - **Navigation.** D6 shares [comparison navigation](DESKTOP_UI.md#comparison-review)
@@ -1445,67 +1468,6 @@ and its reads to [Volume overview](INTERFACES.md#volume-overview).
 
 **Disk usage view** (D5–D7) and **Shell actions** (D8) are specified under
 [Disk Usage View Detail](#disk-usage-view-detail).
-
-#### Checksum adoption
-
-D4 brings this into M2 through Browse alone (user, 2026-12-26). Use a
-recorded comparison to give a matching file an expected checksum
-without copying or hashing either file. Sync plans and execution stay
-unchanged.
-
-- **Scope.** Offer the whole comparison from the toolbar and a whole
-  subtree from a folder's context menu. Resolve scope from the reviewed
-  comparison, including collapsed and filtered-out descendants. Sorting,
-  filtering and highlighting never change eligibility. No persistent
-  multiselection. If subtree support proves unexpectedly difficult, ship
-  only the whole comparison action and omit the folder action. Never
-  broaden a requested subtree to the whole tree.
-- **Direction.** Work out both directions from the same comparison and offer
-  the one with eligible files. If both have some, show both counts and let
-  the user choose one. A copy records its checksum on the target, so after
-  a Sync from A to B only B may have one. Changing direction never rescans.
-- **Review.** Show direction, both paths, the eligible count and any
-  disagreements. Explain that contents have not been compared and Verify
-  is still needed. Only the pairs counted in the review may be adopted.
-  A pair that becomes eligible later waits for a new review.
-- **Eligibility.** Both scans of the comparison must have finished. Unreadable
-  and one-sided items are not eligible and do not block the rest. Require
-  a matched pair of ordinary files with equal planner metadata. A pair whose
-  names differ only in case is eligible, as Sync plans it as a no-op. The
-  donor's evidence must match its current observation and have no
-  invalidation. The recipient must lack evidence. Never replace a checksum.
-  Report differing existing digests as disagreements.
-- **No file access** (user, 2026-12-26). Adoption uses the recorded comparison
-  even when a drive is offline. It takes no volume custody and never opens,
-  stats or hashes either side. It needs no task, progress, pause or saved state.
-- **Confirmation.** Under the shared maintenance claim, refuse a different
-  ledger instance. In one ledger transaction check and write only reviewed
-  pairs. Require the same two Inventory rows at their recorded locations
-  and paths, each still present with its token and observation from this
-  comparison. Integrity writes can change evidence or invalidate it without
-  changing the token. Recheck eligibility, including
-  unchanged valid donor evidence and a still-empty recipient. Skip changed
-  pairs and report actual adopted and skipped counts. If the outcome is
-  unknown after a lost reply, say so and never replay automatically.
-- **Recipient evidence.** Bind the donor's digest to the recipient's own
-  recorded stat and identity, even when the planner tolerates a timestamp
-  difference. Leave the donor unchanged. Show `adopted` in Inventory and
-  Details without retaining the original source on the row. Keep the
-  checksum unverified and never advance `last_verified_at`. Account for
-  the affected core and ledger formats.
-- **Verification.** Baseline skips the adopted checksum. Verify checks the
-  recipient against its recorded stat. Detectable size, timestamp or identity
-  drift yields Modified before hashing. With stable metadata, Verify reads
-  the bytes and reports a mismatch if the digest differs. Adoption makes
-  no claim about either file's current contents.
-- **No chaining.** An adopted checksum cannot be donated until a successful
-  Verify reads the file and replaces it with ordinary evidence.
-- **History.** Reuse the advisory [Forget and Purge](HISTORY.md#incomplete-runs)
-  model. Record one summary per confirmed action with the direction, scope,
-  outcome and actual adopted count. Preview and cancellation create no run.
-  Store no file list, digests or per-file provenance in History. Keep its
-  format unchanged. Report incomplete or unavailable recording separately
-  without undoing or repeating a committed adoption.
 
 ### Specified Ride-Alongs
 
