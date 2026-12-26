@@ -931,15 +931,17 @@ _INDEPENDENT_SCRIPT = r"""
   const add = Array.from(document.querySelectorAll(".nami-setup__actions button"))
     .find((button) => button.textContent === "Add pair");
   if (!(add instanceof HTMLButtonElement)) throw new Error("pair action is unavailable");
+  if (!add.disabled) throw new Error("Add pair accepted a missing target");
+  // Both folders resolve, but the host must refuse their overlap at start.
+  target.value = __SOURCE__;
+  target.dispatchEvent(new Event("input", {bubbles: true}));
   add.click();
+  await until(() => document.querySelectorAll(".nami-setup__batch-row").length === 1, "checked overlapping pair");
   target.value = __TARGET__;
   target.dispatchEvent(new Event("input", {bubbles: true}));
   add.click();
-  add.click();
-  add.click();
-  add.click();
-  add.click();
-  add.click();
+  await until(() => document.querySelectorAll(".nami-setup__batch-row").length === 2, "checked independent pair");
+  for (let index = 0; index < 5; index += 1) add.click();
   const queuedRows = Array.from(document.querySelectorAll(".nami-setup__batch-row"));
   const batchViewport = document.querySelector(".nami-setup__batch-viewport");
   const batchHeader = batchViewport?.querySelector(".nami-table__header");
