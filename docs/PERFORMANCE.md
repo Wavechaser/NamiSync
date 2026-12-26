@@ -1036,6 +1036,25 @@ unverified expectations with the recipients' own identities and mtimes.
 | `eb6d982b` | 17.412 s | 17.486 s | 1.738 s |
 | Same code with `inventory NOT INDEXED` | 6.648 s | 6.347 s | 1.833 s |
 
+### Preview dismissal
+
+On the same host and fixture, issue three whole-comparison previews in
+one runtime without confirming. In a fresh process for each version, read
+the process working set with `GetProcessMemoryInfo` after garbage collection
+at snapshot creation, after checking each selection and after dropping the
+probe's reference and canceling. Model the prior UI's local-only Cancel by
+leaving the runtime alone. For the new behavior call `dismiss_adoption`
+with the preview id and check that the runtime holds no selection.
+
+| Runtime | Initial MiB | After reviews MiB | After cancellations MiB |
+| --- | ---: | --- | --- |
+| Before dismissal, `f2cef4c7` | 303.2 | 618.5, 634.1, 627.4 | 618.5, 634.1, 627.4 |
+| With dismissal on `83fd573c` | 301.1 | 618.4, 619.4, 617.0 | 323.6, 327.6, 332.2 |
+
+The first run retained the latest selection. Each new dismissal released
+all 150,000 pairs. Working set includes allocator and database caches and
+does not measure live selection bytes.
+
 ### Ledger write
 
 One warm diagnostic on 2026-12-26 for the [ledger write](DATABASE.md#checksum-adoption)

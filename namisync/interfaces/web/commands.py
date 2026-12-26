@@ -437,7 +437,9 @@ class TaskAuthority(Protocol):
 
     def read_comparison(self, *args, **kwargs) -> dict[str, object]: ...
 
-    def review_adoption(self, task_id: str, request_id: str, node_id: str | None) -> dict[str, object]: ...
+    def review_adoption(self, task_id: str, request_id: str, node_id: str | None, review_id: str) -> dict[str, object]: ...
+
+    def dismiss_adoption(self, task_id: str, request_id: str, review_id: str) -> dict[str, object]: ...
 
     def commit_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> dict[str, object]: ...
 
@@ -2821,7 +2823,16 @@ def production_command_specs(
             ),
             "review_adoption": CommandSpec(
                 validate_payload=_validate_adoption_review,
-                handler=lambda value: registry.review_adoption(value.task_id, value.request_id, value.node_id),
+                handler=lambda value: registry.review_adoption(
+                    value.task_id, value.request_id, value.node_id, value.review_id,
+                ),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "dismiss_adoption": CommandSpec(
+                validate_payload=_validate_adoption_dismissal,
+                handler=lambda value: registry.dismiss_adoption(value.task_id, value.request_id, value.review_id),
                 access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
@@ -4029,9 +4040,14 @@ def _validate_open_plan_view(value: object) -> _OpenPlanViewPayload:
 
 
 @dataclass(frozen=True, slots=True)
-class _AdoptionReview:
+class _AdoptionDismissal:
     task_id: str
     request_id: str
+    review_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _AdoptionReview(_AdoptionDismissal):
     node_id: str | None
 
 
@@ -4048,8 +4064,19 @@ def _valid_adoption_task(value: object) -> bool:
             and type(value.get("request_id")) is str and _OPAQUE_ID.fullmatch(value["request_id"]) is not None)
 
 
+def _valid_adoption_review(value: object) -> bool:
+    return (_valid_adoption_task(value) and type(value.get("review_id")) is str
+            and _OPAQUE_ID.fullmatch(value["review_id"]) is not None)
+
+
+def _validate_adoption_dismissal(value: object) -> _AdoptionDismissal:
+    if not _valid_adoption_review(value) or set(value) != {"task_id", "request_id", "review_id"}:
+        raise CommandPayloadError("dismiss_adoption payload is invalid")
+    return _AdoptionDismissal(**value)
+
+
 def _validate_adoption_review(value: object) -> _AdoptionReview:
-    if (not _valid_adoption_task(value) or set(value) != {"task_id", "request_id", "node_id"}
+    if (not _valid_adoption_review(value) or set(value) != {"task_id", "request_id", "node_id", "review_id"}
             or value["node_id"] is not None and (
                 type(value["node_id"]) is not str or not re.fullmatch(r"node-[0-9a-f]{32}", value["node_id"]))):
         raise CommandPayloadError("review_adoption payload is invalid")

@@ -29,13 +29,13 @@ Preview now looks up each reviewed row by primary key, avoiding a repeated
 scan of the location for every batch. Comparison search, filters and folder
 navigation reuse the validated tree and sort order. Cancel can interrupt
 Inventory readback between batches without losing confirmed writes.
+Canceling or leaving a preview releases its reviewed pairs without
+affecting a newer confirmation.
 
 Browse can fill missing checksums in either direction after a counted
 review of the whole comparison or a folder. Changed pairs are skipped.
 Inventory labels adopted checksums until verified. History records one
 summary per confirmation. Ledger v7 preserves existing evidence.
-Reopened D4 for preview speed, canceled review cleanup, comparison view
-reuse and an Inventory readback and cancellation study.
 
 #### Record a comparison in Inventory (2026-12-26)
 

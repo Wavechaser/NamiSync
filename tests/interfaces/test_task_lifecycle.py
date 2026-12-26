@@ -1374,6 +1374,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "start_task_comparison",
         "get_task_comparison",
         "review_task_adoption",
+        "dismiss_task_adoption",
         "commit_task_adoption",
         "start_task_inventory_refresh",
         "start_task_inventory_integrity",

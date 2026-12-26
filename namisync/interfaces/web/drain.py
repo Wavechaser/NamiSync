@@ -1563,9 +1563,13 @@ class TaskRegistry:
             if not task.recorded_comparison or task.request_id != request_id:
                 raise TaskUnavailableError("recorded comparison is unavailable")
 
-    def review_adoption(self, task_id: str, request_id: str, node_id: str | None) -> dict[str, object]:
+    def review_adoption(self, task_id: str, request_id: str, node_id: str | None, review_id: str) -> dict[str, object]:
         self._require_recorded_comparison(task_id, request_id)
-        return asdict(self._lifecycle.review_task_adoption(task_id, request_id, node_id))
+        return asdict(self._lifecycle.review_task_adoption(task_id, request_id, node_id, review_id))
+
+    def dismiss_adoption(self, task_id: str, request_id: str, review_id: str) -> dict[str, object]:
+        self._require_recorded_comparison(task_id, request_id)
+        return {"dismissed": self._lifecycle.dismiss_task_adoption(task_id, request_id, review_id)}
 
     def commit_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> dict[str, object]:
         self._require_recorded_comparison(task_id, request_id)

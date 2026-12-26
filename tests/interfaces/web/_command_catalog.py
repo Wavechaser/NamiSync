@@ -116,6 +116,8 @@ COMMAND_POLICY = MappingProxyType({
         "local-5-seconds", "same-payload-once", "open"),
     "review_adoption": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
+    "dismiss_adoption": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
+        "feedback-only", "none", "open"),
     "commit_adoption": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
     "start_inventory": CommandPolicy("mutating", "required", "forbidden", "async-small",

@@ -2677,6 +2677,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0512"></a>
+
+- MODERATE - FIXED (2026-12-26). Checksum adoption preview retention.
+  Cancel left the eligible pairs in memory until the next review or
+  comparison retirement. Leaving Browse during a preview could also
+  leave the full selection behind. The page only cleared its own state.
+  It now identifies each preview before dispatch and asks the runtime to
+  release that selection on dismissal or abandonment. A late dismissal
+  cannot remove a newer review. Checked tab changes, replacement, close,
+  competing reviews and lost replies. Confirmation still consumes its
+  separate one-use token.
+
 <a id="bug-0509"></a>
 
 - MINOR - FIXED (2026-12-26). Resume all result omission. Resume all passed a

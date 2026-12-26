@@ -1380,14 +1380,24 @@ with valid stored expectations, including adopted ones.
 The [view](PRESENTATION.md#views-windows-and-selection)
 exposes no selection.
 
-`review_adoption` takes task and comparison request ids and a required
-`node_id` (null for the entire tree or a folder id). It returns a review
-token, scoped paths `a` and `b`, and counts `a_to_b`, `b_to_a` and
-`disagreements`. `commit_adoption` takes those task and request ids, the
+`review_adoption` takes task and comparison request ids, a fresh browser
+`review_id` (HexId) and a required `node_id` (null for the entire tree or a
+folder id). It returns a separate one-use token, scoped paths `a` and `b`,
+and counts `a_to_b`, `b_to_a` and `disagreements`.
+
+`dismiss_adoption` takes just the task, request and review ids. It returns
+`{dismissed:bool}`, true only if the matching review was still held. The
+browser can request cleanup before receiving a token or after an unusable
+reply. If the page left before admission, a late reply can request cleanup
+again. If cleanup cannot reach the host, or it precedes admission and the
+reply never arrives, the next successful preview or retirement of the
+comparison still releases the selection.
+
+`commit_adoption` takes the task and request ids, the
 one-use token and direction (`a-to-b` or `b-to-a`). It returns actual
 `adopted` and `skipped` counts summing to the chosen review count, or
 both zero for `refused: "ledger-changed"` (otherwise null). `recording`
-reports History separately. Both use feedback only with no command id,
+reports History separately. All three use feedback only with no command id,
 revision or automatic retry. An unconfirmed write has unknown outcome.
 
 `read_volumes` accepts no path or letter. Volume and picker commands forbid a command id

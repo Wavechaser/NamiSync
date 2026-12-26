@@ -1690,9 +1690,16 @@ is reconciled through the authoritative task list.
 
 Only a released, completed comparison recorded in Inventory can start
 [checksum adoption](WORKFLOWS.md#checksum-adoption). The registry checks
-the task and request together. The service serializes review and confirmation
-with maintenance so closing waits for an admitted write and its History
-record. Neither operation starts a dispatcher session or resolves a drive.
+the task and request together. The service serializes review, dismissal and
+confirmation with maintenance. Dismissal waits for an admitted review to
+publish. Closing waits for an admitted write and its History record. None of
+these actions starts a dispatcher session or resolves a drive.
+
+Cancel or leaving the comparison releases the page's hold immediately,
+even while waiting for a preview. A late preview can release its own pairs
+without changing the current dialog. After confirmation the write owns the
+hold until its reply or a communication failure. Losing the reply leaves the
+outcome unknown even if cleanup succeeds.
 
 ### Volume overview
 

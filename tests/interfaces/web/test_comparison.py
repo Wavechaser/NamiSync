@@ -1,5 +1,6 @@
 """Real Browse scans through the same rail, release and recovery owners as Setup."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import os
 from threading import Event
@@ -87,14 +88,19 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
             picker=lambda: None, slots=None, registry=registry, cosmetics=None,
             shell_ready=lambda _: None, readiness_echo=lambda *_: False,
         )
-        review, commit = commands["review_adoption"], commands["commit_adoption"]
+        review, dismiss, commit = commands["review_adoption"], commands["dismiss_adoption"], commands["commit_adoption"]
         task = {"task_id": run.task_id, "request_id": run.request_id}
-        whole = task | {"node_id": None}
-        for invalid in (task, whole | {"path": str(a)}, whole | {"node_id": "Sub"}, whole | {"request_id": 1}):
+        key = task | {"review_id": uuid4().hex}
+        whole = key | {"node_id": None}
+        for invalid in (key, task | {"node_id": None}, whole | {"review_id": 1},
+                        whole | {"path": str(a)}, whole | {"node_id": "Sub"}, whole | {"request_id": 1}):
             with pytest.raises(CommandPayloadError):
                 review.validate_payload(invalid)
+        for invalid in (task, whole, key | {"review_id": ""}, key | {"review_id": False}, key | {"task_id": None}):
+            with pytest.raises(CommandPayloadError):
+                dismiss.validate_payload(invalid)
         with pytest.raises(ValueError):
-            review.handler(review.validate_payload(task | {"node_id": ids["One"]}))
+            review.handler(review.validate_payload(whole | {"node_id": ids["One"]}))
         a.rename(tmp_path / "offline-a")
         b.rename(tmp_path / "offline-b")
         resolver = service._runtime._mounted_volume_resolver
@@ -111,10 +117,11 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
         first = review.handler(review.validate_payload(whole))
         assert first == {"a": str(a), "b": str(b), "token": first["token"],
                          "a_to_b": 2, "b_to_a": 1, "disagreements": 2}
-        scoped = review.handler(review.validate_payload(task | {"node_id": ids["Sub"]}))
+        scoped = review.handler(review.validate_payload(task | {"node_id": ids["Sub"], "review_id": uuid4().hex}))
         assert scoped == {"a": str(a / "Sub"), "b": str(b / "sub"), "token": scoped["token"],
                           "a_to_b": 1, "b_to_a": 1, "disagreements": 1}
         assert not service.list_history_page(activity_kind="adoption").runs
+        assert dismiss.handler(dismiss.validate_payload(key)) == {"dismissed": False}
         chosen = task | {"token": scoped["token"], "direction": "b-to-a"}
         for invalid in (chosen | {"direction": "both"}, chosen | {"token": True}, chosen | {"count": 3}):
             with pytest.raises(CommandPayloadError):
@@ -127,7 +134,7 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
         assert commit.handler(payload) == {"adopted": 1, "skipped": 0, "recording": "recorded", "refused": None}
         with pytest.raises(ValueError):
             commit.handler(payload)
-        after = review.handler(review.validate_payload(whole))
+        after = review.handler(review.validate_payload(whole | {"review_id": uuid4().hex}))
         monkeypatch.setattr(os, "stat", stat)
         assert (after["a_to_b"], after["b_to_a"]) == (2, 0)
         history, = service.list_history_page(activity_kind="adoption").runs
@@ -143,7 +150,68 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
             assert code == 0, error
             assert "b-to-a" in text and "adopted=1 reviewed=1" in text
         registry.close_task(run.task_id, run.session_id)
+        assert not service._runtime._adoptions
         assert not store.read()
+
+
+def test_abandoned_adoption_releases_pairs_even_without_the_reply(tmp_path, monkeypatch):
+    a, b = tmp_path / "A", tmp_path / "B"
+    for root in (a, b):
+        _sample(root / "same")
+    with _recovery_desktop(tmp_path) as (service, registry, _):
+        _check(service, a)
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        task = run.task_id, run.request_id
+        key = uuid4().hex
+        review = registry.review_adoption(*task, None, key)
+        assert review["a_to_b"] == 1 and run.request_id in service._runtime._adoptions
+        with pytest.raises(ValueError):
+            registry.commit_adoption(*task, key, "a-to-b")
+        assert registry.dismiss_adoption(*task, key) == {"dismissed": True}
+        assert not service._runtime._adoptions
+        assert registry.dismiss_adoption(*task, key) == {"dismissed": False}
+        with pytest.raises(ValueError):
+            registry.commit_adoption(*task, review["token"], "a-to-b")
+        assert not service.list_history_page(activity_kind="adoption").runs
+
+        # Leave the page while a review is still reading. Cleanup has only its id.
+        reading, publish = Event(), Event()
+        original = runtime.review_adoption
+
+        def delayed(*args):
+            reading.set()
+            assert publish.wait(10)
+            return original(*args)
+
+        with monkeypatch.context() as patch, ThreadPoolExecutor(2) as pool:
+            patch.setattr(runtime, "review_adoption", delayed)
+            pending = uuid4().hex
+            preview = pool.submit(registry.review_adoption, *task, None, pending)
+            try:
+                assert reading.wait(5)
+                dismissal = pool.submit(registry.dismiss_adoption, *task, pending)
+                deadline = monotonic() + 5
+                while service._manual_claims < 2 and not dismissal.done() and monotonic() < deadline:
+                    sleep(0.01)
+                assert service._manual_claims == 2
+            finally:
+                publish.set()
+            assert dismissal.result(5) == {"dismissed": True}
+            assert preview.result(5)["a_to_b"] == 1
+            assert not service._runtime._adoptions
+
+        registry.review_adoption(*task, None, uuid4().hex)
+        successor = _start(registry, a, b, run, record=True)
+        _finish(registry, successor)
+        assert not service._runtime._adoptions
+        next_key = uuid4().hex
+        registry.review_adoption(successor.task_id, successor.request_id, None, next_key)
+        with pytest.raises(TaskUnavailableError):
+            registry.dismiss_adoption(*task, next_key)
+        assert successor.request_id in service._runtime._adoptions
+        registry.close_task(successor.task_id, successor.session_id)
+        assert not service._runtime._adoptions
 
 
 def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp_path):
@@ -159,12 +227,12 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
         _finish(registry, run)
         pair = next(r for r in service.get_task_comparison(run.task_id, run.request_id).rows if r.a and r.a.path == "same")
         assert pair.status == "same" and pair.b.modified - pair.a.modified == 100
-        review = registry.review_adoption(run.task_id, run.request_id, None)
+        review = registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
         result = registry.commit_adoption(run.task_id, run.request_id, review["token"], "a-to-b")
         assert result["adopted"] == 2
         second = _start(registry, b, c, run, record=True)
         _finish(registry, second)
-        assert registry.review_adoption(second.task_id, second.request_id, None)["a_to_b"] == 0
+        assert registry.review_adoption(second.task_id, second.request_id, None, uuid4().hex)["a_to_b"] == 0
         snapshot = service.get_task_comparison(second.task_id, second.request_id)
         assert [row.a.evidence for row in snapshot.rows[1:]] == ["adopted", "adopted"]
         location = snapshot.rows[1].a.recorded.location_id
@@ -178,7 +246,7 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
         assert rows["other"].verification_invalidated_reason == "hash-mismatch"
         third = _start(registry, b, c, second, record=True)
         _finish(registry, third)
-        assert registry.review_adoption(third.task_id, third.request_id, None)["a_to_b"] == 1
+        assert registry.review_adoption(third.task_id, third.request_id, None, uuid4().hex)["a_to_b"] == 1
         registry.close_task(third.task_id, third.session_id)
 
 
@@ -193,7 +261,7 @@ def test_adoption_confirmation_and_history_are_independent(tmp_path, monkeypatch
         run = _start(registry, a, b, record=True)
         _finish(registry, run)
         task = run.task_id, run.request_id
-        review = registry.review_adoption(*task, None)
+        review = registry.review_adoption(*task, None, uuid4().hex)
         assert review["a_to_b"] == 2
         location = service.get_task_comparison(*task).rows[1].b.recorded.location_id
 
@@ -355,7 +423,7 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
         with pytest.raises(TaskUnavailableError):
             registry.read_comparison(run.task_id, "summary")
         with pytest.raises(TaskUnavailableError):
-            registry.review_adoption(run.task_id, run.request_id, None)
+            registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
         registry.close_task(run.task_id, run.session_id)
 
 
@@ -569,7 +637,7 @@ def test_recovery_desktop_comparison_replacement(tmp_path, monkeypatch):
             run = _start(registry, a, b)
             _finish(registry, run)
             with pytest.raises(TaskUnavailableError):
-                registry.review_adoption(run.task_id, run.request_id, None)
+                registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
             assert not store.read()
             command = uuid4().hex
             child = _start(registry, b, a, run, command)

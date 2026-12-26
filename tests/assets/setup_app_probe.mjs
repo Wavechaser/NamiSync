@@ -466,13 +466,15 @@ cases.set("comparison-view", async () => {
   const view = {view_revision:0, sort_column:"filename", sort_direction:"ascending", filters:[],
     search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100", recorded:true};
   const pages = [], details = [];
-  const adoptions = [];
+  const adoptions = [], dismissals = [];
+  const review = {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1};
+  let preview = Promise.resolve(review);
   const receipt = deferred();
   const panel = createComparisonPanel({
     renderTasks:() => { h.callbacks.renderTasks(); show(); },
-    reviewAdoption:async (task, request, node) => {
-      adoptions.push([task, request, node]);
-      return {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1};
+    reviewAdoption:(task, request, node) => {
+      const id = adoptions.push([task, request, node]);
+      return {promise:preview, dismiss:() => dismissals.push(id)};
     },
     commitAdoption:async (...args) => {
       adoptions.push(args);
@@ -551,12 +553,14 @@ cases.set("comparison-view", async () => {
   confirm.dispatch("click");
   await turns();
   assert.equal(adoptions.length, 2);
+  assert.deepEqual(dismissals, []);
   assert.deepEqual(adoptions[1].slice(2), ["review", "b-to-a", 3]);
   assert.equal(h.railViews.get(TASK_A).closeBlockReason?.code, "close_wait_review");
   assert.ok(rescan.disabled);
   receipt.reject(new Error("lost reply"));
   await turns();
   assert.ok(panel.element.textContent.includes("Adoption outcome unknown"));
+  assert.deepEqual(dismissals, [1]);
   assert.equal(h.railViews.get(TASK_A).closeBlockReason, null);
   assert.equal(rescan.disabled, false);
   while (document.frames.length) document.frames.shift()();
@@ -585,12 +589,36 @@ cases.set("comparison-view", async () => {
   await turns();
   assert.equal(rows.querySelector(".nami-tree-row"), null);
   assert.ok(panel.element.textContent.includes("Couldn’t load these items."));
-  panel.suspend();
-  show();
+  adopt.dispatch("click");
   await turns();
+  dialog.querySelector("[data-cancel-execution]").dispatch("click");
+  await turns();
+  while (document.frames.length) document.frames.shift()();
+  assert.deepEqual(dismissals, [1, 3]);
+  const late = deferred();
+  preview = late.promise;
+  adopt.dispatch("click");
+  panel.suspend();
+  await turns();
+  assert.deepEqual(dismissals, [1, 3, 4]);
+  assert.equal(h.railViews.get(TASK_A).closeBlockReason, null);
   assert.equal(pages.at(-1).anchor, "second", "reopening reanchors the active node");
   assert.equal(body.textContent, "");
+  respond(pages.length - 1, "first", "second");
+  await turns();
+  preview = Promise.resolve(review);
+  adopt.dispatch("click");
+  await turns();
+  late.resolve(review);
+  await turns();
+  assert.ok(dialog.open && rescan.disabled, "late preview cannot release the newer review");
+  assert.equal(dismissals.at(-1), 4);
   panel.suspend();
+  await turns();
+  assert.equal(dismissals.at(-1), 5);
+  assert.equal(h.railViews.get(TASK_A).closeBlockReason, null);
+  while (document.frames.length) document.frames.shift()();
+  assert.ok(!dialog.open);
 });
 
 cases.set("comparison-handoff", async () => {

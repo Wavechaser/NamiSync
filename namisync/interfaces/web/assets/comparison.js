@@ -280,15 +280,23 @@ export function createComparisonPanel(callbacks, detailsState) {
     browse.adopting = true;
     browse.adoptionNotice = "Checking recorded checksums…";
     callbacks.renderTasks();
+    let preview, closeDialog;
     function finish(message) {
       owner.dismiss = null;
       browse.adopting = false;
       browse.adoptionNotice = message;
-      callbacks.renderTasks();
+      // Suspension can happen inside a render while its old panel is still attached.
+      queueMicrotask(callbacks.renderTasks);
+    }
+    function abandon(message = null) {
+      void preview?.dismiss();
+      if (visit === owner) finish(message);
     }
     try {
-      const result = await callbacks.reviewAdoption(task.id, request, nodeId);
-      if (visit !== owner || task.snapshot.requestId !== request) return finish(null);
+      preview = callbacks.reviewAdoption(task.id, request, nodeId);
+      owner.dismiss = () => { closeDialog?.(); abandon(); };
+      const result = await preview.promise;
+      if (visit !== owner || task.snapshot.requestId !== request) return abandon();
       const options = [["a-to-b", "A → B", result.a_to_b], ["b-to-a", "B → A", result.b_to_a]]
         .filter(([, , count]) => count);
       let selected = options.length === 1 ? options[0] : null;
@@ -318,11 +326,11 @@ export function createComparisonPanel(callbacks, detailsState) {
         label.append(radio, element("span", "", option[1] + " (" + option[2].toLocaleString() + ")"));
         choices.append(label);
       }
-      const dismiss = confirmation.show({...prompt(), returnFocus:nodeId === null ? adopt : rows,
-        onTurn:() => visit === owner, onCancel:() => finish(null),
+      closeDialog = confirmation.show({...prompt(), returnFocus:nodeId === null ? adopt : rows,
+        onTurn:() => visit === owner, onCancel:() => abandon(),
         onConfirm:async () => {
           owner.dismiss = null;
-          if (visit !== owner || task.snapshot.requestId !== request) return finish(null);
+          if (visit !== owner || task.snapshot.requestId !== request) return abandon();
           browse.adoptionNotice = "Adopting checksums…";
           paint();
           try {
@@ -332,13 +340,13 @@ export function createComparisonPanel(callbacks, detailsState) {
               : `Adopted ${reply.adopted.toLocaleString()}. Skipped ${reply.skipped.toLocaleString()}. The comparison shows the original scan.`)
               + history[reply.recording]);
           } catch {
+            void preview.dismiss();
             finish("Adoption outcome unknown. Check Inventory before trying again.");
           }
         },
       });
-      owner.dismiss = () => { dismiss(); finish(null); };
     } catch {
-      finish("Couldn’t review checksums. Compare again or check Inventory.");
+      abandon("Couldn’t review checksums. Compare again or check Inventory.");
     }
   }
 

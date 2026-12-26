@@ -1644,10 +1644,16 @@ class NamiSyncService:
             raise TaskUnavailableError("comparison is unavailable")
         return self._runtime.get_comparison(request_id)
 
-    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None) -> AdoptionReview:
+    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview:
         with self._claims("adoption review"):
             self.get_task_comparison(task_id, request_id)
-            return self._runtime.review_adoption(request_id, node_id)
+            return self._runtime.review_adoption(request_id, node_id, review_id)
+
+    def dismiss_task_adoption(self, task_id: str, request_id: str, review_id: str) -> bool:
+        # Wait for an admitted preview to publish even if its reply never arrives.
+        with self._claims("adoption review"):
+            self.get_task_comparison(task_id, request_id)
+            return self._runtime.dismiss_adoption(request_id, review_id)
 
     def commit_task_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> AdoptionResult:
         with self._claims("adoption"):

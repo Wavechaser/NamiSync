@@ -684,7 +684,7 @@ class LocalWorkflowRuntime:
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
         self._comparisons: dict[str, ComparisonSnapshot] = {}
-        self._adoptions: dict[str, AdoptionSelection] = {}
+        self._adoptions: dict[str, tuple[str, AdoptionSelection]] = {}
         self._inventory_details: dict[str, InventoryDetails] = {}
         self._execution_started: dict[str, datetime] = {}
         # The ledger instance a first-use run's first recorder opened, kept
@@ -2724,7 +2724,7 @@ class LocalWorkflowRuntime:
             self._comparisons.pop(request_id, None)
             self._adoptions.pop(request_id, None)
 
-    def review_adoption(self, request_id: str, node_id: str | None) -> AdoptionReview:
+    def review_adoption(self, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview:
         snapshot = self.get_comparison(request_id)
         if snapshot.recording is None:
             raise ValueError("Record a comparison before adopting checksums.")
@@ -2733,14 +2733,23 @@ class LocalWorkflowRuntime:
         with self._lock:
             if self._comparisons.get(request_id) is not snapshot:
                 raise ValueError("The comparison is no longer open.")
-            self._adoptions[request_id] = selection
+            self._adoptions[request_id] = review_id, selection
         return selection.review
+
+    def dismiss_adoption(self, request_id: str, review_id: str) -> bool:
+        with self._lock:
+            current = self._adoptions.get(request_id)
+            if current is None or current[0] != review_id:
+                return False
+            del self._adoptions[request_id]
+            return True
 
     def commit_adoption(self, request_id: str, token: str, direction: str) -> AdoptionResult:
         with self._lock:
-            selection = self._adoptions.get(request_id)
-            if selection is None or selection.review.token != token:
+            current = self._adoptions.get(request_id)
+            if current is None or current[1].review.token != token:
                 raise ValueError("Review the adoption again.")
+            _, selection = current
             view = selection.review
             if direction == "a-to-b":
                 source, target, pairs = view.a, view.b, selection.a_to_b

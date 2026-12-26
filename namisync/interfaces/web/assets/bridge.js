@@ -69,6 +69,7 @@ const COMMAND_POLICY_JSON = `{
   "get_comparison_window": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "get_comparison_detail": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "review_adoption": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "dismiss_adoption": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "commit_adoption": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_inventory": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "plan_again": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -907,12 +908,25 @@ export function reviewAdoption(taskId, requestId, nodeId) {
   requireTaskId(taskId, "reviewAdoption");
   if (typeof requestId !== "string" || !ID_PATTERN.test(requestId)
       || !(nodeId === null || isNodeId(nodeId))) throw new TypeError("Invalid adoption scope");
-  return dispatchData("review_adoption", {task_id:taskId, request_id:requestId, node_id:nodeId},
+  // Known before dispatch, even if the preview reply (and its commit token) is lost.
+  const key = {task_id:taskId, request_id:requestId, review_id:mintId()};
+  const promise = dispatchData("review_adoption", {...key, node_id:nodeId},
     value => isExactObject(value, ["token", "a", "b", "a_to_b", "b_to_a", "disagreements"])
       && typeof value.token === "string" && ID_PATTERN.test(value.token)
       && isBoundedPath(value.a) && isBoundedPath(value.b)
       && [value.a_to_b, value.b_to_a, value.disagreements].every(isNonnegativeInteger)
       && value.a_to_b + value.b_to_a + value.disagreements <= 150000, null);
+  // Leaving a tab can race admission. A late reply can still retire its own selection.
+  let dismissed = false;
+  async function dismiss() {
+    if (dismissed) return;
+    try {
+      const reply = await dispatchData("dismiss_adoption", key,
+        value => isExactObject(value, ["dismissed"]) && typeof value.dismissed === "boolean", null);
+      if (reply.dismissed) dismissed = true;
+    } catch {}
+  }
+  return {promise, dismiss};
 }
 
 export function commitAdoption(taskId, requestId, token, direction, count) {

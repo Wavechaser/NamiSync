@@ -262,8 +262,10 @@ unchanged.
   Read both sides' current evidence by recorded row id. Check the same
   location, exact path, token and stat on each side. The latest review
   for this comparison holds the counted pairs under a one-use token.
-  A pair that becomes eligible later waits for a new review. Closing
-  the comparison retires its review.
+  A pair that becomes eligible later waits for a new review. Dismissal
+  releases only the pairs for that preview. Its id cannot confirm a write.
+  Confirmation consumes the token before writing. Replacing or closing the
+  comparison retires any remaining review.
 - **Eligibility.** Both scans of the comparison must have finished. Unreadable
   and one-sided items are not eligible and do not block the rest. Require
   a matched pair of ordinary files with equal planner metadata. A pair whose
