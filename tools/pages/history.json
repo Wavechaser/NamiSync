@@ -1,7 +1,7 @@
 {
  "text": {
-  "lede": "A PySide6 prototype ran from 10 to 16 July 2026. On 17 July it was set aside for a documented redesign, and everything since is one repository: M0's headless core in four days, M1's long climb to the v0.1.0 \"Gertrud\" tester build on 11 November, and M2's segments: A's foundations, B's first pages and CLI parity, and now S, a simplification of the desktop. The band below is commits per day; each lane under it is a changelog phase, the Claude Code sessions that planned it, or a Git event.",
-  "modTitle": "Four in five commits touched the plans; the domain modules went quiet from October until M2's planner work"
+  "lede": "A PySide6 prototype ran from 10 to 16 July 2026. On 17 July it was set aside for a documented redesign, and everything since is one repository: M0's headless core in four days, M1's long climb to the v0.1.0 \"Gertrud\" tester build on 11 November, and M2, whose four feature segments had all closed by 27 December: safe database changes, pages for what happened, work that survives a restart, and Browse. Three segments of polish, optimization and simplification remain before its release. The band below is commits per day; each lane under it is a changelog phase, the Claude Code sessions that planned it, or a Git event.",
+  "modTitle": "Four in five commits touched the plans; since October the web UI has led, and the domain modules have changed little"
  },
  "proto": {
   "days": 7,
@@ -239,6 +239,77 @@
     "Exit needs simpler ownership and a net reduction in code; splitting app.js into files with the same writable records would fail it.",
     "Baseline at 4bbb395f: 101,052 product lines."
    ]
+  },
+  {
+   "d": "2026-12-17",
+   "t": "The page reads snapshots, not an event stream",
+   "s": "Segment S consolidation review",
+   "b": [
+    "The host now reduces every task event itself, and the page reads the current state as often as it likes (M2-S15).",
+    "A stalled or reloaded page loses no results, because reading consumes nothing. Final results stay until the page has shown them.",
+    "Updates are batched for 25 ms, the smallest wait that kept most of the gain while leaving the bridge's 100 ms target within reach."
+   ]
+  },
+  {
+   "d": "2026-12-18",
+   "t": "One commitment, one run",
+   "s": "Build M2-B7 and B8 checkpoints",
+   "b": [
+    "A reviewed plan the user commits authorizes at most one run. Recovery may continue that run but never creates another.",
+    "The desktop owns the queue. A command-line run stays in its own process and never touches it.",
+    "Nothing runs at launch: queued and paused work comes back held until the user resumes it. Segment C built on this contract a week later."
+   ]
+  },
+  {
+   "d": "2026-12-20",
+   "t": "History prunes itself, in two stages",
+   "s": "Build M2-B6 and B3 checkpoints",
+   "b": [
+    "The first stage keeps copies, deletions, failures, mismatches and other changes, and reduces unchanged files to counts. The second removes the remaining file details.",
+    "Manual pruning came first, then automatic pruning at startup, when nothing else is running.",
+    "Archiving and resetting a database stays on the command line: rare, and too final to sit beside everyday controls."
+   ]
+  },
+  {
+   "d": "2026-12-25",
+   "t": "Save what a restart needs, rebuild the rest",
+   "s": "Segment C/D design discussion",
+   "b": [
+    "The desktop gets its own recovery database, separate from the ledger and History. It is the only writer.",
+    "Before Execute only Setup is saved, and planning again starts a fresh review. Committed work keeps its exact plan, selection and run.",
+    "A run that died working is never resumed: its outcome is unknown, and Retry plans afresh. Only a deliberate, saved pause continues.",
+    "Someone swapping in an older recovery file gets no special detection. Existing ledger and History checks carry that case."
+   ]
+  },
+  {
+   "d": "2026-12-26",
+   "t": "Checksum adoption moves to Browse",
+   "s": "Segment C/D design discussion",
+   "b": [
+    "Letting a Sync adopt checksums for unchanged files would have reached into commitment, selection and recovery. Browse does it apart from all three.",
+    "It works on a recorded comparison, for the whole tree or one folder, in either direction, and never replaces a checksum.",
+    "No file is opened: adopted checksums are marked unverified until Verify reads the contents."
+   ]
+  },
+  {
+   "d": "2026-12-27",
+   "t": "Storage takes speed over exactness, and says so",
+   "s": "Segment C/D design discussion",
+   "b": [
+    "Listing a folder is almost twice as fast as asking for each file, but NTFS can list a stale size, above all for hard links. The page uses listings and carries a freshness note.",
+    "Like Sync, the walk checks its root at the start and the end instead of holding it open or probing between folders.",
+    "The risk that a folder is swapped and restored in between is accepted for a read-only view and recorded in DEFENSE."
+   ]
+  },
+  {
+   "d": "2026-12-28",
+   "t": "Finish M2 before releasing it",
+   "s": "Segment C/D design discussion",
+   "b": [
+    "With the feature segments closed, G reopened for drag-and-drop Setup and live checksums, and S for consolidation below the desktop.",
+    "A new Segment O proposes faster review indexes, History summaries and queue scheduling, and two decisions on saved work and pausing.",
+    "Three backend ideas were measured and deferred beyond M2, because small probes showed little gain."
+   ]
   }
  ],
  "eras": [
@@ -358,12 +429,14 @@
    "s": "2026-11-18",
    "e": "2026-12-16",
    "col": "var(--m2)",
-   "text": "Lasting and legible: what NamiSync did, knows and was doing should survive restarts, crashes, restores and schema changes. Segment A laid the guards and foundations before the first schema change; Segment B began on what the user can see and do, then paused on 16 December for Segment S, a simplification of the desktop.",
+   "text": "Lasting and legible: what NamiSync did, knows and was doing should survive restarts, crashes, restores and schema changes, and be shown honestly. Four feature segments closed between 6 and 27 December, with a simplification of the desktop between them. Polish, optimization and simplification are open again before the release.",
    "points": [
     "Segment A (closed 6 Dec): live data guarded, v0.1.0 databases migrate with a verified backup, one review surface, 128 open tasks, planning 100k files in 12 s.",
-    "Segment B (13–16 Dec): the page extends into the window caption, one owner for page moves, table keyboard travel, presets in Setup and presets.json.",
-    "The CLI caught up: commit tokens, run-scoped verify, --json on every command, per-run selection and ledger commands, with one error table and one path identity owner.",
-    "Segment S (16–17 Dec): decide each fact once and shrink the desktop code. S1 to S15 are complete, with task snapshots replacing event drains; S16, the segment close, remains before B resumes."
+    "Segment B (13 to 24 Dec): History, Locations and Database pages, database maintenance and pruning, presets, retry in place, rail actions, and a command line that can do nearly all of it.",
+    "Segment S (16 to 20 Dec): each fact decided once, and task snapshots in place of event drains. Segment G (20 to 22 Dec) polished pages, presets, tables and the calendar.",
+    "Segment C (25 to 26 Dec): open tasks, queued runs and deliberate pauses survive a restart, and nothing starts by itself.",
+    "Segment D (26 to 27 Dec): Browse compares two folders, adopts checksums and maps disk usage without planning a sync.",
+    "Still open: G for drag-and-drop Setup and live checksums, O for optimization, S for consolidation below the desktop, then the release."
    ]
   },
   {

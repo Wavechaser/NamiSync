@@ -560,7 +560,7 @@ import checks and installed Data, History and restore-on-close journeys passed.
 - A failed browser probe now stops the native folder wait and reports
   the original failure (BUG-0425). All 55 headed checks passed across runs.
 
-#### Project pages tool (2026-12-16)
+#### Project pages tool (2026-12-16 – 2026-12-28)
 
 - Added `python -m tools.pages`, which builds standalone HTML pages of the
   project's history, its architecture and the M2 plan from the checkout.
@@ -589,6 +589,14 @@ import checks and installed Data, History and restore-on-close journeys passed.
   with its required date. The plan page shows only those and its build warns
   about a row that breaks the rule. B3 is complete with its last split row.
   G21 to G24 and S18 are written as rows, so the board counts them.
+- Brought the pages up to the close of Segment D. The history page rewrites
+  its lede and M2 era and adds seven decisions from 17 December on. The
+  architecture page gains Browse, shell actions, saved tasks and the desktop
+  recovery store, with traces for resuming a Sync after a restart and
+  comparing two folders, and drops claims those features made untrue.
+- Segments G, O and S follow D in the register and on the plan board. "Next"
+  covers every open segment instead of the first, and a row waits for all
+  the rows its status names.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 

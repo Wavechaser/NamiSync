@@ -216,11 +216,11 @@ function draw() {
   svg.setAttribute('width', W); svg.setAttribute('height', H);
   let o = '';
   // month grid
-  for (let m = 6; m <= 11; m++) {
+  for (let m = 6; Date.UTC(2026, m, 1) <= D0 + ND * DAY; m++) {
     const n = (Date.UTC(2026, m, 1) - D0) / DAY;
     if (n < 0 || n > ND) continue;
     o += `<line x1="${x(n)}" x2="${x(n)}" y1="0" y2="${H}" stroke="var(--rule)"/>`;
-    o += `<text x="${x(n) + 5}" y="${TIDE + 19}" style="fill:var(--ink);font-weight:600">${MON[m]}</text>`;
+    o += `<text x="${x(n) + 5}" y="${TIDE + 19}" style="fill:var(--ink);font-weight:600">${MON[m % 12]}</text>`;
   }
   if (zoom >= 2) for (let n = 0; n <= ND; n += 7) { const d = iso(n); if (d.slice(8) !== '01') o += `<text x="${x(n) + 3}" y="${TIDE + 19}">${new Date(D0 + n * DAY).getUTCDate()}</text>`; }
   // era tint behind tide
@@ -300,8 +300,8 @@ function draw2() {
   svg2.setAttribute('width', W); svg2.setAttribute('height', H2);
   let o = '';
   for (const e of ERAS) o += `<rect x="${x(dn(e.s))}" y="0" width="${Math.max(1, x(dn(e.e) + 1) - x(dn(e.s)))}" height="${H2}" fill="${e.col}" opacity=".06"/>`;
-  for (let m = 6; m <= 11; m++) { const n = (Date.UTC(2026, m, 1) - D0) / DAY; if (n < 0 || n > ND) continue;
-    o += `<line x1="${x(n)}" x2="${x(n)}" y1="0" y2="${H2}" stroke="var(--rule)"/><text x="${x(n) + 5}" y="17" style="fill:var(--ink);font-weight:600">${MON[m]}</text>`; }
+  for (let m = 6; Date.UTC(2026, m, 1) <= D0 + ND * DAY; m++) { const n = (Date.UTC(2026, m, 1) - D0) / DAY; if (n < 0 || n > ND) continue;
+    o += `<line x1="${x(n)}" x2="${x(n)}" y1="0" y2="${H2}" stroke="var(--rule)"/><text x="${x(n) + 5}" y="17" style="fill:var(--ink);font-weight:600">${MON[m % 12]}</text>`; }
   const lmax = Math.log1p(mx[metric]);
   for (const r of rows2) {
     o += `<line x1="0" x2="${W}" y1="${r.y}" y2="${r.y}" stroke="var(--rule)"/>`;
@@ -501,8 +501,8 @@ gs.addEventListener('keydown', e => {
   gdraw(); });
 gs.addEventListener('blur', () => { gi = null; gdraw(); });
 const L0 = G.find(g => g.date === '2026-07-19'), Lz = G[G.length - 1];
-const S0 = G.find(g => g.date === '2026-12-16'), S1 = G.find(g => g.date === '2026-12-17');
-const sS = S0 && S1 ? `<p>Segment S's simplification broke December's climb on the 17th, removing a net ${nf(S0.namisync - S1.namisync)} product and ${nf(S0.tests - S1.tests)} test lines in a day.</p>` : '';
+const S0 = G.find(g => g.date === '2026-12-16'), S1 = G.find(g => g.date === '2026-12-17'), S2 = G.find(g => g.date === '2026-12-27');
+const sS = S0 && S1 ? `<p>Segment S's simplification broke December's climb on the 17th, removing a net ${nf(S0.namisync - S1.namisync)} product and ${nf(S0.tests - S1.tests)} test lines in a day.${S2 ? ` The features that followed, from the History page to Browse, added ${nf(S2.namisync - S1.namisync)} and ${nf(S2.tests - S1.tests)} in the ten days to the 27th.` : ''}</p>` : '';
 const ratio = g => (g.tests / g.namisync).toFixed(1);
 $('#gnote').innerHTML = `<p>By 19 July, M0 had ${Math.round(L0.namisync / 1000)}k product lines against ${Math.round(L0.tests / 1000)}k of tests. Today the product is ${Math.round(Lz.namisync / 1000)}k and the tests ${Math.round(Lz.tests / 1000)}k, ${ratio(Lz)} lines of test for every product line.</p>
   <p>The product line flattened through October and November as consolidation and performance work replaced new features; the one visible drop, near 1 September, is the M1 consolidation pass.</p>${sS}
