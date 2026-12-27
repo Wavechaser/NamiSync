@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
 from namisync.core.disk_topology import drive_info
 from namisync.core.models import Root
@@ -15,7 +16,7 @@ from namisync.core.pathing import fold_path_text, lexical_absolute_path
 from namisync.core.scalars import MAX_SIGNED_64, ScalarDomainError, checked_add_signed_64
 from namisync.core.session import Disposition, FailureDetail, OperationResult, RunContext, SessionState
 from namisync.modules.scanner import (
-    STORAGE_DIRECTORY_LIMIT, StorageDirectory, StorageLimit, StorageRoot, list_storage,
+    STORAGE_DIRECTORY_LIMIT, StorageDirectory, StorageEntryError, StorageLimit, StorageRoot, list_storage,
     storage_chain, walk_storage,
 )
 
@@ -24,6 +25,7 @@ STORAGE_KIND = "storage"
 _FULL_LISTING = 32_768
 _LARGEST_FILES = 4_096
 _LISTING_SECONDS = 3
+_ListingError = Literal["unavailable", "unsupported-name", "incomplete", "timeout", "busy"]
 
 
 class StorageLocationUnavailable(ValueError):
@@ -75,7 +77,7 @@ class StorageFile:
 class StorageListing:
     children: tuple[int, ...]
     files: tuple[StorageFile, ...] = ()
-    unavailable: bool = False
+    error: _ListingError | None = None
     changed: bool = False
     limited: bool = False
     omitted_files: int = 0
@@ -109,8 +111,8 @@ class StorageSnapshot:
     def _children(self, index: int) -> tuple[int, ...]:
         return tuple(i for i, folder in enumerate(self.folders) if folder.parent == index)
 
-    def unavailable_listing(self, index: int) -> StorageListing:
-        return StorageListing(self._children(index), unavailable=True)
+    def failed_listing(self, index: int, error: _ListingError) -> StorageListing:
+        return StorageListing(self._children(index), error=error)
 
     def listing(self, index: int) -> StorageListing:
         deadline = monotonic() + _LISTING_SECONDS
@@ -150,13 +152,19 @@ class StorageSnapshot:
                 else:
                     heapq.heappushpop(files, file)
             check()
+        except StorageEntryError as error:
+            return StorageListing(children, error=error.reason)
+        except TimeoutError:
+            return StorageListing(children, error="timeout")
+        except ScalarDomainError:
+            return StorageListing(children, error="incomplete")
         except (OSError, ValueError):
-            return StorageListing(children, unavailable=True)
+            return StorageListing(children, error="unavailable")
         changed |= bool(missing) or (count, size) != (folder.direct_files, folder.direct_bytes)
         omitted = size - sum(file.size or 0 for file in files)
         if unknown > sum(file.size is None for file in files):
             omitted = None
-        return StorageListing(children, tuple(files), False, changed, limited, count - len(files), omitted)
+        return StorageListing(children, tuple(files), None, changed, limited, count - len(files), omitted)
 
 
 def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:

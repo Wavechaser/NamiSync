@@ -1,5 +1,6 @@
 """Storage through real task admission, delivery and the desktop command table."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 from threading import BoundedSemaphore, Event
 from time import monotonic, sleep
@@ -12,6 +13,7 @@ from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY, TaskCapacityErro
 from namisync.interfaces.web.commands import CommandPayloadError, PlanningRefusedError, production_command_specs
 from namisync.interfaces.web import storage_review
 from namisync.interfaces.web.storage_review import StorageReview
+from namisync.modules import scanner
 from namisync.workflows import StorageFile, StorageFolder, StorageListing, StorageSnapshot, storage
 from tests.interfaces.web._drain_fixtures import _recovery_desktop, _release_terminal, _wait_terminal_snapshot
 
@@ -110,7 +112,7 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             send("update_storage_view", **(update | {"expected_revision": 2}))
             sub.rename(root / "moved")
             gone = send("update_storage_view", **(go | {"expected_revision": 3}))
-            assert gone["unavailable"] and gone["size"] == "4" and gone["total"] == 0
+            assert gone["listing_error"] == "unavailable" and gone["size"] == "4" and gone["total"] == 0
             assert gone["chart"] == focused["chart"]
             with pytest.raises(PlanningRefusedError):
                 send("start_storage", **(start | {"session_id": run.session_id,
@@ -134,6 +136,50 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
                 service._runtime.get_storage(child.request_id)
             assert not calls
         assert not store.read() and service.remembered_locations() == before
+
+
+def test_failed_focus_retries_in_place_without_replacing_the_scan(tmp_path, monkeypatch):
+    root = tmp_path / "folder"
+    child = root / "child"
+    (child / "sub").mkdir(parents=True)
+    (child / "file").write_bytes(b"abc")
+    with _recovery_desktop(tmp_path) as (_, registry, _):
+        run = _start(registry, root)
+        _finish(registry, run)
+        send = _commands(registry)
+        task = run.task_id
+        folder = send("open_storage_view", task_id=task)["chart"][0]["node_id"]
+        update = dict(task_id=task, sort_column="filename", sort_direction="ascending", focus_node_id=folder)
+        window = dict(task_id=task, offset=0, limit=256, anchor_node_id=None)
+        original = scanner.NativeScannerBackend.scandir
+        reads = []
+
+        def listing(self, path):
+            reads.append(path)
+            if len(reads) == 1:
+                return nullcontext([SimpleNamespace(name="nul")])
+            return original(self, path)
+
+        monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
+        failed = send("update_storage_view", **update, expected_revision=0)
+        assert failed["listing_error"] == "unsupported-name" and failed["total"] == 1
+        rows = send("get_storage_window", **window, expected_revision=1)["rows"]
+        assert [row["display"] for row in rows] == ["sub"]
+        assert send("open_storage_view", task_id=task) == failed
+        assert send("update_storage_view", **update, expected_revision=0) == failed
+        assert reads == [str(child)]
+        with monkeypatch.context() as patch:
+            patch.setattr(storage, "_LISTING_SECONDS", 0)
+            timeout = send("update_storage_view", **update, expected_revision=1)
+        assert timeout == failed | {"view_revision": 2, "listing_error": "timeout"}
+        done = send("update_storage_view", **update, expected_revision=2)
+        assert done == failed | {"view_revision": 3, "listing_error": None, "total": 2}
+        rows = send("get_storage_window", **window, expected_revision=3)["rows"]
+        assert [row["display"] for row in rows] == ["sub", "file"]
+        with pytest.raises(ValueError):
+            send("get_storage_window", **window, expected_revision=2)
+        send("update_storage_view", **update, expected_revision=3)
+        assert reads == [str(child), str(child)]
 
 
 def test_storage_points_to_root_trash_even_when_too_small_to_chart(tmp_path):
@@ -177,10 +223,10 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
         folder(7, "exact", 2 * unit), folder(7, "below", 2 * unit - 1),
         folder(15, "last", 2 * unit), folder(17, "too deep", 2 * unit),
     )
-    monkeypatch.setattr(StorageSnapshot, "listing", StorageSnapshot.unavailable_listing)
+    monkeypatch.setattr(StorageSnapshot, "listing", lambda self, i: self.failed_listing(i, "unavailable"))
     view = StorageReview(StorageSnapshot(SimpleNamespace(volume=True), folders, 110 * unit))
     summary = view.summary()
-    assert summary["unavailable"] and summary["unread"]
+    assert summary["listing_error"] == "unavailable" and summary["unread"]
     chart = summary["chart"]
     assert [(b["depth"], b["name"], b["offset"], b["size"]) for b in chart] == [
         (depth, name, str(start * unit), str(size * unit)) for depth, name, start, size in (
@@ -307,8 +353,11 @@ def test_late_native_listing_cannot_replace_a_timed_out_view(tmp_path, monkeypat
         monkeypatch.setattr(StorageSnapshot, "listing", stalled)
         try:
             summary = view.summary()
-            assert summary["unavailable"] and summary["total"] == 0 and summary["size"] == "3"
-            assert StorageReview(snapshot).summary()["unavailable"] and len(worker) == 1
+            assert summary["listing_error"] == "timeout" and summary["total"] == 0 and summary["size"] == "3"
+            assert StorageReview(snapshot).summary()["listing_error"] == "busy" and len(worker) == 1
+            skipped = StorageFolder(0, "skipped", None, False, False, unread=True)
+            unlisted = replace(snapshot, folders=(*snapshot.folders, skipped))
+            assert storage_review._listing(unlisted, 1).error == "unavailable"
             registry.close_task(run.task_id, run.session_id)
         finally:
             proceed.set()

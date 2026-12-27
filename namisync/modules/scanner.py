@@ -11,7 +11,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path, PureWindowsPath
-from typing import Iterator, Protocol
+from typing import Iterator, Literal, Protocol
 
 from namisync.core.disk_topology import volume_name
 from namisync.core.models import (
@@ -1496,6 +1496,14 @@ class StorageLimit(Exception):
     pass
 
 
+class StorageEntryError(OSError):
+    """A gap the census can skip but a focused listing must report."""
+
+    def __init__(self, reason: Literal["unsupported-name", "incomplete", "timeout"]):
+        super().__init__(reason)
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class StorageRoot:
     authority: RootAuthority
@@ -1598,7 +1606,7 @@ def _storage_guard(root: StorageRoot, chain: list[StorageDirectory], check: Call
     return path, identity
 
 
-def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) -> Iterator[StorageEntry | None]:
+def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) -> Iterator[StorageEntry | StorageEntryError]:
     check()
     with NativeScannerBackend().scandir(path) as listing:
         for entry in listing:
@@ -1613,9 +1621,14 @@ def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) ->
                 directory = is_directory_stat(observed)
                 if directory:
                     require_utf16_path(os.path.join(path, name), "storage folder")
+            except PathValidationError:
+                yield StorageEntryError("unsupported-name")
+                continue
+            except TimeoutError:
+                yield StorageEntryError("timeout")
+                continue
             except (OSError, ValueError):
-                # A gap leaves safe siblings usable but cannot establish a live ranking.
-                yield None
+                yield StorageEntryError("incomplete")
                 continue
             attributes = _attributes(observed)
             cloud = bool(attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN
@@ -1641,8 +1654,8 @@ def list_storage(root: StorageRoot, chain: list[StorageDirectory],
         raise OSError("Folder was unreadable")
     path, _ = _storage_guard(root, chain, check)
     for entry in _storage_entries(root, path, check):
-        if entry is None:
-            raise OSError("Incomplete listing")
+        if isinstance(entry, StorageEntryError):
+            raise entry
         yield entry
     _storage_guard(root, chain, check)
     check()
@@ -1667,7 +1680,7 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
                     raise OSError("Repeated directory")
                 seen.add(identity)
             for entry in _storage_entries(root, path, check):
-                if entry is None:
+                if isinstance(entry, StorageEntryError):
                     incomplete = True
                 elif entry.directory:
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:

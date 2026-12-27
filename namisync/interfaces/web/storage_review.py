@@ -19,6 +19,8 @@ _READS = BoundedSemaphore(TASK_EFFECT_CAPACITY)
 
 
 def _listing(snapshot, index):
+    if not snapshot.folders[index].listed:
+        return snapshot.failed_listing(index, "unavailable")
     result = []
 
     def read():
@@ -35,9 +37,10 @@ def _listing(snapshot, index):
             _READS.release()
             raise
         worker.join(4)
-        if not worker.is_alive() and result:
-            return result[0]
-    return snapshot.unavailable_listing(index)
+        if worker.is_alive():
+            return snapshot.failed_listing(index, "timeout")
+        return result[0] if result else snapshot.failed_listing(index, "incomplete")
+    return snapshot.failed_listing(index, "busy")
 
 
 def _id(index):
@@ -133,7 +136,9 @@ class StorageReview:
 
     def _show(self, index, column, direction):
         snapshot = self.snapshot
-        listing = self.listing if index == self.focus else _listing(snapshot, index)
+        retry = (index == self.focus and self.listing.error is not None
+                 and (column, direction) == (self.column, self.direction))
+        listing = _listing(snapshot, index) if index != self.focus or retry else self.listing
         if listing.limited:
             column, direction = "size", "descending"
         rows = []
@@ -199,7 +204,7 @@ class StorageReview:
             "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
             "folders": folder.folders, "size": _number(folder.size), "volume": volume,
             "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
-            "limited": self.listing.limited, "unavailable": self.listing.unavailable, "unread": folder.unread,
+            "limited": self.listing.limited, "listing_error": self.listing.error, "unread": folder.unread,
             "chart": self.chart, "trash_node_id": self.trash_node_id,
         }
 

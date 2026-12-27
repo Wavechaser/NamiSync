@@ -1477,19 +1477,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0517"></a>
 
-- MODERATE - OPEN (2026-12-27). Storage listing failure conflation. A
-  readable folder says "This folder no longer exists or can't be read",
-  lists no files and disables Compare folder. Reproduce with one file
-  whose name NamiSync cannot represent, such as `nul` created through a
-  `\\?\` path (Rescan does not help), or by delaying a listing past its
-  3 s limit. The scanner merges invalid names and failed metadata reads.
-  `StorageSnapshot.listing` turns both and its timeout into `unavailable`.
-  The host's separate 4 s timeout produces the same response.
-  `StorageReview` then keeps the failed listing until the focus changes,
-  so sorting does not retry. Dropping an incomplete listing is intended.
-  The stated reason is false. The delay was injected. A first read of
-  31,310 entries in `C:\Windows\WinSxS` took 2.31 s beside other probes,
-  then 0.32 to 0.39 s.
+- MODERATE - FIXED (2026-12-27). Storage listing failure conflation.
+  A file named `nul` or a delayed read made a readable folder appear
+  missing and disabled Compare folder. The scanner merged unsupported
+  names and metadata gaps. The workflow and host treated those gaps,
+  both timeouts and busy workers as folder failures. The focused listing
+  now carries its cause to the page. Retry checks the current revision
+  and rereads only that folder. Compare folder remains available after a
+  timeout. Checked missing folders, both deadlines, worker saturation,
+  discarded partial rankings and preservation of scan totals and navigation.
 
 <a id="bug-0515"></a>
 

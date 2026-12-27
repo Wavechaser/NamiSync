@@ -163,17 +163,22 @@ def test_listing_metadata_includes_cloud_without_per_file_stat(tmp_path, monkeyp
     assert observations == [False, False]
 
 
-def test_unrepresentable_entry_keeps_safe_siblings_but_invalidates_live_ranking(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name, reason", [("CON", "unsupported-name"), ("denied", "incomplete")])
+def test_entry_gap_keeps_safe_siblings_but_invalidates_live_ranking(tmp_path, monkeypatch, name, reason):
     root = scanner.storage_root(str(tmp_path))
     (tmp_path / "ok").write_bytes(b"safe")
     original = scanner.NativeScannerBackend.scandir
 
+    def denied(*, follow_symlinks):
+        raise PermissionError
+
     def listing(self, path):
         with original(self, path) as entries:
-            return nullcontext(iter([SimpleNamespace(name="CON"), *entries]))
+            return nullcontext(iter([*entries, SimpleNamespace(name=name, stat=denied)]))
 
     monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
     walk = scanner.walk_storage(root, lambda: None)
     assert walk[0].incomplete and walk[0].direct_bytes == 4
-    with pytest.raises(OSError, match="Incomplete listing"):
+    with pytest.raises(scanner.StorageEntryError) as failure:
         list(scanner.list_storage(root, walk, lambda: None))
+    assert failure.value.reason == reason

@@ -1752,7 +1752,8 @@ rechecks the captured root and directory chain. A native read can stall
 past the workflow deadline. The desktop waits up to four seconds for the
 worker outside task locks. A late result cannot update the view. Outstanding
 workers, including any from closed tabs, share a process limit equal to
-task capacity. At capacity or on timeout, show the unavailable state.
+task capacity. Report a busy reader pool separately from a timeout.
+The host wait and workflow deadline give the same timeout notice.
 
 ### Volume overview
 

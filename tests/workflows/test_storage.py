@@ -51,7 +51,7 @@ def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
     assert (root.size, root.files, root.folders, root.direct_files, root.direct_bytes) == (7, 3, 1, 2, 4)
     assert child.size == 3 and child.owned and snapshot.path(1) == str(trash)
     first = snapshot.listing(0)
-    assert first.children == (1,) and not first.changed and not first.unavailable
+    assert first.children == (1,) and not first.changed and first.error is None
     assert {f.name: f.owned for f in first.files} == {name: True, "desktop.ini": False}
     (tmp_path / "extra").write_bytes(b"more")
     assert snapshot.listing(0).changed and root.size == 7
@@ -84,7 +84,7 @@ def test_focused_read_refuses_swapped_ancestor(runtime, tmp_path, replacement, m
         elif replacement == "folder":
             child.mkdir(parents=True)
     monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", lambda *a: pytest.fail("entered replacement"))
-    assert snapshot.listing(2) == snapshot.unavailable_listing(2)
+    assert snapshot.listing(2) == storage.StorageListing((), error="unavailable")
     assert snapshot.folders[2].size == 4
     assert snapshot.listing(1).children == (2,)
 
@@ -110,7 +110,7 @@ def test_unreadable_child_rolls_up_coverage_and_keeps_partial_bytes(runtime, tmp
     snapshot = _scan(runtime, tmp_path)
     assert snapshot.unread and all(folder.unread for folder in snapshot.folders)
     assert [folder.size for folder in snapshot.folders] == [3, 3, None]
-    assert snapshot.listing(2).unavailable
+    assert snapshot.listing(2).error == "unavailable"
 
 
 def test_changed_root_during_custody_wait_is_refused(runtime, tmp_path):
@@ -207,7 +207,7 @@ def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp
     assert limited.omitted_bytes == sum(f.size for f in full.files) - 4095*3
 
 
-@pytest.mark.parametrize("failure", ["deadline", "permission"])
+@pytest.mark.parametrize("failure", ["timeout", "unavailable", "unsupported-name", "incomplete"])
 def test_incomplete_listing_discards_survivors_and_omitted_totals(runtime, tmp_path, monkeypatch, failure):
     snapshot = _scan(runtime, tmp_path)
     monkeypatch.setattr(storage, "_FULL_LISTING", 2)
@@ -216,10 +216,12 @@ def test_incomplete_listing_discards_survivors_and_omitted_totals(runtime, tmp_p
     def entries(root, chain, check):
         for i in range(4):
             yield scanner.StorageEntry(str(i), False, i, 1, False, False, False)
-        if failure == "deadline":
+        if failure == "timeout":
             monkeypatch.setattr(storage, "monotonic", lambda: float("inf"))
-        else:
+        elif failure == "unavailable":
             raise PermissionError
+        else:
+            raise scanner.StorageEntryError(failure)
 
     monkeypatch.setattr(storage, "list_storage", entries)
-    assert snapshot.listing(0) == snapshot.unavailable_listing(0)
+    assert snapshot.listing(0) == storage.StorageListing((), error=failure)

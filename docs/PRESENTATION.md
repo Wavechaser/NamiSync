@@ -633,8 +633,9 @@ the folder census and one focused listing separate. Entering a folder
 reads its direct files and uses snapshot rows for child folders. Sorting,
 scrolling and returning from Browse home reuse that listing. A changed
 count, byte sum or child folder set can reveal drift. Matching aggregates
-do not prove freshness. An unavailable folder retains its totals, crumbs
-and snapshot children. Never substitute another folder's files.
+do not prove freshness. A failed listing retains totals, crumbs, chart
+and snapshot children. Retry rereads only the focused listing under the
+current view revision. Never substitute another folder's files.
 
 Name groups folders first. Size mixes files and folder subtree totals.
 Contents ranks folders by the sum of descendant file and folder counts.

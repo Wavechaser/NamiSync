@@ -433,7 +433,8 @@ cases.set("storage-view", async () => {
       const next = {...root, view_revision:revision+1, sort_column:sort.sortColumn, sort_direction:sort.sortDirection};
       if (focus) Object.assign(next, {crumbs:[{node_id:focus,name:"photos"}], files:11, folders:0, chart:[],
         volume:false, used:null, size:"80", limited:true, changed:true, sort_column:"size", sort_direction:"descending", total:2});
-      if (revision === 2) Object.assign(next, {unavailable:true, total:0});
+      const failure = {2:"unavailable", 3:"incomplete", 4:"unsupported-name", 6:"timeout"}[revision];
+      if (failure) Object.assign(next, {listing_error:failure, total:0, limited:false, changed:false});
       return current = next;
     },
     getStorageWindow(_task, revision, offset, limit, anchor) {
@@ -508,13 +509,34 @@ cases.set("storage-view", async () => {
   await turns();
   respond(4);
   await turns();
-  assert.match(panel.element.textContent, /no longer exists or can’t be read/);
+  assert.match(panel.element.textContent, /folder is unavailable or has changed/);
+  assert.ok(button("Compare folder").disabled);
   assert.match(panel.element.textContent, /100 B scanned/);
   assert.ok(!button("Rescan").disabled && !button("Forward").disabled && !sizeSort.disabled);
+  for (const [revision, reason] of [[3, /couldn’t read all entry details/], [4, /name NamiSync doesn’t support/]]) {
+    assert.ok(!button("Retry").hidden && !button("Retry").disabled);
+    button("Retry").dispatch("click");
+    assert.ok(button("Retry").disabled);
+    await turns();
+    respond(revision + 2);
+    await turns();
+    assert.deepEqual(moves.at(-1), [revision, "size", null]);
+    assert.match(panel.element.textContent, reason);
+    assert.match(rows.textContent, /File list unavailable/);
+    assert.ok(!button("Forward").disabled);
+  }
+  button("Retry").dispatch("click");
+  await turns();
+  respond(7, folder, file, remainder);
+  await turns();
+  assert.ok(button("Retry").hidden && rows.textContent.includes("photos"));
+  assert.deepEqual(scans, ["C:\\photos"]);
   button("Forward").dispatch("click");
   await turns();
-  respond(5, file, ["omitted", "Other files", "21", {files:10}]);
+  respond(8);
   await turns();
+  assert.match(panel.element.textContent, /Listing files took too long/);
+  assert.ok(!button("Retry").hidden && !button("Compare folder").disabled);
   button("Compare folder").dispatch("click");
   assert.deepEqual([h.model.browse.a, h.model.browse.home], ["C:\\photos", true]);
   panel.suspend();

@@ -1992,8 +1992,11 @@ Review the other path and the recording switch before choosing Compare.
 - Folder totals and names come from the scan. Files come from the focused
   listing. A short notice explains listing lag and hard links. Rows mark
   cloud files, NamiSync entries and unreadable areas. **Changed since scan**
-  offers Rescan. A missing or refused folder keeps its snapshot totals,
-  breadcrumbs and Rescan with an inline explanation.
+  offers Rescan. If the file list fails, keep the scanned folders and
+  totals. Distinguish a missing or changed folder, an unsupported name,
+  incomplete entry details, a timeout and busy readers. **Retry** reads
+  just this folder if the scan could list it. A timeout still allows
+  **Compare folder** to fill in A.
 - At a volume root, show used space alongside the scan total. **Not scanned**
   covers skipped and unreadable areas and the difference between file sizes
   and space on disk. Show a dash for an unknown or negative remainder.

@@ -734,7 +734,7 @@ for (const invalid of [
   assert.equal(testWindow.requests.length, before + 1);
   const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", unread:false};
   const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart:[neutral], trash_node_id:null,
-    size:"9007199254740994", files:1, folders:0, used:null, volume:false, changed:false, unavailable:false, limited:false, unread:false};
+    size:"9007199254740994", files:1, folders:0, used:null, volume:false, changed:false, listing_error:null, limited:false, unread:false};
   testWindow.queueResults("open_storage_view", view);
   assert.deepEqual(await bridge.openStorageView(taskId), view);
   const update = () => bridge.updateStorageView(taskId, 1, {sortColumn:"size", sortDirection:"descending"}, null);
@@ -742,13 +742,16 @@ for (const invalid of [
   const tail = {...neutral, offset:parent.size, size:"1"};
   const child = {...parent, node_id:"node-" + "2".repeat(32), name:"old", depth:1, parent_id:parent.node_id};
   const nested = {...view, chart:[parent, tail, child], folders:2, total:2, unread:true, trash_node_id:parent.node_id};
-  for (const valid of [nested, {...view, size:"0", chart:[]}, {...view, size:null, chart:[]}]) {
+  const failures = ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"].map(listing_error =>
+    ({...view, listing_error, total:0}));
+  for (const valid of [nested, ...failures, {...view, size:"0", chart:[]}, {...view, size:null, chart:[]}]) {
     testWindow.queueResults("update_storage_view", valid);
     assert.deepEqual(await update(), valid);
   }
   const oversized = Array.from({length:257}, (_, i) => ({...parent, name:String(i), node_id:"node-" + i.toString(16).padStart(32, "0"),
     offset:String(i), size:"1"}));
   for (const bad of [
+    {...view, listing_error:"other"}, {...view, listing_error:false}, {...failures[0], changed:true},
     {...view, limited:true}, {...view, chart:[]}, {...view, size:null}, {...view, trash_node_id:"../root"},
     {...nested, crumbs:[{name:"sub", node_id:child.node_id}]}, {...nested, chart:[parent]},
     {...nested, chart:[parent, {...tail, offset:"9007199254740992"}]},

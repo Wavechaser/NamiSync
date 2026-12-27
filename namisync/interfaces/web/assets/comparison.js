@@ -103,7 +103,13 @@ function storageRow(node, row, view) {
 
 function storageStatus(view) {
   return [
-    view.unavailable ? "This folder no longer exists or can’t be read." : null,
+    {
+      unavailable:view.size === null ? "This folder couldn’t be read during the scan." : "This folder is unavailable or has changed.",
+      "unsupported-name":"Files are hidden because an entry has a name NamiSync doesn’t support.",
+      incomplete:"Files are hidden because NamiSync couldn’t read all entry details.",
+      timeout:"Listing files took too long. Folder totals are from the scan.",
+      busy:"Other folders are still being read. Try listing files again shortly.",
+    }[view.listing_error],
     view.changed ? "Changed since scan. Rescan to update folder totals." : null,
     view.limited ? "Too many entries. Only the largest files are listed, so only descending size order is available." : null,
     view.volume ? remainderInfo : null,
@@ -279,7 +285,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     adopt.hidden = !completed || !view?.recorded;
     adopt.disabled = send.disabled || info.replaced || visit.busy || home.disabled;
     toggle.hidden = content.hidden = view === null;
-    reload.hidden = !error;
+    reload.hidden = !error && !(storage && view?.listing_error && view.size !== null);
+    reload.disabled = visit.busy;
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
     if (storage) {
@@ -287,7 +294,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       trash.hidden = !view?.trash_node_id;
       trash.disabled = visit.busy;
       compare.hidden = !view;
-      compare.disabled = Boolean(rescan.disabled || model.attempt || view?.unavailable);
+      compare.disabled = Boolean(rescan.disabled || model.attempt || view?.listing_error === "unavailable");
       progressBarNode.hidden = !live;
     } else details.element.hidden = view === null || !detailsState.expanded;
     const owner = waiting && callbacks.taskName(waiting);
@@ -388,7 +395,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   function createRows(owner) {
     return createTree(rows, {
       initialActive:owner.browse.active, viewportRecord:() => owner.browse,
-      emptyText:owner.view.unavailable ? "Folder unavailable." : "No items to show.",
+      emptyText:owner.view.listing_error ? "File list unavailable." : "No items to show.",
       decorateRow:storage ? (node, row) => {
         storageRow(node, row, owner.view);
         chart.decorate(node, row);
@@ -590,7 +597,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     if (!detailsState.expanded) showDetails(visit.tree.activePlace().nodeId);
     else { detailsState.expanded = false; paint(); }
   });
-  reload.addEventListener("click", () => change());
+  reload.addEventListener("click", () => change(visit.error ? undefined : {}));
   rescan.addEventListener("click", () => storage ? callbacks.scanStorage(focusedPath()) : callbacks.compare(true));
   compare.addEventListener("click", () => {
     callbacks.editBrowse("a", focusedPath());

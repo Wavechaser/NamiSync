@@ -273,8 +273,10 @@ grammar. The walk keeps no file population.
 A [focused listing](WORKFLOWS.md#disk-usage) repeats admission before and
 after enumeration. Check every descendant component for redirection,
 type and available identity, including the focused folder. A refused chain
-or incomplete enumeration yields no live ranking. As with a scoped scan,
-pathname checks cannot prevent replacement after the last probe.
+or incomplete enumeration yields no live ranking. Report an unsupported
+entry name separately from a metadata read failure or timeout. The census
+still skips those entries and marks incomplete coverage. As with a scoped
+scan, pathname checks cannot prevent replacement after the last probe.
 
 ## Completeness And Scope
 

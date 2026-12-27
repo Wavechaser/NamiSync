@@ -1415,8 +1415,12 @@ expected revision, nullable `focus_node_id` (null for root), `sort_column`
 (filename, size, modified or contents) and `sort_direction` (ascending or
 descending). A stale gesture only returns the current summary. It carries
 revision, sort, breadcrumbs, visible row count, scanned bytes and counts,
-volume flag and used bytes, unread, unavailable, changed and limited flags.
-It also carries the chart and trash shortcut described below.
+volume flag and used bytes, unread, changed and limited flags. The
+summary's `listing_error` is null on success, otherwise `unavailable`,
+`unsupported-name`, `incomplete`, `timeout` or `busy`. A failed listing
+sets neither changed nor limited. An update with the same focus and sort
+retries a failed listing under the usual revision check. The summary
+also carries the chart and trash shortcut described below.
 `get_storage_window` uses the Inventory window request and requires the
 current revision. Its flat rows identify a folder, file, omitted group or
 remainder, with nullable decimal size and modified time, counts and owned,
