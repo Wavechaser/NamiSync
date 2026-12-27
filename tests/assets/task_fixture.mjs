@@ -19,7 +19,7 @@ export function taskFieldGroups() {
     "review.cadence": ["automaticReviewAt", "automaticReadAt", "automaticPaintPending", "automaticFollowPending",
       "automaticReviewDue", "automaticReviewRunning", "automaticReviewTimer"],
     causes: ["error", "inventoryError", "closeMessage", "startMessage"],
-    snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
+    snapshot: ["sessionId", "sessionKind", "taskKind", "folderLabels", "requestId", "planRequestId", "sessionReleased",
       "sessionState", "snapshot", "progressPresentation", "executionSessionId",
       "executionSnapshot", "executionPresentation", "originalExecutionFact", "linkedVerificationStarted",
       "endedChecks", "scanUnread", "checkUnanswered", "mismatchCleared", "predecessor", "priorSessionId", "restoreState"],
