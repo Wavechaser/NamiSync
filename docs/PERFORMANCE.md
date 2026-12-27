@@ -106,6 +106,108 @@ The timings below cover Python calls, excluding startup and fixture creation.
   second. ASCII ties do not establish equivalence for other input or
   justify skipping validation. No production scan or sort rules changed.
 
+### Storage root validation experiment — 2026-12-27
+
+**Recommendation.** Try a [confirmed root hold](ARCHITECTURE.md#33-root-authority)
+during the directory walk if temporarily blocking rename and removal
+is acceptable. Keep focused listings independent. Reusing the lexical
+component list alone saved little on deep roots. A hold helps when
+many folders repeat the same checks. It adds work for a single child
+and offers no benefit to a file-only scan.
+
+**Method.** At `014af8da`, CPython 3.15.2 x64 on Windows build 26300,
+one process on local NTFS F:, disposable fixtures under build. Diagnostic
+only, shared host and uncontrolled caches. SHA-256 prefixes
+`1087AA7393CED7D2` (timing probe) and `DD7186156501EEB0` (fault driver).
+After initial root selection, time the probe's `run` with `perf_counter_ns`.
+This includes the [Storage workflow](WORKFLOWS.md#disk-usage) through
+aggregation and any temporary function substitution and restoration.
+That overhead matters most on small trees. Exclude scheduling, display
+and focused reads. Use three-byte files, the selected folder five
+components below the drive unless specified, and an idle cancellation
+callback.
+
+- **Current** uses the existing scanner. **Lexical** memoizes only
+  `lexical_path_chain` for this walk. All native checks still run.
+- **Held** leaves the first listing unchanged. At the first eligible
+  child, require a drive-letter anchor matching the reviewed mount.
+  Recheck the root before opening, capture the drive GUID, acquire
+  `hold_root`, fully admit again, compare the folder identity and
+  confirm the handle's final path. Use full checks on unconfirmed
+  roots. Before each child, compare the current `volume_name` GUID,
+  require ordinary attributes on the confirmed handle and run the
+  unchanged descendant guards. Recheck the GUID and fully validate
+  the root at the end. Release before aggregation, including on errors.
+  The probe substituted functions in its own process. A product change
+  would keep the handle local to [the walk](SCANNER.md#disk-usage-walk).
+
+**Median milliseconds.** Warm the current scanner, take a reference,
+warm each variant, then rotate the three starting positions twice.
+All 144 measured snapshots equaled their reference, including identities,
+timestamps and coverage. The measured fixtures used fixed, verified
+timestamps for all descendant directories.
+
+| Tree | Current | Lexical | Held |
+| --- | ---: | ---: | ---: |
+| Empty | 1.89 | 1.93 | 2.01 |
+| One child, one file | 3.04 | 2.83 | 4.15 |
+| Four children, one file each | 7.13 | 7.29 | 5.69 |
+| 256 children, one file each | 350.73 | 314.74 | 61.82 |
+| 12 branches 16 levels deep, one file per leaf | 296.15 | 288.21 | 84.90 |
+| 2,048 direct files | 8.06 | 10.23 | 8.13 |
+| 64 children, 32 files each | 99.15 | 79.69 | 27.38 |
+| 256 children, root ten levels deeper | 770.49 | 765.16 | 72.89 |
+
+<details>
+<summary>Six samples per variant in milliseconds, in table order</summary>
+
+| Tree | Current | Lexical | Held |
+| --- | --- | --- | --- |
+| single | 1.701, 1.82, 1.953, 1.746, 2.514, 3.451 | 1.722, 2.122, 1.787, 1.762, 2.068, 3.528 | 1.771, 1.939, 1.967, 2.06, 2.909, 3.579 |
+| one | 3.328, 3.001, 2.99, 3.069, 2.787, 3.074 | 2.848, 2.913, 3.285, 2.728, 2.598, 2.809 | 5.479, 4.537, 4.148, 3.999, 4.143, 3.994 |
+| four | 8.794, 5.67, 6.902, 6.649, 7.364, 13.741 | 9.439, 6.671, 5.683, 13.406, 7.912, 6.379 | 5.362, 5.344, 5.413, 9.206, 5.957, 7.273 |
+| wide | 370.385, 446.156, 314.257, 331.078, 320.506, 380.184 | 325.034, 318.874, 297.855, 297.66, 310.61, 328.337 | 52.864, 64.302, 67.99, 52.968, 59.331, 72.017 |
+| nested | 288.838, 303.465, 245.226, 325.969, 322.452, 284.834 | 276.873, 309.543, 249.081, 249.582, 301.737, 299.548 | 87.205, 93.853, 96.576, 81.913, 74.51, 82.588 |
+| files | 15.701, 8.018, 7.967, 8.101, 7.721, 12.145 | 13.092, 10.407, 8.451, 9.248, 10.056, 12.083 | 10.709, 8.189, 7.689, 8.07, 10.075, 7.66 |
+| mixed | 110.905, 98.162, 100.128, 96.499, 100.21, 72.166 | 86.472, 97.641, 75.062, 76.629, 78.699, 80.69 | 28.998, 27.989, 26.779, 20.81, 29.088, 20.882 |
+| long | 774.235, 795.413, 754.153, 682.023, 766.753, 826.433 | 683.744, 698.33, 767.088, 763.233, 768.694, 822.767 | 71.586, 72.776, 73.006, 77.173, 74.968, 70.408 |
+
+</details>
+
+**Superseded probes** (excluded from the table).
+
+- On the wide tree, snapshot equality failed during held warm-up
+  (`6699BE2C0048DB19`). A diagnostic repeat (reconstructed source prefix
+  `DCAA3A98A04081EA`) found the first difference in `d000-00`. Its
+  modification time changed from 1798362989605140100 to 1798362989605935100
+  ns. The current scanner then returned the same snapshot as the prototype.
+  Cause unknown. Fixed descendant times and warmed the listing before
+  taking a new reference. Kept full equality.
+- On a three-child tree, the first prototype (`4DA08F996553CA8C`,
+  driver `29EEC1B9D48C9BAF`) let the unreadable-child handler turn both
+  a failed attribute query and a changed drive GUID into partial results.
+  Each case opened three listings. The revised probe refused both after
+  the root listing alone and published nothing.
+
+**Failure behavior.** The timed version separates held-root failures
+from child failures. Its 12 controls covered normal completion, a
+replacement before startup, failed handle acquisition, a case alias,
+a failed attribute query, a changed GUID before a child and at the final guard,
+disconnect, cancellation, a lowered directory limit, a junction and
+denied child access. The two fallback cases completed with full checks.
+Root failures, cancellation and the limit published nothing. The
+last two cases retained partial coverage. The attribute,
+drive, access and acquisition failures were injected. No physical card
+swap, nested volume mount, whole-drive scan or other filesystem was tested.
+
+**User impact.** Windows denied renaming the root and its parent during
+the confirmed hold. Both could be renamed after every control. A hold
+can also delay Safely Remove ([DEFENSE](DEFENSE.md#21-supported-environment-and-trusted-computing-base)).
+The experiment makes a transient failed held-root check refuse the scan.
+A production proposal should keep that decision explicit, test the
+fallback and final guard, and preserve cancellation and handle release.
+No production behavior or acceptance threshold changed.
+
 ### Size observations — 2026-12-27
 
 Same host and interpreter, F: NTFS with 4,096-byte clusters. Two disposable

@@ -32,6 +32,10 @@ updates stop. Reuse loaded Browse settings when switching tasks.
 Check restart behavior even when recording stops between
 the two folders.
 
+Investigated Storage root checks on disposable trees. Recorded timing,
+fallback behavior and the effect of keeping a folder open during a scan.
+The production scanner is unchanged.
+
 #### Reopen Browse tasks (2026-12-27)
 
 Reopen a comparison or Storage task with its submitted paths and
