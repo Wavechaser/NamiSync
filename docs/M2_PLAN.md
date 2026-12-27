@@ -17,8 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D6 are complete.
-D7 is active. D8–D9, G25 and release remain proposed.
+Segment D is open. D1–D7 are complete.
+D8–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1092,23 +1092,15 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   the final wording and Sync hard-link test. All 13 import contracts and 29
   installed private journeys passed. Volume accounting and cloud attributes
   used fixtures. No chart, shell actions or restart recovery.
-- **M2-D7 Navigate space by folder** (active, accepted 2026-12-27 on
-  `ee3ada01`). Ship the [chart](#chart) and the user's Plan link.
-  StorageReview owns bounded snapshot geometry and the two tuning constants
-  for levels and folders per level (user, 2026-12-27). The web bridge checks its
-  wire shape, appearance owns accent pairs and the Browse panel shares
-  existing focus, history and windows between SVG and table. A Plan shortfall
-  offers a separate read-only Storage task for its target, pointing out
-  `.synctrash` when present. Reuse task admission and preserve the Plan.
-  No D6 scan changes, mutation, shell actions, restoration or progressive view.
-  Check conservation with skewed and partial trees, delayed navigation and
-  offscreen rows, target identity, task limits and return to Plan. Tune on
-  real fixture trees at both widths across accents, themes and forced colors.
-  One gate covers direct Python and JS consumers, installed journeys,
-  ordinary tests, imports, docs and independent diff and integrated review.
-  Commit the chart and Plan entry with their tests and owning docs, then
-  close the register and handoff. Revisit scope if a new filesystem
-  authority or change to Sync is needed. Repository stops apply.
+- **M2-D7 Navigate space by folder** (complete, 2026-12-27).
+  [Storage's icicle](DESKTOP_UI.md#storage-review) and the user's
+  [Plan target space link](INTERFACES.md#storage-scans) shipped in
+  `ad970b6f`. The user chose adjustable [depth and folder limits](PRESENTATION.md#storage-icicle)
+  and adaptive labels. The chart uses the completed scan, with no
+  progressive view or Sync changes. Independent diff and command reviews
+  passed. The ordinary suite passed 12,011 cases with six skips. After
+  the forced-colors correction, 302 affected cases and all 29 installed
+  private journeys passed. All 13 import contracts passed.
 - **M2-D8 Shell actions across pages** (proposed, after A6b). Start with Plan
   and Inventory. Settle the [side and missing-item rules](#shell-actions-detail)
   first. Test bounded server-owned identities, both sides, a changed drive
@@ -1397,9 +1389,8 @@ the replacement rules with comparisons. On restart keep only the paths and
 recording switch. Offer an explicit scan. Never carry a selection or approval
 forward. The [ledger boundary](#segment-d--look-before-syncing) still applies.
 
-The remaining [chart](#chart) and [shell actions](#shell-actions-detail)
-belong to D7 and D8. Shell actions must check the item on disk and report
-a vanished item as missing.
+The remaining [shell actions](#shell-actions-detail) belong to D8.
+Check the item on disk and report a vanished item as missing.
 
 ### Specified Ride-Alongs
 
@@ -1577,34 +1568,8 @@ a vanished item as missing.
 
 ## Disk Usage View Detail
 
-D7 adds the chart to the left of the [Storage table](PRESENTATION.md#storage-table).
-Keep the existing [navigation and totals](DESKTOP_UI.md#storage-review)
-together in the right card. Both views share the same focused folder, history
-and hover highlight. The split and proportions should be easy to adjust.
-The chart appears only on completion. A progressive chart is a later option.
-
-### Chart
-
-- An icicle, not a sunburst or a treemap (user, 2026-11-22): it compares lengths
-  on a common baseline and keeps labels horizontal, and a treemap's one
-  strength, showing files, is the table's job. Hand-written SVG rectangles, with
-  no third-party chart library, keep the packaged-asset rules intact.
-- The server lays it out from the focused folder. Each level draws only the
-  largest *N* child folders (about 5) whose share passes a threshold (such
-  as 2% of the focused folder). The rest, parent total minus drawn children, is
-  one neutral block. No merge pass is needed, and *N* × depth fixes the payload.
-- Start with the seven Windows accent shades as a ramp by depth (user,
-  2026-12-26). Emphasize the hovered or focused path. Use the existing
-  [appearance system](DESKTOP_UI.md#palette-and-semantic-channels) to
-  expose chart roles. Try different accent colors in light and dark themes
-  before tuning the ramp. Keep the remainder neutral.
-- The chart is `aria-hidden`. The table, breadcrumb and keyboard focus
-  carry the same navigation. Forced colors use system colors with outlines.
-
-Display a vertical icicle with depth left to right and size top to bottom,
-about four levels of roughly 90 px. Names run horizontally inside blocks.
-Use hover for blocks too short for a line. Clicking a block focuses that
-folder. At narrow widths collapse the chart behind a toggle.
+[Storage review](DESKTOP_UI.md#storage-review) owns the completed
+icicle and table. A progressive chart remains a later option.
 
 ### Shell Actions Detail
 
@@ -1650,9 +1615,5 @@ page. Properties reports size on disk separately from Storage's logical size.
   [Change-Journal Scanning](FEATURES.md#scanner) is the route to faster rescans.
 - No duplicate finder, which belongs to ingest, and no network shares, which
   admission refuses.
-
-### Open Questions
-
-Level count, *N*, threshold, shading and collapse width, tuned on real trees.
 
 The proposed sequence is in [Segment D](#segment-d--look-before-syncing).

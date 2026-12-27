@@ -5,26 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Storage D6 — 2026-12-27, against `83ae8e7c`
+## M2 Storage D7 — 2026-12-27, against `ad970b6f`
 
-**Done** — [D5 and D6](M2_PLAN.md#segment-d--look-before-syncing) are
-complete. [Storage](DESKTOP_UI.md#storage-review) scans local folders and
-drives. Listing sizes may lag writes. The user confirmed the D5 limits.
+**Done** — [D7](M2_PLAN.md#segment-d--look-before-syncing) is complete.
+The [icicle](DESKTOP_UI.md#storage-review) shares the table's navigation.
+Tune its [two server limits](PRESENTATION.md#storage-icicle) together.
+The [Plan link](INTERFACES.md#storage-scans) scans the displayed target
+path in a separate task with fresh Storage admission.
 
-**Verified** — Independent diff and command reviews, 13 import contracts
-and 29 installed private journeys passed. Ordinary tests had 12,002
-passes, six skips and one CLI catalog count failure. After updating that
-test, its entire module passed (12 cases). Another 446 focused cases
-passed after the last edits, including the native Sync hard-link check.
-The installed Storage journey
-covered both sizes, forced colors, keyboard travel and replacement.
+**Verified** — Independent diff and command reviews passed, including
+a shortfall Plan and a separate target scan. The ordinary suite had
+12,011 passes and six skips. All 13 import contracts passed. All 302
+affected checks and 29 installed private journeys passed after the final
+forced-colors fix. Storage covered deep clicks, a 261-folder listing,
+keyboard travel, both widths and forced-color meter contrast.
 
-**Next** — No later row authorized. D7's proposed chart shares the
-focused folder and navigation. D8 and D9 remain separate.
+**Next** — No later row authorized. D8 shell actions and D9 reopening
+remain separate.
 
-**In flight** — No D6 work, branches or pending reviews. The separate
+**In flight** — No D7 work, branches or pending reviews. The separate
 D1 hardware investigation belongs to its originating thread.
 
-**Not verified** — No product walk of a user's drive or physical removal.
-Volume accounting, Windows exclusion and cloud markers used fixtures.
-No native Mica contrast assessment or release gates.
+**Not verified** — No physical disk exhaustion, native Mica contrast
+assessment or release gates. The shortfall used a sparse fixture.
+The optional local screenshots in `build/d7-preview/` show WebView2
+content with test trees and include simulated accents.
