@@ -368,6 +368,14 @@ README intentionally stops at milestone and phase summaries.
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment O
+
+[Optimization](docs/M2_PLAN.md#segment-o--optimization) proposes faster review
+indexes, History summaries and queue scheduling. Two studies cover reopening
+large saved tasks and pausing when History is locked at Windows session end.
+The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
+deferred beyond M2.
+
 ### M2 Segment D
 
 [Browse](docs/DESKTOP_UI.md#browse-setup) joins Sync and Integrity in
@@ -487,8 +495,8 @@ are organized by primary department. Segment A closed on 2026-12-06.
 ### M2 Planning
 
 The M1 register is archived and the M2 plan is active. Its checkpoint register
-covers segments A to D, the simplification segment within B's schedule and a
-closing release. Implementation starts when the user accepts a row.
+covers segments A to D, GUI polish, simplification, optimization and a closing
+release. Implementation starts when the user accepts a row.
 
 ## M1
 
@@ -513,7 +521,7 @@ writes before streaming. All five final measurement bands passed readback. The
 4 KiB band reached 1.40 MiB/s but its stated goal remains unmet; the 4 GiB
 band reached 4,505 MiB/s. Plan review passed its 35 fixed scale criteria.
 [PERFORMANCE.md](docs/PERFORMANCE.md) owns samples, provenance and comparison
-limits. Unbuffered source reads remain deferred to M2.
+limits. [Unbuffered source reads](docs/M2_PLAN.md#specified-ride-alongs) remain deferred.
 
 ### M1 Consolidation
 

@@ -5,23 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment S reopened — 2026-12-28, against `75e1334d`
+## Segment O proposed — 2026-12-28, against `bb8fa1b3`
 
-**Current state** — The user reopened Segment S for
-[consolidation below the desktop](M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
-S32–S40 are proposed. S1–S31 and [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
-remain complete. The design study and register update changed no code or tests.
+**Current state** — [Segment O](M2_PLAN.md#segment-o--optimization) proposes
+three product optimizations and two decisions. The three backend
+[ride-alongs](M2_PLAN.md#ride-alongs-and-later) are deferred beyond M2.
+No product or test changes.
 
-**Verified** — Reviewed the proposals against the source, direct consumers
-and existing tests. Checked register parsing, documentation links and the diff.
+**Verified** — [Design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics)
+covered review indexes, History, scheduling, saved work, pause contention
+and local copy and verification. Checked register parsing, links and the diff.
 
-**Next** — Await row acceptance before implementation. S32 is the suggested
-first row. Refresh its scope against any intervening work. G25 and release
-remain proposed. [Unowned](M2_PLAN.md#unowned) retains the Browse observations.
-D1 hardware stays with its originating thread. The earlier one-time clipboard
-test permission was used.
+**Next** — Await row acceptance. Start optimization with O1. Reassess saved
+work in O4 after [S38](M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
+O5 needs a user decision before changing audit deadlines. S32–S40, G25
+and release remain proposed. [Unowned](M2_PLAN.md#unowned) retains the
+Browse observations. D1 hardware stays with its originating thread.
+The earlier one-time clipboard test permission was used.
 
 **In flight** — None.
 
-**Not verified** — No product tests, installed journeys or benchmarks ran
-for this planning change. The previous integrated results are in D10.
+**Not verified** — No suite, installed journeys, release gates or actual
+Windows sign-out ran for this planning change. D10 holds the previous
+integrated results.

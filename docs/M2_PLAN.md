@@ -18,7 +18,8 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-S32–S40 are proposed. Segments A, G, B, C and
+S32–S40 and [O1–O5 for optimization](#segment-o--optimization) are proposed.
+O4 follows S38. Segments A, G, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
@@ -1295,6 +1296,76 @@ from the task list.
   independent of card labels (`f84a9421`). Close during restore and
   Setup passed on a separate startup retry.
 
+### Segment O — Optimization
+
+- **Aim.** Reduce waits when reviewing large results, reading History and
+  starting queued tasks. Assess the remaining costs of reopening saved work
+  and preparing for Windows session end.
+- **Entry.** C and D are closed. The [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics)
+  used `75e1334d`. Start with O1. O1–O3 and O5 can proceed independently
+  once accepted. Refresh shared owners against intervening changes.
+- **Limits.** Keep test-suite optimization, GUI polish and the three
+  [deferred backend ride-alongs](#ride-alongs-and-later) outside O.
+  O4 and O5 close on decisions. A new saved format or changed audit
+  policy needs separate user acceptance before implementation.
+- **Exit.** Review the accepted rows together. For each product change,
+  compare the same workload before and after, verify equivalent results
+  and renew affected gates under [TESTS](TESTS.md). Agree on the comparison
+  and success criterion at row acceptance. The design timings set no limits.
+
+Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
+
+| Pause | Row | Mechanism | Area | Record | Acceptance test |
+| --- | --- | --- | --- | --- | --- |
+
+- **M2-O1 Faster review indexes** (proposed).
+  Pack and iterate the shared immutable integer buffers in bulk. Start
+  with [Compare](PERFORMANCE.md#comparison-view--2026-12-26) and check
+  Plan and Inventory on their large fixtures. Preserve exact integer and
+  range checks, byte order, width boundaries, indexing and slicing. Check
+  byte sequences as individual values even at wider widths. Compare open,
+  search, filter and sort with identical order, anchors, visible windows
+  and selection. Recheck sibling Setup reads during a rail refresh before
+  considering any separate lock change. Keep the [scale gates](PRESENTATION.md#focused-scale-acceptance).
+- **M2-O2 Faster History summaries** (proposed).
+  Avoid visiting a finalized run's events solely to count duplicates and
+  rejections already recorded on that run. Check both the run list and
+  individual details in `HistoryRepository`. Keep classification, physical
+  watermark checks and incomplete-run counts intact. Compare SQLite work
+  and whole reads on mixed pages, including degraded and pruned runs,
+  with identical summaries, links and cursors. Renew the affected
+  [History measurements](PERFORMANCE.md#history-methods-and-observations).
+- **M2-O3 Share disk observations within a scheduling pass** (proposed).
+  Start with queued Inventory tasks on the same mounted volume. Review
+  the [dispatcher reader contract](DISPATCHER.md#admission-and-volume-scheduling)
+  with the [workflow owner](WORKFLOWS.md#physical-disk-scheduling-keys).
+  Share only successful equivalent observations within one pass. Resolve
+  misses and fallback mounts independently. Keep disk knowledge outside
+  dispatcher, reads outside its locks and custody independent. Count native
+  reads separately from callbacks and compare queue drain through 128 tasks.
+  Check FIFO, disjoint starts, changed mounts, duplicate identities, controls
+  during reads and fresh readings on later passes and Resume.
+- **M2-O4 Reassess large saved Sync reconstruction** (proposed, after S38).
+  Repeat the [90,000-copy comparison](PERFORMANCE.md#opening-saved-work)
+  after [consolidation](#fourth-pass--consolidation-below-the-desktop).
+  Separate shared decoding and validation from review construction. Measure
+  full open, Resume reconstruction, peak memory and unrelated controls.
+  Assess grouping immutable plan records only if decoding still warrants it.
+  Report the benefit and compatibility cost or recommend stopping. Keep
+  eight seconds exploratory. Any follow-up must preserve old inputs, bounds,
+  checksum and commitment checks, exact ordered recovery and the
+  [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
+- **M2-O5 Decide how to pause when History is locked** (proposed).
+  Waiting for History can exceed the [three seconds available at Windows
+  session end](INTERFACES.md#closing-the-desktop).
+  Compare today's behavior with reserving time for recovery during confirmed
+  Windows session end only. Retain ordinary Pause and window-close retry
+  behavior. Trace acknowledgement, audit flush and durable save with no
+  lock, a released lock and sustained contention. Check late commits,
+  explicit audit gaps, exact reopened results and no replay. Present the
+  recovery versus audit tradeoff for a user decision before changing any
+  deadline. Keep the existing uncontended exit gate.
+
 ### Release
 
 - **M2-R1 Release** (proposed). M2 ships as a release. Includes migration of
@@ -1424,7 +1495,6 @@ reconsidered on its own if the user brings it back.
   returning to an older NamiSync: from ledger v5 on, a migration backup is
   stamped, so recovery goes through that version's restore into a compatible
   destination.
-- **Pause with History locked** took about 5 to 6 s; not traced.
 - **Close-time log errors.** Many desktop closes log
   `shutdown.status_render_failed exception_type=ObjectDisposedException`, and
   pywebview warns "Failed to delete user data folder" on every close.
@@ -1502,10 +1572,11 @@ Kept outside Git until the user decides or the named closeout releases them:
 Ride-alongs never block M2. Each is specified under
 [Specified Ride-Alongs](#specified-ride-alongs). In priority order:
 
-1. The performance items: Verification open lookahead; Small-file copy batching,
-   with settlement rules that C7 must accept; Unbuffered source reads. They do
-   not fit the thesis and are not easy, but they touch the backend and recording
-   stack M2 already opens, so later they could be harder or costlier.
+1. **Deferred beyond M2** (user decision, 2026-12-28). Verification open
+   lookahead showed little gain in the [small native probe](PERFORMANCE.md#segment-o-design-diagnostics).
+   Small-file copy batching would change interruption and durable settlement
+   under C7. Unbuffered source reads still lack a demonstrated end-to-end
+   cold-source benefit. Retain their specifications for later review.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
    scrollbars, not pursued unless the user accepts a row; Recent locations;
    Verify-only batches; Drag-and-drop Setup; Easier exclusions; Progress chart;

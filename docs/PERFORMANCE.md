@@ -18,6 +18,67 @@ its runtime, observer, source or workload qualifications. Measurement output is
 kept or promoted under the
 [retention policy](procedures/CLOSEOUT.md#evidence-retention).
 
+## Segment O design diagnostics
+
+On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,
+local F: fixtures, uncontrolled caches. These are exploratory comparisons
+for [Segment O](M2_PLAN.md#segment-o--optimization). Trials changed only
+the probe process. No installed window, release collection or timing gate
+was involved.
+
+- **Review.** Repeat the [150,000-row comparison sequence](#comparison-view--2026-12-26)
+  three times per variant in one process, in order ABBAAB, with garbage
+  collection before each open. A used the checkout's row indexes.
+  B used bulk unsigned arrays copied to immutable bytes
+  and typed memory views for iteration on this little-endian host. Median
+  milliseconds for open, search, Only A, clear, size sort and filtered search
+  were 444, 68, 114, 189, 331, 77 for A and 256, 29, 50, 49, 148, 32 for B.
+  Orders, visible buffers, summaries and sampled windows with anchors matched.
+  Separately, during an ordinary open of this synthetic snapshot in a two-task
+  registry, reading the other task's Setup took 418 and 447 ms when a rail
+  read was waiting on the opening task, 16 and 15 ms without the rail read.
+- **History.** Use the [History fixture](#history-methods-and-observations)
+  scaled to ten finalized runs with 50,000 items including one run of 25,000.
+  Add a paused one-item run. In six alternating pairs per read on one warm
+  repository, make the event join key null for finalized runs in the trial.
+  Median milliseconds fell from 103.31 to 65.63 for the 11-run page and
+  35.40 to 24.80 for the largest run. The paused run took 0.11 and 0.12.
+  Returned values matched. Both variants still computed classification.
+- **Scheduling.** Queue 8, 32, 64 and 128 synthetic jobs on one shared
+  resource with the real dispatcher, a no-op lease and real Inventory disk
+  lookups for identical mounted bindings. Release all jobs after the first
+  starts. Time through the last result. At 128, two drains took 1.59 and
+  1.62 s with 8,050 and 8,053 native lookups including setup. Using the first
+  reading in each pass took 0.093 and 0.099 s with 148 and 150 lookups.
+  Callbacks still ran for each pending job. All finished in order. The
+  volume returned no spinning key. This isolates lookup cost and leaves
+  other mounts, failures and actual disk contention untested.
+- **Saved work.** One instrumented [90,000-copy fixture](#opening-saved-work)
+  took 9.46 s to open and 8.31 s to reconstruct for Resume in the same
+  process. Checkpoints and ordered results matched. Sampling overhead and
+  process reuse prevent a regression comparison with the earlier medians.
+- **Pause.** Use the [exit fixture](#desktop-pause-at-session-end) with
+  nine completed copies of ten, seed 7. Take a second History connection's
+  `BEGIN IMMEDIATE` just before preparation. One run each took 0.008 s
+  unlocked, 0.867 s releasing after 0.8 s and 5.496 s holding through
+  preparation. Only the last saved an audit gap. Separately, ordinary
+  Pause under sustained contention returned accepted in about 0.1 ms
+  and reached paused in 5.523 s. Stacks showed the worker waiting on
+  audit flush while History waited for SQLite's write lock. Both sustained
+  cases reopened paused with the gap and nine results. No Windows sign-out
+  or forced termination was exercised.
+- **Copy and Verify.** Three reviewed local runs each copied and verified
+  192 new 4 KiB files in one folder with ledger and History. Native first
+  opens averaged 0.68–0.93 ms per file across runs. In three separate
+  copy-only runs, directory flush averaged 0.30–0.31 ms and the whole copy
+  recording call 0.67–0.70 ms per file. Opening freshly generated sources
+  took 3.27–3.82 ms per file. The cause and cost on older sources are unknown.
+  Split each run's targets by alternating names, 96 per side. Serial native
+  open, read and close versus one open ahead took 0.883/0.854, 0.778/0.733
+  and 0.697/0.698 ms per file on first read, alternating which side ran
+  first. Bytes matched. This last comparison excludes verifier admission,
+  hashing and recording. See [verification overlap](#verification-overlap-scope).
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated

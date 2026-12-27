@@ -21,6 +21,16 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment O
+
+#### Plan product optimization (2026-12-28)
+
+Added [five proposed checkpoints](docs/M2_PLAN.md#segment-o--optimization)
+and recorded the [design measurements](docs/PERFORMANCE.md#segment-o-design-diagnostics).
+Traced the pause delay under History contention. Deferred verification
+open lookahead, small-file copy batching and unbuffered source reads
+beyond M2. Product behavior is unchanged.
+
 ### M2 Segment S
 
 #### Reopen consolidation below the desktop (2026-12-28)
