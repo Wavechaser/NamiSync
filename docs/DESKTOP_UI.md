@@ -1106,7 +1106,10 @@ still enters it. No double-click launches a file.
   independently. Recheck before a Windows handoff. Report a vanished
   item as missing. Keep Copy and offer **Open containing folder** only
   when that folder exists. If a drive moved, use its current letter for
-  Windows actions. Say when the drive is disconnected.
+  Windows actions. Say when the drive is disconnected. Polling keeps a
+  drive menu open until the row disappears or its identity changes.
+  A newly identified drive gets fresh actions on the next gesture.
+  Return focus to the drive row if Scan became disabled.
 - Use these actions on file, folder, drive and pair rows, including
   presets, recents, queued pairs, Locations and listed database files.
   Presets keep volume-relative paths. History items offer just their

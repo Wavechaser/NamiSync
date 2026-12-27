@@ -442,7 +442,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "readiness.js": [],
         "render.js": [],
         "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./view_selector.js", "./presets.js", "./volumes.js"],
-        "volumes.js": ["./data_table.js", "./page_parts.js", "./render.js", "./read_token.js"],
+        "volumes.js": ["./data_table.js", "./page_parts.js", "./render.js", "./read_token.js", "./row_menu.js"],
         "preset_commands.js": ["./bridge.js", "./read_token.js"],
         "presets.js": ["./icons.js", "./render.js", "./data_table.js", "./causes.js"],
         "settings.js": ["./render.js"],

@@ -1935,6 +1935,20 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Row context menus
 
+<a id="bug-0514"></a>
+
+- MINOR - FIXED (2026-12-27). Volume menu reconciliation omission.
+  Open the menu on a drive while it is reading. Once the drive was
+  identified, Copy path stayed visible but clicking it did nothing.
+  Escape could also lose focus when Scan became disabled. Cause: the
+  volume table reused the row without reconciling the menu and the menu
+  kept its initial focus target. The table now reconciles after paint.
+  Flat menus resolve focus on dismissal and disabled action rows can
+  receive it outside the tab order. Checked flat row ID writers and the
+  shared menu.
+  [BUG-0383](#bug-0383) covered Plan ticks and [BUG-0388](#bug-0388)
+  covered scroll dismissal.
+
 <a id="bug-0388"></a>
 
 - MINOR - FIXED (2026-12-14). Row menu scroll dismissal conflation. With Follow

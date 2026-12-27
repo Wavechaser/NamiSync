@@ -2,6 +2,7 @@ import { createTableHeader, createTree } from "./data_table.js";
 import { element, pageTable, button } from "./page_parts.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { slot } from "./read_token.js";
+import { reconcilePathMenu } from "./row_menu.js";
 
 const COLUMNS = [
   ["path", "Volume", 5], ["free", "Space", 11], ["medium", "Type", 5],
@@ -19,7 +20,6 @@ function capacity(bytes) {
 }
 
 function decorateRow(row, drive, kept, scan, editable) {
-  row.dataset.shellId = drive.shell_id;
   const name = kept ? row.children[0].children[0] : button("", "nami-button nami-button--clear");
   name.disabled = !editable || drive.state === "no-disc" || drive.state === "not-ready";
   if (!kept) {
@@ -29,8 +29,9 @@ function decorateRow(row, drive, kept, scan, editable) {
     row.append(cell);
     name.addEventListener("click", () => scan(drive.letter + ":\\"));
   }
-  // A poll often comes back before the bar has even slid into view.
-  if (kept && drive.state === "reading" && row.dataset.state === "reading") return;
+  // Each drive read publishes one result. Other drives can keep polling.
+  if (kept && row.dataset.shellId === drive.shell_id && row.dataset.state === drive.state) return;
+  row.dataset.shellId = drive.shell_id;
   row.dataset.state = drive.state;
   // Keep the first cell attached during polling so its button keeps keyboard focus.
   while (row.children.length > 1) row.children[1].remove();
@@ -96,6 +97,8 @@ export function createVolumeTable(readVolumes, scan) {
   function paint() {
     header.render({ ...sort, disabled: false });
     rows.setRows([...volumes].sort((a, b) => compare(a, b, sort)));
+    // The same letter can acquire a new shell identity during a poll.
+    reconcilePathMenu();
   }
 
   const query = slot("volume-read");

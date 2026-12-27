@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Review Browse across tasks and restarts (2026-12-27)
+
+Close a drive's menu when a poll identifies the volume. Keep focus on
+the drive and reuse unchanged space meters while other drives respond.
+
 #### Reopen Browse tasks (2026-12-27)
 
 Reopen a comparison or Storage task with its submitted paths and

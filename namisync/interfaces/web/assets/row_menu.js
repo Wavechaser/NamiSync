@@ -5,6 +5,11 @@ const UNAVAILABLE = {
   missing:"Item missing", offline:"Drive not connected", unknown:"Location unavailable", changed:"Row changed",
 };
 let pathActions = null;
+let popup;
+
+export function reconcilePathMenu() {
+  popup?.reconcile();
+}
 
 export function installPathMenus(document, request) {
   const notice = document.createElement("div");
@@ -24,7 +29,6 @@ export function installPathMenus(document, request) {
 
   // Flat lists can replace a row in place. Bind each gesture to the ids
   // currently displayed, including both members of a queued pair.
-  let popup;
   function context(event) {
     if (event.type === "keydown" && event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
     const anchor = event.target.closest?.("[data-shell-id], [data-shell-source]");
@@ -32,7 +36,10 @@ export function installPathMenus(document, request) {
     const {shellId:key, shellSource:source, shellTarget:target} = anchor.dataset;
     const current = () => anchor.isConnected && anchor.getClientRects().length > 0
       && anchor.dataset.shellId === key && anchor.dataset.shellSource === source && anchor.dataset.shellTarget === target;
-    const targetFocus = anchor.querySelector("button:not(:disabled)") ?? anchor;
+    // A poll can disable the primary button while the menu has focus.
+    const targetFocus = {
+      focus: options => (anchor.querySelector("button:not(:disabled)") ?? anchor).focus(options),
+    };
     popup?.remove();
     popup = createRowMenu(anchor.closest(".nami-setup__location") ?? document.body);
     popup.open(event, anchor, targetFocus, [], current, key ? {key} : {source, target});

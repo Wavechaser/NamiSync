@@ -1028,6 +1028,14 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   still initializes the databases. D9's separate task recovery storage
   is unaffected.
 
+**Integrated review** (accepted 2026-12-27, base `8752afc9`). Exercise D1–D9
+together through the desktop commands, installed GUI and fresh processes.
+Check the files, ledger, History and rail across interruption, stale actions,
+rescan and handoff to Sync. Fix confirmed D defects at their owners, assess
+simplification and performance, and bring wider findings back for discussion.
+Repeat the ordinary, import and installed gates. Keep D open. The separate
+hardware investigation and shared styling findings stay outside this pass.
+
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
 
@@ -1040,7 +1048,19 @@ Visual fine-tuning can follow delivery. For later review, prefer the existing
 unavailable drives and uneven folder sizes.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
-No pauses yet. Compare the shared table and stale replies in B's ledger.
+2026-12-27 integrated review pause. Compare B5/B15 (current row vs key
+navigation) and C5 (restored permissions). Here the same row remains
+current. The session already judges cancellation correctly. Browse mistook
+a skipped request for a pending one. Independent review accepted the
+narrow reorganization within D on 2026-12-27.
+
+| Mechanism | Consequence | Owner and correction | Acceptance |
+| --- | --- | --- | --- |
+| An open menu outlives the identity or focus target it captured | A newly identified drive leaves dead actions. A disabled Scan button cannot take focus back. | Reconcile the flat menu at volume paint. Derive the return target when dismissing. [BUG-0514](BUGS.md#bug-0514) | Met. Unchanged polls, identity changes and keyboard focus after disabling Scan. |
+| A request to stop is treated as a stop in progress | A pending refusal or unavailable updates can strand a replacement behind a held scan. | Browse submission consumes the session's stop state. Avoid a second cancel or a waiting submission without a real stop. | Exercise both cards, delayed replies and lost updates, then release. Check submission counts. |
+
+No common state across the two owners. Keep task admission, command
+recovery, shell checks and non-Browse controls unchanged.
 
 - **M2-D1 Browse page and volume overview** (complete, 2026-12-26).
   [Browse Setup](DESKTOP_UI.md#browse-setup) and independent

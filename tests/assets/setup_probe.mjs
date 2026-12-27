@@ -863,8 +863,9 @@ async function browse() {
   panel.render(second);
   assert.ok(!panel.element.textContent.includes(wording(second.actionMessage)), "no Sync folder feedback in Browse");
   assert.deepEqual(pending.map(item => item.refresh), [true, true]);
-  const drive = { letter: "C", label: "Photos", state: "ready", free: "4", total: "100", medium: "SSD" };
-  pending[1].resolve([drive, { ...drive, letter: "D", free: "20", medium: "HDD" },
+  const drive = { letter: "C", label: "Photos", state: "ready", free: "4", total: "100", medium: "SSD",
+    shell_id: "c".repeat(32) };
+  pending[1].resolve([drive, { ...drive, letter: "D", free: "20", medium: "HDD", shell_id: "d".repeat(32) },
     { letter: "E", state: "no-disc", shell_id: "e".repeat(32) },
     { letter: "F", state: "not-ready", shell_id: "f".repeat(32) }]);
   await flush();
@@ -881,6 +882,7 @@ async function browse() {
   rows()[0].querySelector("button").click();
   assert.deepEqual(scans, ["C:\\"]);
   assert.ok(rows()[2].querySelector("button").disabled);
+  assert.equal(rows()[2].tabIndex, -1, "a disabled drive outside the tab order can receive focus");
   rows()[0].dispatch("keydown", {key:"End", target:rows()[0].querySelector("button")});
   assert.equal(document.activeElement, rows()[3]);
   assert.equal(document.activeElement.dataset.shellId, "f".repeat(32));
@@ -892,26 +894,65 @@ async function browse() {
   assert.equal(order(), "CDEF");
   sort.click();
   assert.equal(order(), "DCEF");
+  let nextPoll;
+  function poll() {
+    const run = nextPoll;
+    nextPoll = null;
+    run();
+  }
+  const schedule = globalThis.setTimeout;
+  globalThis.setTimeout = (run, delay) => {
+    if (delay !== 150 && delay !== 1000) return schedule(run, delay);
+    nextPoll = run;
+  };
   const refresh = panel.element.querySelectorAll("button").find(button => button.ariaLabel === "Refresh volumes");
   refresh.click();
-  pending[2].resolve([drive, { letter: "N", state: "reading" }]);
+  const reading = { letter: "N", state: "reading", shell_id: "a".repeat(32) };
+  const refreshed = { ...drive, free: "7", shell_id: "9".repeat(32) };
+  pending[2].resolve([refreshed, reading]);
   await flush();
+  const meter = byClass(panel.element, "nami-volumes__full");
+  assert.equal(meter.ariaValueNow, "93", "refresh updates the same letter's capacity");
   const ready = rows()[0].querySelector("button");
   ready.focus();
   const bar = byClass(panel.element, "nami-progress--indeterminate");
   assert.ok(bar);
-  await new Promise(resolve => setTimeout(resolve, 175));
+  poll();
   assert.equal(pending[3].refresh, false);
-  pending[3].resolve([drive, { letter: "N", state: "reading" }]);
+  pending[3].resolve([refreshed, reading]);
   await flush();
   assert.ok(document.activeElement === ready, "another drive polling keeps the focused scan button");
+  assert.equal(byClass(panel.element, "nami-volumes__full"), meter, "polls keep unchanged meters");
   document.activeElement.click();
   assert.deepEqual(scans, ["C:\\", "C:\\"]);
   assert.equal(byClass(panel.element, "nami-progress--indeterminate"), bar, "polls keep the animating bar");
-  await new Promise(resolve => setTimeout(resolve, 175));
-  pending[4].resolve([{ letter: "N", state: "late" }]);
+  poll();
+  const { installPathMenus } = await modules.load("row_menu.js");
+  document.defaultView.getComputedStyle = getComputedStyle;
+  const anchor = rows()[1], scanDrive = anchor.querySelector("button");
+  anchor.isConnected = true;
+  anchor.getClientRects = () => [anchor.getBoundingClientRect()];
+  anchor.closest = selector => selector.startsWith("[data-shell-id]") ? anchor : null;
+  anchor.querySelector = selector => selector === "button:not(:disabled)" && scanDrive.disabled ? null : scanDrive;
+  installPathMenus(document, async (_, action) => action === "list" ? ["item"] : "unknown");
+  const openMenu = () => document.listeners.get("contextmenu")[0]({
+    type:"contextmenu", target:anchor, clientX:80, clientY:150, preventDefault() {}, stopPropagation() {},
+  });
+  openMenu();
+  await flush();
+  const menu = document.body.querySelector(".nami-row-menu");
+  pending[4].resolve([{ ...reading, state: "late" }]);
   await flush();
   assert.equal(rows()[0].children[1].textContent, "Not responding");
+  assert.ok(!menu.hidden && menu.contains(document.activeElement), "same drive poll keeps Copy available");
+  poll();
+  globalThis.setTimeout = schedule;
+  pending[5].resolve([{ ...drive, letter: "N", shell_id: "b".repeat(32) }]);
+  await flush();
+  assert.ok(menu.hidden, "a newly identified volume expires the old menu");
+  assert.ok(document.activeElement === scanDrive);
+  openMenu();
+  await flush();
   second.setup.task_kind = "comparison";
   second.browse.b = "Y";
   second.replaced = true;
@@ -920,6 +961,8 @@ async function browse() {
   assert.equal(compare.disabled, true);
   assert.equal(scan.disabled, true);
   assert.ok(rows()[0].querySelector("button").disabled);
+  document.body.querySelector(".nami-row-menu").dispatch("keydown", {key:"Escape", stopPropagation() {}});
+  assert.ok(document.activeElement === anchor, "return to the row when Scan becomes disabled");
   second.replaced = false;
   panel.render(second);
   assert.equal(compare.disabled, false);
