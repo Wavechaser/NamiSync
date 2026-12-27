@@ -933,7 +933,7 @@ for (const [code, message] of [
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
   ["database_overlap", "A selected folder contains a NamiSync database. Choose a folder that excludes it."],
   ["comparison_database_overlap", "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory."],
-  ["comparison_unavailable", "A comparison folder is unavailable or has changed. Check both folders and try again."],
+  ["comparison_unavailable", "The comparison couldn’t start because a folder was unavailable or had changed. Check both folders and try again."],
   ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
   ["ledger_restored", "The ledger was replaced after this folder was chosen. Choose the folder again."],
   ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],

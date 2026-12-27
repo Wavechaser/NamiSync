@@ -752,6 +752,12 @@ cases.set("comparison-refusals", async () => {
       assert.equal(h.model, form);
       assert.equal(form.attempt, null);
       assert.equal(wording(state ? h.setup.startNotice : form.browse.actionMessage), ERROR_MESSAGES[code]);
+      if (state === saved) {
+        if (code === "comparison_database_overlap") h.callbacks.editBrowse("record", false);
+        else h.callbacks.editBrowse("b", "D:\\Other");
+        assert.equal(h.setup.startNotice, null);
+        assert.ok(h.setup.restored.guidance.includes("Recording is off."));
+      }
     }
   }
 });

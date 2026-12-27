@@ -855,6 +855,11 @@ export function createSetupCommands({
     form.browse[name] = text;
     form.revision += 1;
     form.browse.actionMessage = null;
+    const causes = currentTask().causes;
+    const code = causes.startMessage?.code;
+    if (name !== "storage" && (code === "comparison_database_overlap" || code === "comparison_unavailable")) {
+      causes.startMessage = null;
+    }
     renderTasks();
   }
 

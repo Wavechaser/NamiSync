@@ -1873,9 +1873,9 @@ explanation that Storage needs a local folder or drive.
 Record in Inventory applies to the next Compare and stays with its draft.
 If recording is on and a folder contains a NamiSync database, suggest
 choosing another folder or turning off Record in Inventory.
-If a folder is unavailable or changed,
-ask the user to check both folders. Keep the previous result on a refused
-Rescan and the saved Setup on a refused restart.
+If a folder is unavailable or changed, ask the user to check both folders.
+Clear these notices when the user edits the comparison. Keep the previous
+result on a refused Rescan and the saved Setup on a refused restart.
 Comparison Rescan repeats the submitted paths and switch, independent of
 pending edits on Browse home. Storage Rescan starts at the focused folder.
 Starting either scan keeps the other card's draft. Back to comparison or
