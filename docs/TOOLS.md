@@ -971,6 +971,9 @@ collector and separate checker, `python -m tools.performance.release_timing coll
 and `validate DIR`. Collection refuses a dirty tree and launches five fresh
 children per case without retry. [PERFORMANCE](PERFORMANCE.md#r3-acceptance-collection--predeclared-2026-11-09)
 owns the statistics and limits.
+The installed bridge fixture starts its tasks directly. Its page reports
+zero unsubmitted pairs to the [desktop close review](BRIDGE.md#desktop-exit-and-unsubmitted-pairs)
+so the host can close after presentation without a confirmation dialog.
 
 The M1-9 inventory cold projection gate has two dedicated commands, independent
 of that optional case registry:

@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Restore unattended bridge timing collection (2026-12-28)
+
+The [benchmark page](docs/BUGS.md#bug-0523) now identifies its empty
+pair list when closing. The desktop keeps its normal confirmation rules.
+
 #### Share disk observations during queue scheduling (2026-12-28)
 
 Inventory and integrity tasks on the same selected mount now share

@@ -1,0 +1,49 @@
+{
+  "schema": "namisync-br-g-42-validation-v1",
+  "revision": "411964fec59e2d1a74a684157076f48889778d1f",
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "complete": true,
+  "passed": false,
+  "metrics": {
+    "history/release": {
+      "summary_max_s": 1.4334337000036612,
+      "item_page_samples": 200,
+      "event_page_samples": 200,
+      "item_page_p95_ms": 20.992000005207956,
+      "item_page_max_ms": 29.139399994164705,
+      "event_page_p95_ms": 20.136300008744,
+      "event_page_max_ms": 28.094699955545366,
+      "platform": [
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0"
+      ],
+      "children": 5,
+      "report_sha256": [
+        "aab2df6463df1b2709567a6e834825dff9a8755738e25a218d0c135367bf261a",
+        "cc791eb8866d39b18fc4ccebe3742d1e2d4d344ee29654c3de1be9e39da2cc44",
+        "3164e79f4051950afea1b89206b9696b0c4aa51d7c5389d38c48cfcfae06da8c",
+        "1b79e62c44247ed8c237329da61a35037de95e7b510991d9e5ee32488adc98e8",
+        "5267a9cdfcdade1b2e11520fa19a8b49f47e07dbb0455d37901cbb289faf5b9f"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    "bridge-event/installed": {
+      "webview2": [],
+      "platform": [],
+      "children": 0,
+      "report_sha256": [],
+      "passed": false,
+      "problems": [
+        "child 1 exit 2",
+        "child 2 exit 2",
+        "child 3 exit 2",
+        "child 4 exit 2",
+        "child 5 exit 2"
+      ]
+    }
+  }
+}

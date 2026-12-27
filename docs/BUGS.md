@@ -134,6 +134,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Bridge event timing
 
+<a id="bug-0523"></a>
+
+- MINOR - FIXED (2026-12-28). Benchmark exit contract drift.
+  All five installed bridge children at `411964fe` reached presentation
+  but timed out during close. The standalone page omitted the desktop's
+  pair-count hook, so the host asked for confirmation of an unknown list.
+  The fixture starts tasks directly and now reports zero unsubmitted pairs.
+  Its Node probe checks that reply. The packaged page already counts real
+  pairs. The host's confirmation rules and the timing checker are unchanged.
+
 <a id="bug-0433"></a>
 
 - MINOR - FIXED (2026-12-18). Process exit race. A process that exited after

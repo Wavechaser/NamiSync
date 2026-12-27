@@ -8,6 +8,8 @@ import {
 } from "./bootstrap_test_bridge.js";
 import { renderText } from "./render.js";
 
+// This page starts tasks directly and has no unsubmitted pair list.
+globalThis.namiCloseBatch = () => 0;
 installTestBridgeReadiness();
 await bootstrapTestBridge();
 

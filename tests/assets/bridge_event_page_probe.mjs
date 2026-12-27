@@ -41,6 +41,7 @@ const context = {
   },
 };
 vm.runInNewContext(source, context, { filename: path });
+assert.equal(context.namiCloseBatch(1), 0);
 const probe = context.probe;
 
 for (const coordinate of ["1", "10", "1500"]) {

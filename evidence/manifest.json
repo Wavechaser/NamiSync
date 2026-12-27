@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 75,
+  "next_id": 76,
   "records": [
     {
       "id": "EV-0001",
@@ -2591,6 +2591,24 @@
           "path": "review/validate_o1.py",
           "bytes": 4120,
           "sha256": "70fe23586aa245adf478eb496daa6481c0c515d031b92a91553ceec72093bdac"
+        }
+      ]
+    },
+    {
+      "id": "EV-0075",
+      "title": "O2 installed bridge exit failure before the timing renewal",
+      "date": "2026-12-28",
+      "origin": "build/segment-o/frozen/build/renewal at 411964fe",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 852,
+          "sha256": "0586a7c6de475d4a5d1a0d8bbe02fa030a4849276a520278f5e4c9d89c4b92a0"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 1632,
+          "sha256": "63a1f6269659c6f3c27ce57a3f85464f708b60718242c57326a50371b3101478"
         }
       ]
     }
