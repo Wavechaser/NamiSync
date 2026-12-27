@@ -1449,31 +1449,25 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0519"></a>
 
-- MINOR - OPEN (2026-12-27). Adoption eligibility conflation. Compare two
-  identical folders with recording on when neither side has a checksum,
-  then select Adopt checksums. The dialog says "No matching files" and
-  "0 eligible", though every file matches. It says the same after
-  Baseline on one side, until Rescan. Cause: the dialog receives only
-  the eligible counts and words zero as no match. It cannot tell missing
-  checksums or a newer scan from different files, and names no next
-  step. The original headed review reproduced the missing checksum case.
-  A separate bridge probe found the same zero counts with identical
-  checksums on both sides. The review writes nothing.
+- MINOR - FIXED (2026-12-27). Adoption eligibility conflation. Adopt
+  checksums reported "No matching files" for identical recorded folders
+  with no checksums, even after Baseline until Rescan. Cause: the dialog
+  treated zero eligible files as proof of a metadata difference. The
+  workflow now explains an empty review within the selected folder or
+  comparison. The dialog distinguishes no match, a stale comparison,
+  missing, existing or unusable checksums and mixed cases. Bridge tests
+  check scoped results and eligibility after Rescan.
 
 <a id="bug-0518"></a>
 
-- MODERATE - OPEN (2026-12-27). Adoption refusal conflation. Review an
-  adoption, let another process hold the ledger for maintenance, then
-  select Adopt. The page says "Adoption outcome unknown. Check Inventory
-  before trying again." Nothing was written and no History row exists.
-  Cause: `commit_adoption` in `runtime.py` drops the reviewed selection,
-  then fails to take the ledger claim. The page's catch words every
-  error as unknown, including refusals raised before the commit starts.
-  A new review after the hold works. Reviewing under the same hold also
-  fails without naming maintenance. A commit that may have reached SQLite
-  must keep the unknown wording. A forced rollback and a forced error
-  after a real commit both gave `internal_error`, with failed and
-  unfinished History runs respectively. Compare [BUG-0522](#bug-0522).
+- MODERATE - FIXED (2026-12-27). Adoption refusal conflation. A ledger
+  maintenance hold hid the reason review failed and left the page reporting
+  an unknown outcome for a refused write. Cause: the bridge lost the
+  distinction between refusals before commit and a lost receipt. The
+  workflow now reports maintenance on both paths and distinguishes a
+  failed write before commit. Bridge tests check absent, failed and
+  unfinished History runs for maintenance, rollback and a lost commit
+  result respectively. The last stays unknown. No token can be reused.
 
 <a id="bug-0517"></a>
 

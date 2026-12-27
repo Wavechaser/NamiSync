@@ -31,6 +31,7 @@ from namisync.core.execution import (
 from namisync.core.database_work import DatabaseWorkReporter
 from namisync.core.recovery import RecoveryExecution, RecoveryQueue, RecoveryRefused, RecoveryStore, RecoveryTask, ResumeBlocked
 from namisync.core.evidence import RecordingStatus
+from namisync.core.exception_graph import retire_exception_graph
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
     INTEGRITY_CANDIDATE_ROW_LIMIT,
@@ -179,7 +180,7 @@ from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_
 
 from .storage import STORAGE_KIND, StorageCheckpoint, StorageInvocation, StorageLocationUnavailable, StorageRequest, StorageSnapshot
 from .comparison import (
-    COMPARISON_KIND, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
+    COMPARISON_KIND, AdoptionRefusal, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
     ComparisonInvocation, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot, review_adoption,
 )
 from .inventory import (
@@ -2771,12 +2772,15 @@ class LocalWorkflowRuntime:
             self._comparisons.pop(request_id, None)
             self._adoptions.pop(request_id, None)
 
-    def review_adoption(self, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview:
+    def review_adoption(self, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview | AdoptionRefusal:
         snapshot = self.get_comparison(request_id)
         if snapshot.recording is None:
             raise ValueError("Record a comparison before adopting checksums.")
-        with acquire_database_claim(self.ledger_path, exclusive=False), self._ledger_read() as repository:
-            selection = review_adoption(snapshot, repository, node_id)
+        try:
+            with acquire_database_claim(self.ledger_path, exclusive=False), self._ledger_read() as repository:
+                selection = review_adoption(snapshot, repository, node_id)
+        except DatabaseMaintenanceActive:
+            return AdoptionRefusal("maintenance")
         with self._lock:
             if self._comparisons.get(request_id) is not snapshot:
                 raise ValueError("The comparison is no longer open.")
@@ -2791,7 +2795,7 @@ class LocalWorkflowRuntime:
             del self._adoptions[request_id]
             return True
 
-    def commit_adoption(self, request_id: str, token: str, direction: str) -> AdoptionResult:
+    def commit_adoption(self, request_id: str, token: str, direction: str) -> AdoptionResult | AdoptionRefusal:
         with self._lock:
             current = self._adoptions.get(request_id)
             if current is None or current[1].review.token != token:
@@ -2808,7 +2812,11 @@ class LocalWorkflowRuntime:
                 raise ValueError("No eligible files in that direction.")
             del self._adoptions[request_id]
 
-        with acquire_database_claim(self.ledger_path, exclusive=False) as claim:
+        try:
+            claim = acquire_database_claim(self.ledger_path, exclusive=False)
+        except DatabaseMaintenanceActive:
+            return AdoptionRefusal("maintenance")
+        with claim:
             recording = _MaintenanceRecording(
                 self, ADOPTION_KIND, COMPARISON_KIND, direction, source, target,
                 ledger_instance=lambda: selection.ledger_instance,
@@ -2837,9 +2845,10 @@ class LocalWorkflowRuntime:
                         error=FailureDetail(type(error).__name__, "The ledger changed since the comparison."
                                             if changed else "Could not adopt checksums."),
                     ))
-                    if changed:
-                        return AdoptionResult(0, 0, recording.state, "ledger-changed")
-                    raise
+                    if not isinstance(error, Exception):
+                        raise
+                    retire_exception_graph(error)
+                    return AdoptionResult(0, 0, recording.state, "ledger-changed" if changed else "write-failed")
                 recording.end(OperationResult(
                     SessionState.COMPLETED,
                     phases=(PhaseResult(ADOPTION_KIND, PhaseStatus.COMPLETED, adopted, len(pairs), 0, 0),),

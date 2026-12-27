@@ -309,6 +309,12 @@ unchanged.
   donor's evidence must match its current observation and have no
   invalidation. The recipient must lack evidence. Never replace a checksum.
   Report differing current digests as disagreements even when metadata differs.
+- **Empty review.** Explain the result using only file pairs in the reviewed
+  scope. If no ordinary files match by planner metadata, report that. For
+  matching files, a missing or superseded scan record takes priority because
+  the comparison is out of date. Otherwise distinguish checksums on neither
+  side, on both sides, or on one side without a usable donor. Report mixed
+  reasons when different pairs need different remedies.
 - **No file access** (user, 2026-12-26). Adoption uses the recorded comparison
   even when a drive is offline. It takes no volume custody and never opens,
   stats or hashes either side. It needs no task, progress, pause or saved state.
@@ -319,8 +325,11 @@ unchanged.
   comparison. Integrity writes can change evidence or invalidate it without
   changing the token. Recheck eligibility, including
   unchanged valid donor evidence and a still-empty recipient. Skip changed
-  pairs and report actual adopted and skipped counts. If the outcome is
-  unknown after a lost reply, say so and never replay automatically.
+  pairs and report actual adopted and skipped counts. A maintenance hold
+  refuses review or confirmation before any History run. A failed write
+  before SQLite commit leaves no adoption and ends the run as failed.
+  Once commit may have begun, a failure leaves the History run unfinished.
+  Treat a lost receipt as unknown and never replay automatically.
 - **Recipient evidence.** Bind the donor's digest to the recipient's own
   recorded stat and identity, even when the planner tolerates a timestamp
   difference. Leave the donor unchanged. Show `adopted` in Inventory and

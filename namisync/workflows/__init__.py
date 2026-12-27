@@ -11,7 +11,7 @@ from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.connections import DatabaseLocationError
 from namisync.workflows.comparison import (
-    COMPARISON_KIND, AdoptionResult, AdoptionReview, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot,
+    COMPARISON_KIND, AdoptionRefusal, AdoptionResult, AdoptionReview, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot,
 )
 from namisync.workflows.execution_review import CopiedSubjectScope
 from namisync.workflows.queued import CommittedPlan

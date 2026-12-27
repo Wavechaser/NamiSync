@@ -1951,9 +1951,16 @@ admission or a reviewed choice. No action starts Sync.
   whole tree. **Adopt checksums in folder** in a folder's context menu
   reviews that subtree. Include hidden items in either count. Show both
   paths and any conflicts. When both directions have eligible files,
-  require an explicit choice. Explain why the recipient still needs Verify.
+  require an explicit choice. If neither has any, explain the
+  [review reason](WORKFLOWS.md#checksum-adoption) and next step. Offer
+  Rescan for an outdated comparison or suggest different folders if
+  both sides use the same location. When neither side has checksums,
+  suggest Baseline within one original Inventory location before rescanning.
+  Explain why the recipient still needs Verify when adopting.
   Hold task closure and replacement until the reply settles. Report actual
-  adopted and skipped counts and any History problem. If the reply is lost,
+  adopted and skipped counts and any History problem. Ask for a fresh
+  review after maintenance. Say when a write failed before commit and
+  no checksums were adopted. If commit is uncertain or the reply is lost,
   explain that the result is unknown and point to Inventory.
   The comparison remains a snapshot. Inventory marks adopted checksums
   in the list and Details. History lists **Checksum adoption** by direction.

@@ -1015,6 +1015,10 @@ function comparisonSummary(value) {
       sortDirection: value.sort_direction, collapseNodeId: null, collapsed: null}, COMPARISON_FILTERS, COMPARISON_COLUMNS);
 }
 
+function adoptionMaintenance(value) {
+  return isExactObject(value, ["refused"]) && value.refused === "maintenance";
+}
+
 export function reviewAdoption(taskId, requestId, nodeId) {
   requireTaskId(taskId, "reviewAdoption");
   if (typeof requestId !== "string" || !ID_PATTERN.test(requestId)
@@ -1022,11 +1026,14 @@ export function reviewAdoption(taskId, requestId, nodeId) {
   // Known before dispatch, even if the preview reply (and its commit token) is lost.
   const key = {task_id:taskId, request_id:requestId, review_id:mintId()};
   const promise = dispatchData("review_adoption", {...key, node_id:nodeId},
-    value => isExactObject(value, ["token", "a", "b", "a_to_b", "b_to_a", "disagreements"])
+    value => adoptionMaintenance(value)
+      || isExactObject(value, ["token", "a", "b", "a_to_b", "b_to_a", "disagreements", "empty_reason"])
       && typeof value.token === "string" && ID_PATTERN.test(value.token)
       && isBoundedPath(value.a) && isBoundedPath(value.b)
       && [value.a_to_b, value.b_to_a, value.disagreements].every(isNonnegativeInteger)
-      && value.a_to_b + value.b_to_a + value.disagreements <= 150000, null);
+      && value.a_to_b + value.b_to_a + value.disagreements <= 150000
+      && (value.a_to_b || value.b_to_a ? value.empty_reason === null
+        : ["no-match", "stale", "missing", "present", "unusable", "mixed"].includes(value.empty_reason)), null);
   // Leaving a tab can race admission. A late reply can still retire its own selection.
   let dismissed = false;
   async function dismiss() {
@@ -1046,10 +1053,11 @@ export function commitAdoption(taskId, requestId, token, direction, count) {
       || !ID_PATTERN.test(token) || !["a-to-b", "b-to-a"].includes(direction)
       || !isNonnegativeInteger(count) || !count) throw new TypeError("Invalid adoption review");
   return dispatchData("commit_adoption", {task_id:taskId, request_id:requestId, token, direction},
-    value => isExactObject(value, ["adopted", "skipped", "recording", "refused"])
+    value => adoptionMaintenance(value)
+      || isExactObject(value, ["adopted", "skipped", "recording", "refused"])
       && ["recorded", "partial", "not-recorded"].includes(value.recording)
       && [value.adopted, value.skipped].every(isNonnegativeInteger)
-      && (value.refused === "ledger-changed" ? value.adopted === 0 && value.skipped === 0
+      && (["ledger-changed", "write-failed"].includes(value.refused) ? value.adopted === 0 && value.skipped === 0
         : value.refused === null && value.adopted + value.skipped === count), null);
 }
 

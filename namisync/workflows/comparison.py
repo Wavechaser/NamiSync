@@ -293,6 +293,11 @@ def merge_comparison(
 
 
 @dataclass(frozen=True, slots=True)
+class AdoptionRefusal:
+    refused: str
+
+
+@dataclass(frozen=True, slots=True)
 class AdoptionReview:
     token: str
     a: str
@@ -300,6 +305,7 @@ class AdoptionReview:
     a_to_b: int
     b_to_a: int
     disagreements: int
+    empty_reason: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,8 +365,13 @@ def review_adoption(
         return require_utf16_path(str(Path(root) / (side.path if side else node.rel_path)), "scope")
 
     # Report conflicting digests even where metadata rules out adoption.
-    candidates = [row for row in snapshot.rows[node.position + 1:node.subtree_end]
-                  if row.a is not None and row.a.recorded is not None]
+    candidates = []
+    reasons = set()
+    for row in snapshot.rows[node.position + 1:node.subtree_end]:
+        if row.a is not None and row.a.recorded is not None:
+            candidates.append(row)
+        elif row.status in ("same", "case") and row.a.kind == "file":
+            reasons.add("stale")
     left = _current_rows(repository, [row.a for row in candidates])
     right = _current_rows(repository, [row.b for row in candidates])
     forward, reverse = [], []
@@ -368,18 +379,37 @@ def review_adoption(
     for row in candidates:
         a = left.get(row.a.recorded.row_id)
         b = right.get(row.b.recorded.row_id)
+        matched = row.status in ("same", "case")
         if a is None or b is None:
+            if matched:
+                reasons.add("stale")
             continue
-        if has_current_checksum(a) and has_current_checksum(b):
-            disagreements += a.attestation.content.digest != b.attestation.content.digest
-        elif row.status not in ("same", "case"):
+        if a.attestation is not None and b.attestation is not None:
+            if has_current_checksum(a) and has_current_checksum(b):
+                disagreements += a.attestation.content.digest != b.attestation.content.digest
+            if matched:
+                reasons.add("present")
+        elif not matched:
             continue
         elif can_donate(a) and can_receive(b):
             forward.append((a, b))
         elif can_donate(b) and can_receive(a):
             reverse.append((b, a))
+        elif a.attestation is None and b.attestation is None:
+            reasons.add("missing")
+        else:
+            reasons.add("unusable")
+    empty_reason = None
+    if not forward and not reverse:
+        if "stale" in reasons:
+            empty_reason = "stale"
+        elif len(reasons) > 1:
+            empty_reason = "mixed"
+        else:
+            empty_reason = next(iter(reasons), "no-match")
     review = AdoptionReview(uuid4().hex, scope(recording.request.a, folder.a),
-                            scope(recording.request.b, folder.b), len(forward), len(reverse), disagreements)
+                            scope(recording.request.b, folder.b), len(forward), len(reverse), disagreements,
+                            empty_reason)
     return AdoptionSelection(review, recording.ledger_instance, tuple(forward), tuple(reverse))
 
 

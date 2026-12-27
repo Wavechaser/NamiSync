@@ -2,9 +2,11 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import json
 import os
 from threading import Event
 from time import monotonic, sleep
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -18,8 +20,10 @@ from namisync.db.repositories import LedgerRepository
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 from namisync.interfaces.task_port import LedgerRestoringError, TaskCapacityError, TaskUnavailableError
+from namisync.interfaces.web.bridge import AdmissionGranted, BRIDGE_SCHEMA_VERSION, BridgeDispatcher
 from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
 from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.workflows import RecoveryRefused, comparison, runtime
 from _db_fixtures import replace_ledger_instance
 from tests.interfaces._location_cli import _cli
@@ -116,10 +120,10 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
         monkeypatch.setattr(os, "stat", guard_stat)
         first = review.handler(review.validate_payload(whole))
         assert first == {"a": str(a), "b": str(b), "token": first["token"],
-                         "a_to_b": 2, "b_to_a": 1, "disagreements": 2}
+                         "a_to_b": 2, "b_to_a": 1, "disagreements": 2, "empty_reason": None}
         scoped = review.handler(review.validate_payload(task | {"node_id": ids["Sub"], "review_id": uuid4().hex}))
         assert scoped == {"a": str(a / "Sub"), "b": str(b / "sub"), "token": scoped["token"],
-                          "a_to_b": 1, "b_to_a": 1, "disagreements": 1}
+                          "a_to_b": 1, "b_to_a": 1, "disagreements": 1, "empty_reason": None}
         assert not service.list_history_page(activity_kind="adoption").runs
         assert dismiss.handler(dismiss.validate_payload(key)) == {"dismissed": False}
         chosen = task | {"token": scoped["token"], "direction": "b-to-a"}
@@ -232,7 +236,8 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
         assert result["adopted"] == 2
         second = _start(registry, b, c, run, record=True)
         _finish(registry, second)
-        assert registry.review_adoption(second.task_id, second.request_id, None, uuid4().hex)["a_to_b"] == 0
+        review = registry.review_adoption(second.task_id, second.request_id, None, uuid4().hex)
+        assert review["a_to_b"] == 0 and review["empty_reason"] == "unusable"
         snapshot = service.get_task_comparison(second.task_id, second.request_id)
         assert [row.a.evidence for row in snapshot.rows[1:]] == ["adopted", "adopted"]
         location = snapshot.rows[1].a.recorded.location_id
@@ -248,6 +253,115 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
         _finish(registry, third)
         assert registry.review_adoption(third.task_id, third.request_id, None, uuid4().hex)["a_to_b"] == 1
         registry.close_task(third.task_id, third.session_id)
+
+
+def _adoption_bridge(registry, run):
+    commands = production_command_specs(
+        picker=lambda: None, slots=None, registry=registry, cosmetics=None,
+        shell_ready=lambda _: None, readiness_echo=lambda *_: False,
+    )
+    bridge = BridgeDispatcher(document=SimpleNamespace(require_trusted=lambda: None), commands=commands,
+                              admit=lambda _: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)))
+
+    def dispatch(command, **payload):
+        return bridge.dispatch(json.dumps({
+            "schema_version": BRIDGE_SCHEMA_VERSION, "request_id": uuid4().hex, "command": command,
+            "payload": {"task_id": run.task_id, "request_id": run.request_id, **payload},
+        }))
+
+    return dispatch
+
+
+def test_empty_adoption_explains_only_matching_files_in_scope(tmp_path):
+    a, b = tmp_path / "A", tmp_path / "B"
+    with _recovery_desktop(tmp_path) as (service, registry, _):
+        for root in (a, b):
+            _sample(root / "present" / "both")
+            _check(service, root)
+            _sample(root / "missing" / "one")
+            _sample(root / "different" / "other", b"a" if root == a else b"bb")
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        dispatch = _adoption_bridge(registry, run)
+        rows = registry.read_comparison(run.task_id, "window", expected_revision=0, offset=0, limit=20,
+                                        anchor_node_id=None)["rows"]
+        ids = {r["display"]: r["node_id"] for r in rows}
+
+        def reason(folder=None):
+            review = dispatch("review_adoption", node_id=ids[folder] if folder else None,
+                              review_id=uuid4().hex)["result"]
+            assert review["a_to_b"] == review["b_to_a"] == 0
+            return review["empty_reason"]
+
+        assert reason("present") == "present"
+        assert reason("missing") == "missing"
+        assert reason("different") == "no-match"
+        assert reason() == "mixed"
+        _check(service, a)
+        assert reason("missing") == "stale"
+        assert reason() == "stale"
+        assert not service.list_history_page(activity_kind="adoption").runs
+        fresh = _start(registry, a, b, run, record=True)
+        _finish(registry, fresh)
+        review = registry.review_adoption(fresh.task_id, fresh.request_id, None, uuid4().hex)
+        assert review["a_to_b"] == 1 and review["empty_reason"] is None
+        registry.close_task(fresh.task_id, fresh.session_id)
+
+
+@pytest.mark.parametrize("fault", ["maintenance", "rollback", "lost-commit"])
+def test_adoption_bridge_distinguishes_refusal_from_possible_commit(tmp_path, monkeypatch, fault):
+    a, b = tmp_path / "A", tmp_path / "B"
+    for root in (a, b):
+        _sample(root / "one")
+    with _recovery_desktop(tmp_path) as (service, registry, _):
+        _check(service, a)
+        run = _start(registry, a, b, record=True)
+        _finish(registry, run)
+        dispatch = _adoption_bridge(registry, run)
+        location = service.get_task_comparison(run.task_id, run.request_id).rows[1].b.recorded.location_id
+
+        def preview():
+            return dispatch("review_adoption", node_id=None, review_id=uuid4().hex)["result"]
+
+        token = preview()["token"]
+
+        def commit():
+            return dispatch("commit_adoption", token=token, direction="a-to-b")
+
+        if fault == "maintenance":
+            with acquire_database_claim(service._runtime.ledger_path, exclusive=True):
+                assert preview() == {"refused": "maintenance"}
+                assert commit()["result"] == {"refused": "maintenance"}
+        else:
+            write = runtime.commit_adoption
+
+            def fail():
+                raise OSError("injected adoption failure")
+
+            def interrupt(*args, **kwargs):
+                if fault == "rollback":
+                    kwargs["committing"] = fail
+                write(*args, **kwargs)
+                fail()
+
+            monkeypatch.setattr(runtime, "commit_adoption", interrupt)
+            if fault == "rollback":
+                assert commit()["result"] == {"adopted": 0, "skipped": 0, "recording": "recorded",
+                                               "refused": "write-failed"}
+            else:
+                assert commit()["error"]["code"] == "internal_error"
+        assert not commit()["ok"]
+        recipient, = service.list_inventory(location)
+        assert recipient.has_baseline == (fault == "lost-commit")
+        history = service.list_history_page(activity_kind="adoption").runs
+        if fault == "maintenance":
+            assert not history
+            assert preview()["a_to_b"] == 1
+        elif fault == "rollback":
+            assert len(history) == 1 and history[0].filesystem_status == "failed"
+        else:
+            assert len(history) == 1 and history[0].unfinished.outcome == "unknown"
+        registry.close_task(run.task_id, run.session_id)
 
 
 @pytest.mark.parametrize("intervening", ["scan-a", "scan-b", "baseline", "ledger", "history", "end", "reply"])

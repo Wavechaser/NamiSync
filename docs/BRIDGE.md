@@ -1466,7 +1466,10 @@ exposes no selection.
 `review_adoption` takes task and comparison request ids, a fresh browser
 `review_id` (HexId) and a required `node_id` (null for the entire tree or a
 folder id). It returns a separate one-use token, scoped paths `a` and `b`,
-and counts `a_to_b`, `b_to_a` and `disagreements`.
+counts `a_to_b`, `b_to_a` and `disagreements`, and `empty_reason`. The reason
+is null if either direction has eligible files. Otherwise it is one of
+`no-match`, `stale`, `missing`, `present`, `unusable` or `mixed` as defined
+by the [review](WORKFLOWS.md#checksum-adoption).
 
 `dismiss_adoption` takes just the task, request and review ids. It returns
 `{dismissed:bool}`, true only if the matching review was still held. The
@@ -1479,9 +1482,11 @@ comparison still releases the selection.
 `commit_adoption` takes the task and request ids, the
 one-use token and direction (`a-to-b` or `b-to-a`). It returns actual
 `adopted` and `skipped` counts summing to the chosen review count, or
-both zero for `refused: "ledger-changed"` (otherwise null). `recording`
-reports History separately. All three use feedback only with no command id,
-revision or automatic retry. An unconfirmed write has unknown outcome.
+both zero for `refused` of `ledger-changed` or `write-failed` (otherwise null).
+`recording` reports History separately. If ledger maintenance prevents
+review or commit from starting, either returns only `{refused:"maintenance"}`.
+All three use feedback only with no command id, revision or automatic retry.
+An unconfirmed write has unknown outcome.
 
 `read_volumes` accepts no path or letter. Volume and picker commands forbid a command id
 and revision. A refresh lists current letters and starts independent

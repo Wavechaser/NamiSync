@@ -682,7 +682,7 @@ for (const invalid of [
   await assert.rejects(bridge.startComparison(taskId, previous, "C:\\A", "D:\\B", true), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1, "invalid replacement receipt never repeats the start");
   const item = "node-" + "8".repeat(32);
-  const review = {token:"7".repeat(32), a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:1, disagreements:1};
+  const review = {token:"7".repeat(32), a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:1, disagreements:1, empty_reason:null};
   testWindow.queueResults("review_adoption", review);
   const preview = bridge.reviewAdoption(taskId, previous, item);
   assert.deepEqual(await preview.promise, review);
@@ -703,6 +703,18 @@ for (const invalid of [
   assert.equal(testWindow.requests.at(-1).payload.review_id, lostKey);
   assert.equal(testWindow.requests.at(-1).command, "dismiss_adoption");
   assert.throws(() => bridge.reviewAdoption(taskId, previous, ""), TypeError);
+  const maintenance = {refused:"maintenance"};
+  const empty = {...review, a_to_b:0, b_to_a:0, disagreements:0};
+  for (const value of [maintenance, ...["stale", "missing", "present", "no-match", "unusable", "mixed"]
+    .map(empty_reason => ({...empty, empty_reason}))]) {
+    testWindow.queueResults("review_adoption", value);
+    assert.deepEqual(await bridge.reviewAdoption(taskId, previous, null).promise, value);
+  }
+  for (const value of [empty, {...review, empty_reason:"missing"}, {...empty, empty_reason:"other"},
+    {...review, ...maintenance}]) {
+    testWindow.queueResults("review_adoption", value);
+    await assert.rejects(bridge.reviewAdoption(taskId, previous, null).promise, bridge.BridgeTransportError);
+  }
   const receipt = {adopted:1, skipped:1, recording:"partial", refused:null};
   const commit = () => bridge.commitAdoption(taskId, previous, review.token, "a-to-b", 2);
   testWindow.queueResults("commit_adoption", receipt, {...receipt, adopted:2});
@@ -710,6 +722,15 @@ for (const invalid of [
   const sent = testWindow.requests.length;
   await assert.rejects(commit(), bridge.BridgeTransportError);
   assert.equal(testWindow.requests.length, sent + 1, "an uncertain adoption cannot be retried");
+  const failed = {adopted:0, skipped:0, recording:"recorded", refused:"write-failed"};
+  for (const value of [maintenance, failed, {...failed, refused:"ledger-changed"}]) {
+    testWindow.queueResults("commit_adoption", value);
+    assert.deepEqual(await commit(), value);
+  }
+  for (const value of [{...failed, adopted:1}, {...failed, ...maintenance}, {...failed, refused:"other"}]) {
+    testWindow.queueResults("commit_adoption", value);
+    await assert.rejects(commit(), bridge.BridgeTransportError);
+  }
   const detail = {view_revision:1, node_id:item, status:"only-a", differences:0,
     a:{path:"photo", kind:"file", size:"9007199254740994", modified:"100", attributes:1, evidence:"missing"},
     b:null, checksums:null};

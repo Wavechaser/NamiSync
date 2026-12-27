@@ -52,7 +52,7 @@ from namisync.workflows import (
     HistoryRunPageView,
     HistoryRunSummaryView,
     HISTORY_ACTIVITY_KINDS,
-    COMPARISON_KIND, STORAGE_KIND, StorageRequest, StorageSnapshot, AdoptionResult, AdoptionReview, ComparisonRequest, ComparisonSnapshot,
+    COMPARISON_KIND, STORAGE_KIND, StorageRequest, StorageSnapshot, AdoptionRefusal, AdoptionResult, AdoptionReview, ComparisonRequest, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     PreservationPolicy,
@@ -1678,7 +1678,7 @@ class NamiSyncService:
             raise TaskUnavailableError("comparison is unavailable")
         return self._runtime.get_comparison(request_id)
 
-    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview:
+    def review_task_adoption(self, task_id: str, request_id: str, node_id: str | None, review_id: str) -> AdoptionReview | AdoptionRefusal:
         with self._claims("adoption review"):
             self.get_task_comparison(task_id, request_id)
             return self._runtime.review_adoption(request_id, node_id, review_id)
@@ -1689,7 +1689,7 @@ class NamiSyncService:
             self.get_task_comparison(task_id, request_id)
             return self._runtime.dismiss_adoption(request_id, review_id)
 
-    def commit_task_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> AdoptionResult:
+    def commit_task_adoption(self, task_id: str, request_id: str, token: str, direction: str) -> AdoptionResult | AdoptionRefusal:
         with self._claims("adoption"):
             self.get_task_comparison(task_id, request_id)
             return self._runtime.commit_adoption(request_id, token, direction)

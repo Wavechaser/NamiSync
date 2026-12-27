@@ -25,6 +25,15 @@ const STATUS = {
   "case-differs": "Case and metadata differ", unreadable: "Unreadable", type: "File vs folder",
 };
 const LARGE = "Over 120,000 entries. Choose a smaller folder to avoid the 150,000 limit.";
+const ADOPTION_MAINTENANCE = "Database maintenance is in progress. Review checksums again when it finishes.";
+const EMPTY_ADOPTION = {
+  "no-match":"No recorded file pairs have matching metadata. Check the folders and file differences.",
+  stale:"This comparison is out of date for some matching files. If both sides use the same folder, choose different folders. Otherwise select Rescan.",
+  missing:"Matching files have no checksums on either side. Open one of the original comparison folders in Inventory. Run Baseline on the files, then select Rescan here.",
+  present:"Matching files already have checksums on both sides. Use Verify to check their contents.",
+  unusable:"The recorded checksums can’t be shared yet. Check their status in Inventory and run Verify.",
+  mixed:"No matching pair has a usable checksum on one side and a missing checksum on the other. Check Inventory.",
+};
 const differences = n => `${n.toLocaleString()} difference${n === 1 ? "" : "s"}`;
 const modified = time => time === null ? "—" : formatLocalDateTime(Number(BigInt(time) / 1000000n), true);
 const size = bytes => bytes === null ? "—" : formatByteCount(bytes);
@@ -203,9 +212,9 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const choices = element("div", "nami-execution-confirmation__choices");
   const confirmation = storage ? null : createExecutionConfirmation([root], {
     id:"adoption-confirmation", heading:"Adopt checksums", confirm:"Adopt",
-    consequence:"File contents haven’t been compared. Run Verify on the receiving folder to check them.",
+    consequence:"Adoption records expected checksums without comparing file contents.",
     content:choices, live:true, least:0,
-    count:(count, direction) => direction ? `${direction} · ${count.toLocaleString()} eligible` : "Choose a direction",
+    count:(count, detail) => count ? `${detail} · ${count.toLocaleString()} eligible` : detail,
   });
   if (confirmation) root.append(confirmation.element);
   let visit = null;
@@ -451,14 +460,16 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       owner.dismiss = () => { closeDialog?.(); abandon(); };
       const result = await preview.promise;
       if (visit !== owner || task.snapshot.requestId !== request) return abandon();
+      if (result.refused === "maintenance") return finish(ADOPTION_MAINTENANCE);
       const options = [["a-to-b", "A → B", result.a_to_b], ["b-to-a", "B → A", result.b_to_a]]
         .filter(([, , count]) => count);
       let selected = options.length === 1 ? options[0] : null;
       const notes = [nodeId === null ? "Entire comparison, including hidden items." : "Entire folder, including hidden items."];
+      notes.push(options.length ? "Run Verify on the receiving folder to check the file contents." : EMPTY_ADOPTION[result.empty_reason]);
       if (result.disagreements) notes.push(`${result.disagreements.toLocaleString()} conflicting checksums will stay unchanged.`);
       function prompt() {
         return {destructiveOperationCount:selected?.[2] ?? 0, ready:Boolean(selected), notes,
-          countDetail:selected?.[1] ?? (options.length ? null : "No matching files"), dismiss:options.length ? "Cancel" : "Close"};
+          countDetail:selected?.[1] ?? (options.length ? "Choose a direction" : "No eligible files"), dismiss:options.length ? "Cancel" : "Close"};
       }
       choices.replaceChildren();
       for (const side of ["a", "b"]) {
@@ -489,8 +500,10 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
           paint();
           try {
             const reply = await callbacks.commitAdoption(task.id, request, result.token, selected[0], selected[2]);
+            if (reply.refused === "maintenance") return finish("No checksums adopted. " + ADOPTION_MAINTENANCE);
             const history = {"recorded":"", partial:" History is incomplete.", "not-recorded":" History is unavailable."};
-            finish((reply.refused ? "The ledger changed. Compare again before adopting."
+            finish((reply.refused === "write-failed" ? "Couldn’t save checksums. None were adopted. Review again to retry."
+              : reply.refused === "ledger-changed" ? "The ledger changed. Compare again before adopting."
               : `Adopted ${reply.adopted.toLocaleString()}. Skipped ${reply.skipped.toLocaleString()}. The comparison shows the original scan.`)
               + history[reply.recording]);
           } catch {

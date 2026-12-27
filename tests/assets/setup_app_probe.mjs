@@ -875,9 +875,9 @@ cases.set("comparison-view", async () => {
     search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100", recorded:true};
   const pages = [], details = [];
   const adoptions = [], dismissals = [];
-  const review = {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1};
+  const review = {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1, empty_reason:null};
   let preview = Promise.resolve(review);
-  const receipt = deferred();
+  let receipt = deferred();
   const panel = createBrowsePanel({
     renderTasks:() => { h.callbacks.renderTasks(); show(); },
     reviewAdoption:(task, request, node) => {
@@ -1027,6 +1027,39 @@ cases.set("comparison-view", async () => {
   assert.equal(h.railViews.get(TASK_A).closeBlockReason, null);
   while (document.frames.length) document.frames.shift()();
   assert.ok(!dialog.open);
+  respond(pages.length - 1, "first", "second");
+  await turns();
+  preview = Promise.resolve({refused:"maintenance"});
+  adopt.dispatch("click");
+  await turns();
+  assert.ok(!dialog.open && !rescan.disabled && panel.element.textContent.includes("Database maintenance"));
+  for (const [empty_reason, wording] of [
+    ["missing", "original comparison folders in Inventory. Run Baseline"],
+    ["stale", "choose different folders. Otherwise select Rescan"], ["present", "already have checksums"],
+    ["no-match", "matching metadata"], ["unusable", "run Verify"], ["mixed", "Check Inventory"],
+  ]) {
+    preview = Promise.resolve({...review, a_to_b:0, b_to_a:0, disagreements:0, empty_reason});
+    adopt.dispatch("click");
+    await turns();
+    assert.ok(dialog.open && confirm.disabled && dialog.textContent.includes(wording), dialog.textContent);
+    dialog.querySelector("[data-cancel-execution]").dispatch("click");
+    await turns();
+    while (document.frames.length) document.frames.shift()();
+  }
+  preview = Promise.resolve({...review, b_to_a:0});
+  for (const [result, message] of [
+    [{refused:"maintenance"}, "No checksums adopted. Database maintenance"],
+    [{refused:"write-failed", recording:"partial", adopted:0, skipped:0}, "None were adopted. Review again to retry. History is incomplete."],
+  ]) {
+    receipt = deferred();
+    adopt.dispatch("click");
+    await turns();
+    confirm.dispatch("click");
+    receipt.resolve(result);
+    await turns();
+    while (document.frames.length) document.frames.shift()();
+    assert.ok(!rescan.disabled && panel.element.textContent.includes(message), panel.element.textContent);
+  }
 });
 
 cases.set("comparison-handoff", async () => {
