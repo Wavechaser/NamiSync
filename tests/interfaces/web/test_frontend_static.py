@@ -1833,8 +1833,8 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     tree = assets["data_table.js"]
     flat = tree[tree.index("function createFlatTable("):tree.index("function optionalCallback(")]
 
-    # Focus belongs to the buttons. The row group and rows stay out of the
-    # Tab order, and only row-action mode handles travel (tree_probe.mjs).
+    # The group stays out of the Tab order. A disabled action's row can
+    # receive focus for Copy. Only roving travel may assign a Tab stop.
     assert "nami-tree" not in flat
     for required in (
         'root.classList.add("nami-data-table");',
@@ -1848,7 +1848,8 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
         "filler.inert = true;",
     ):
         assert required in flat
-    for forbidden in ("root.tabIndex", "element.tabIndex", "root.focus(", "element.focus(",
+    assert not re.search(r"element\.tabIndex(?!\s*=\s*-1\s*;)", flat)
+    for forbidden in ("root.tabIndex", "root.focus(", "element.focus(",
                       'root.addEventListener("keydown"', '"focus"', "aria-activedescendant", ".id ="):
         assert forbidden not in flat
 

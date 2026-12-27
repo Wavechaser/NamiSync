@@ -882,10 +882,15 @@ async function browse() {
   rows()[0].querySelector("button").click();
   assert.deepEqual(scans, ["C:\\"]);
   assert.ok(rows()[2].querySelector("button").disabled);
+  const stops = () => rows().flatMap(row => [row, row.querySelector("button")]).filter(item => item.tabIndex === 0);
+  assert.ok(stops().length === 1 && stops()[0] === rows()[0].querySelector("button"));
   assert.equal(rows()[2].tabIndex, -1, "a disabled drive outside the tab order can receive focus");
   rows()[0].dispatch("keydown", {key:"End", target:rows()[0].querySelector("button")});
   assert.equal(document.activeElement, rows()[3]);
   assert.equal(document.activeElement.dataset.shellId, "f".repeat(32));
+  assert.ok(stops().length === 1 && stops()[0] === document.activeElement);
+  rows()[3].dispatch("keydown", {key:"Home", target:rows()[3]});
+  assert.ok(stops().length === 1 && stops()[0] === rows()[0].querySelector("button"));
   second.browse.storage = "C:\\photos";
   panel.render(second);
   assert.equal(scan.disabled, false);
