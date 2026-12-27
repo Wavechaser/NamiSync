@@ -1456,7 +1456,9 @@ entries to fit a batch; use explicit record offsets/limits.
   Baseline on one side, until Rescan. Cause: the dialog receives only
   the eligible counts and words zero as no match. It cannot tell missing
   checksums or a newer scan from different files, and names no next
-  step. Nothing is written. Reproduced in the headed source build.
+  step. The original headed review reproduced the missing checksum case.
+  A separate bridge probe found the same zero counts with identical
+  checksums on both sides. The review writes nothing.
 
 <a id="bug-0518"></a>
 
@@ -1469,7 +1471,9 @@ entries to fit a batch; use explicit record offsets/limits.
   error as unknown, including refusals raised before the commit starts.
   A new review after the hold works. Reviewing under the same hold also
   fails without naming maintenance. A commit that may have reached SQLite
-  must keep the unknown wording. Compare [BUG-0522](#bug-0522).
+  must keep the unknown wording. A forced rollback and a forced error
+  after a real commit both gave `internal_error`, with failed and
+  unfinished History runs respectively. Compare [BUG-0522](#bug-0522).
 
 <a id="bug-0517"></a>
 
@@ -1478,8 +1482,9 @@ entries to fit a batch; use explicit record offsets/limits.
   lists no files and disables Compare folder. Reproduce with one file
   whose name NamiSync cannot represent, such as `nul` created through a
   `\\?\` path (Rescan does not help), or by delaying a listing past its
-  3 s limit. Cause: `StorageSnapshot.listing` turns every `OSError` and
-  `ValueError`, its own timeout included, into `unavailable`.
+  3 s limit. The scanner merges invalid names and failed metadata reads.
+  `StorageSnapshot.listing` turns both and its timeout into `unavailable`.
+  The host's separate 4 s timeout produces the same response.
   `StorageReview` then keeps the failed listing until the focus changes,
   so sorting does not retry. Dropping an incomplete listing is intended.
   The stated reason is false. The delay was injected. A first read of
@@ -1773,14 +1778,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0522"></a>
 
-- MODERATE - OPEN (2026-12-27). Inventory start refusal conflation. Create
+- MODERATE - OPEN (2026-12-27). Database overlap refusal conflation. Create
   an inventory of a folder that contains NamiSync's own data. The page says
   "Outcome unknown" and asks the user to close and reopen NamiSync, though
   the start was refused before any work. Cause: `_classify_start_failure`
   in `drain.py` has no case for `DatabaseLocationError`, so it becomes the
   generic start failure and reaches the page as `internal_error`. The page
   must treat that as uncertain. The refusal itself is correct. Reproduced
-  at `6d4fa39b` and, before Segment D, at `9ed1aedb`. Sync was not tried.
+  for Inventory at `6d4fa39b` and, before Segment D, at `9ed1aedb`.
+  At `9e4c2dd7` the bridge returned the same error starting a Sync plan
+  with the database under either source or target. No session started.
   [BUG-0520](#bug-0520) loses its reason in the same classifier.
 
 <a id="bug-0520"></a>
@@ -2782,15 +2789,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0521"></a>
 
-- MINOR - OPEN (2026-12-27). Saved comparison identity omission. After a
-  restart, each saved comparison card shows "Source: -" and "Target: -"
-  until it is selected, so several look the same. Once opened, it shows A
-  and B with their paths. Cause: the task list record carries no folder
-  paths, and the card chooses its labels from a Setup it has not read.
-  The saved paths are intact. The first card is read at startup, so
-  one saved task alone hides this. Saved Sync cards use the same record
-  and probably show no paths either (inferred). Found by reopening two
-  comparisons and one Storage task.
+- MINOR - OPEN (2026-12-27). Saved task identity omission. After a
+  restart, unselected Sync, Inventory, comparison and Storage cards
+  show dashes for saved folders. Comparison says Source and Target
+  until selected, then A and B. Storage says Folder throughout.
+  The task list carries the kind but no paths. The card derives its
+  comparison labels from Setup, which startup loads only for the
+  selected card. The saved paths are intact. Confirmed at `9e4c2dd7`
+  with two saved Sync plans and one task of each other kind through
+  desktop recovery and the rail renderer. The shared path omission
+  predates D by source inspection at `9ed1aedb`.
 
 <a id="bug-0512"></a>
 

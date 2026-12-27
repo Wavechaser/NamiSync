@@ -1088,11 +1088,12 @@ recovery, shell checks and non-Browse controls unchanged.
 
 2026-12-27 second integrated review pause, at `6d4fa39b`. The review found no
 data loss, unauthorized write or false success. No correction has started.
-The corrections below are proposals for the user to accept.
+Validation at `9e4c2dd7` confirmed all six findings. The corrections below
+are proposals for the user to accept.
 
 | Mechanism | Instances and consequence | Owner and proposed correction | Acceptance |
 | --- | --- | --- | --- |
-| A definite refusal reaches the page without its reason | [BUG-0518](BUGS.md#bug-0518): a refused adoption reads as an unknown outcome. [BUG-0520](BUGS.md#bug-0520): a refused comparison blames sound folders or gives no reason. [BUG-0522](BUGS.md#bug-0522), older than D: a refused Inventory reads as an unknown outcome. | Two owners. Start classification names refusals raised before work begins, for Browse and Inventory alike. Adoption separates a refusal before its commit from an uncertain commit. | Not applied. Each refusal names its cause across the real bridge. A lost reply or uncertain commit still reads as unknown. |
+| A definite refusal reaches the page without its reason | [BUG-0518](BUGS.md#bug-0518) obscures adoption refusals. [BUG-0520](BUGS.md#bug-0520) loses comparison start reasons. [BUG-0522](BUGS.md#bug-0522), older than D, affects Inventory and Sync Plan. | Start classification preserves known folder and database refusals for Browse, Inventory and Sync Plan. Adoption distinguishes maintenance and known rollback from an uncertain commit. | Not applied. Show each cause across the real bridge. Preserve uncertainty on lost replies or possible commits and never replay adoption. |
 | Different causes of an empty result share one stated cause | [BUG-0517](BUGS.md#bug-0517): a readable folder is called missing. [BUG-0519](BUGS.md#bug-0519): matching files without usable checksums are called not matching. | Two owners, no shared state. The Storage listing reports why it failed and allows a retry. The adoption review reports why nothing is eligible, with the next step. | Not applied. Missing folder, unsupported name and timeout read differently. So do no match, no checksum and a newer scan. |
 
 The first mechanism matches B12d/B12e in
@@ -1101,6 +1102,9 @@ misdescribed by a broad handler), there on the command line. The second
 resembles its B13 line (a failure described by another cause). Under
 [SCOPE](procedures/SCOPE.md#mechanism-ledger) a match goes to the user as a
 proposed row. [BUG-0521](BUGS.md#bug-0521) is separate and display only.
+Check all four saved task kinds before selection. Use existing saved
+display text without resolving folders, fetching every Setup or exceeding
+the aggregate task-list bound.
 
 - **M2-D1 Browse page and volume overview** (complete, 2026-12-26).
   [Browse Setup](DESKTOP_UI.md#browse-setup) and independent

@@ -39,6 +39,10 @@ as Sync does. Share the scanner's mounted-root handling and keep checks
 below the root and on focused reads. [DEFENSE §2.1](docs/DEFENSE.md#21-supported-environment-and-trusted-computing-base)
 records how a temporary replacement can escape detection between checks.
 
+Validated six open [review findings](docs/M2_PLAN.md#segment-d--look-before-syncing).
+Missing folder paths also affect saved Sync tasks. Starting a Sync plan
+loses the same database overlap reason as Inventory.
+
 #### Reopen Browse tasks (2026-12-27)
 
 Reopen a comparison or Storage task with its submitted paths and
