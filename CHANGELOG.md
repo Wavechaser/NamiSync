@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Speed up review indexes (2026-12-28)
+
+Packed and iterated shared review indexes in bulk. The median for six
+[Compare actions](docs/PERFORMANCE.md#review-indexes--2026-12-28) fell
+from 1,239 to 589 ms on the 150,000-row fixture. Large Plan and Inventory
+views kept the same order, windows and selection.
+
 #### Plan product and test optimization (2026-12-28)
 
 Added [seven proposed checkpoints](docs/M2_PLAN.md#segment-o--optimization)

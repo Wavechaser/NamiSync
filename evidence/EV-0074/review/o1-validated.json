@@ -1,0 +1,19 @@
+{
+  "raw_sha256": "bb41efcc12f21a36cee85c442afe6dc3ea1d6dafe7073420b7d77c57cfddc245",
+  "validator_sha256": "70fe23586aa245adf478eb496daa6481c0c515d031b92a91553ceec72093bdac",
+  "compare_total_ns": {
+    "A": {
+      "min": 1220325800,
+      "median": 1238835500,
+      "max": 1243779500
+    },
+    "B": {
+      "min": 578078700,
+      "median": 588770200,
+      "max": 590753900
+    }
+  },
+  "matched_compare_runs": 6,
+  "matched_scale_actions": 26,
+  "matched_setup_reads_per_variant": 4
+}

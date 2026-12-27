@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 74,
+  "next_id": 75,
   "records": [
     {
       "id": "EV-0001",
@@ -2488,6 +2488,59 @@
           "path": "postc-holdout.json",
           "bytes": 10976,
           "sha256": "3cae34f7f99a1532f63fd97bf60379cdd879964261e45b20aa939b465c804ab6"
+        }
+      ]
+    },
+    {
+      "id": "EV-0074",
+      "title": "Segment O review, History and scheduling comparisons",
+      "date": "2026-12-28",
+      "origin": "build/o1-probe, build/segment-o and build/o3-probe from 760375a7",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 1137,
+          "sha256": "1ea6ac8db87fe0bc461857d2a155c34dc9b46f5f5fde2480a5ad1a20ab999b62"
+        },
+        {
+          "path": "review/assemble.py",
+          "bytes": 1418,
+          "sha256": "46d9b22d9aec59bef999b8cc673fc1537c465998da52e7e488e8a9b7ef822636"
+        },
+        {
+          "path": "review/common.py",
+          "bytes": 2261,
+          "sha256": "74f3fd652702e52b1068a2e72504c8c0235423170f38c47a2ad4843f913015be"
+        },
+        {
+          "path": "review/compare.py",
+          "bytes": 3014,
+          "sha256": "9c17ece88db17695b1535f328ab3d243336a7536ba2e1ba5e7270c808227eb08"
+        },
+        {
+          "path": "review/o1-validated.json",
+          "bytes": 511,
+          "sha256": "2a2d81aecde39806b148b2b5baeb3a5f8cf4f83450b29fce9a150bc02094162d"
+        },
+        {
+          "path": "review/o1.json",
+          "bytes": 43282,
+          "sha256": "bb41efcc12f21a36cee85c442afe6dc3ea1d6dafe7073420b7d77c57cfddc245"
+        },
+        {
+          "path": "review/rail.py",
+          "bytes": 2178,
+          "sha256": "f9d055c994a179ca5c4ad99d2cfef1dcc3e996022f76a5107b8a87ffd19c4ca3"
+        },
+        {
+          "path": "review/scale.py",
+          "bytes": 3608,
+          "sha256": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4"
+        },
+        {
+          "path": "review/validate_o1.py",
+          "bytes": 4120,
+          "sha256": "70fe23586aa245adf478eb496daa6481c0c515d031b92a91553ceec72093bdac"
         }
       ]
     }

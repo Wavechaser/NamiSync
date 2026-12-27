@@ -1,0 +1,928 @@
+{
+  "base": "71580276dbd29581f2504edb9cf7ef67e6c3719b",
+  "profile": "Windows 11 Pro i7-13700K, 63.7 GiB, AC, F: local, shared host, no WebView2",
+  "sqlite": "3.53.4",
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "machine": "AMD64",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "count": 24,
+  "gc": true,
+  "seed": "7",
+  "common": "74f3fd652702e52b1068a2e72504c8c0235423170f38c47a2ad4843f913015be",
+  "driver": "9c17ece88db17695b1535f328ab3d243336a7536ba2e1ba5e7270c808227eb08",
+  "runs": [
+    {
+      "label": "A1",
+      "pid": 65324,
+      "started": "2026-12-27T17:15:41.723276+00:00",
+      "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+      "samples": {
+        "open": 464549900,
+        "search": 69119900,
+        "only_a": 110940700,
+        "clear": 193525400,
+        "sort": 333967900,
+        "filtered": 66731700
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 1238835500
+    },
+    {
+      "label": "B1",
+      "pid": 14244,
+      "started": "2026-12-27T17:18:08.451707+00:00",
+      "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+      "samples": {
+        "open": 276602100,
+        "search": 34198400,
+        "only_a": 49106300,
+        "clear": 51836200,
+        "sort": 148473300,
+        "filtered": 30537600
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 590753900
+    },
+    {
+      "label": "B2",
+      "pid": 33776,
+      "started": "2026-12-27T17:18:11.388514+00:00",
+      "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+      "samples": {
+        "open": 267379100,
+        "search": 31725600,
+        "only_a": 50585500,
+        "clear": 51862700,
+        "sort": 146491500,
+        "filtered": 30034300
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 578078700
+    },
+    {
+      "label": "A2",
+      "pid": 40876,
+      "started": "2026-12-27T17:18:14.153037+00:00",
+      "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+      "samples": {
+        "open": 452841300,
+        "search": 77492400,
+        "only_a": 111686800,
+        "clear": 192478200,
+        "sort": 340672000,
+        "filtered": 68608800
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 1243779500
+    },
+    {
+      "label": "A3",
+      "pid": 9076,
+      "started": "2026-12-27T17:18:17.589922+00:00",
+      "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+      "samples": {
+        "open": 447855900,
+        "search": 73680600,
+        "only_a": 113093100,
+        "clear": 193846700,
+        "sort": 325920500,
+        "filtered": 65929000
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 1220325800
+    },
+    {
+      "label": "B3",
+      "pid": 39892,
+      "started": "2026-12-27T17:18:21.078375+00:00",
+      "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+      "samples": {
+        "open": 275187400,
+        "search": 31109100,
+        "only_a": 54395900,
+        "clear": 52581700,
+        "sort": 144460400,
+        "filtered": 31035700
+      },
+      "checks": {
+        "compare-open-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-open-views": "2f8e3bb9c7d9ed1e65d8f7c85fd31a1ebf81fd1c22bb2c8344f84180b5b2855f",
+        "compare-search-buffers": "a8b0eb8faca1d5a012b0e4c676b4059f06dd9cda4018b3d65ebf1179e5af0bc2",
+        "compare-search-views": "85a41e2e5a544d88277d9090b0e36d2131ee296d7eca2253ac6c57c7d5f70744",
+        "compare-only_a-buffers": "3e2f0fd79d5707f18259fb461c9cb2be8b53bdef60ddcd948647f89843e0ba87",
+        "compare-only_a-views": "dd6ed50c820ad38de2d1f8e2e47412e9f5368b9f1459a3d42291361222967d69",
+        "compare-clear-buffers": "107fdd19cec19fdda14b8ced48f368af4d1e8e242bcd8f6d1cc74e84b4798e9e",
+        "compare-clear-views": "97bd8a5caac897450cdb3c6963c7e9060a9704fa3aa9b170441a4d460f2992c3",
+        "compare-sort-buffers": "6018354c11196d3f7cb4ef34bf669748578ed18563f85eb634d04b350a48875f",
+        "compare-sort-views": "f097a1a599d0f513a6352e2a9076d38a5eb68135872d6ccce4565db561f546a8",
+        "compare-filtered-buffers": "992f58c44e9f9fe0940d9dd6da92f19fa68c776f42c7f3091630fd9acd5276e0",
+        "compare-filtered-views": "4ea4c2fea6bf16fab2cc36eedd65ebdae6f227c4ebcf9a8dc391e1df9a619371"
+      },
+      "counts": {
+        "compare-open": [
+          150000,
+          null
+        ],
+        "compare-search": [
+          2,
+          null
+        ],
+        "compare-only_a": [
+          50100,
+          49950
+        ],
+        "compare-clear": [
+          150000,
+          null
+        ],
+        "compare-sort": [
+          150000,
+          null
+        ],
+        "compare-filtered": [
+          2,
+          1
+        ]
+      },
+      "total_ns": 588770200
+    }
+  ],
+  "diagnostics": {
+    "plan-base": [
+      {
+        "label": "A1",
+        "pid": 43888,
+        "started": "2026-12-27T17:16:34.652040+00:00",
+        "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "plan-base-open": 493384000,
+          "plan-base-search": 94172700,
+          "plan-base-filter": 132913300,
+          "plan-base-clear": 185723300,
+          "plan-base-sort": 272892500,
+          "plan-base-filtered": 119380500
+        },
+        "checks": {
+          "plan-base-open-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-open-buffers": "3959a736ad9207cee4f2d579f5baaa70cfa4b7d9aa094174eae9a92b5fdd862b",
+          "plan-base-open-views": "7c24016ffa1401bbb8fe5f585c3fdad15d9b4b41700b48d84175c308447b8207",
+          "plan-base-search-scope": "c2b051d5ed6c17aadd1c92f5e89696289f71e8d6ada78d06661f310a4f33b2c8",
+          "plan-base-search-buffers": "1ab7f41e0c6734a1fbbfd94eca9b505b8d83dff22c5e98dbc508a1d94d2376f4",
+          "plan-base-search-views": "c4015ae23c82b0c98973e5de8e46ed7ec6865a2fbeeebad0a9601475a1a7a325",
+          "plan-base-filter-scope": "4917dda52b3a6c624e575b60bd7838dc796b5b7769720fade96f076c536ee752",
+          "plan-base-filter-buffers": "363267e3ae3f1c83f8149662bfb915964eefab695e18b642c064e1cfed0fe2f6",
+          "plan-base-filter-views": "cfe309abd2493f9ebd228ff98ac635113f47ffd1766895f4644fe27b2f5510af",
+          "plan-base-clear-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-clear-buffers": "3959a736ad9207cee4f2d579f5baaa70cfa4b7d9aa094174eae9a92b5fdd862b",
+          "plan-base-clear-views": "c9fd0eccba89954cfbc299ca151ffc7e1104363c82a0ad5ea9e628e65031f0ff",
+          "plan-base-sort-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-sort-buffers": "f4b2a7fcce62065b112db43bf4c25649ae523245b05ccdccb5452a43dcb11683",
+          "plan-base-sort-views": "1379d5876e085dce7ef7b11ad246e731250af263b139655e4254fe966b83873a",
+          "plan-base-filtered-scope": "c2b051d5ed6c17aadd1c92f5e89696289f71e8d6ada78d06661f310a4f33b2c8",
+          "plan-base-filtered-buffers": "308ba9a7975625a3a8d62facbeb4cb10e3b54d6751beef80f085355e4a0be188",
+          "plan-base-filtered-views": "925b994e5ad6bacc27284d2a6200ab0afe400836cff15e87f14b7745dd469c97"
+        },
+        "counts": {
+          "plan-base-open": [
+            119999,
+            null
+          ],
+          "plan-base-search": [
+            2,
+            null
+          ],
+          "plan-base-filter": [
+            26635,
+            16667
+          ],
+          "plan-base-clear": [
+            119999,
+            null
+          ],
+          "plan-base-sort": [
+            119999,
+            null
+          ],
+          "plan-base-filtered": [
+            2,
+            1
+          ]
+        }
+      },
+      {
+        "label": "B1",
+        "pid": 7360,
+        "started": "2026-12-27T17:18:27.760593+00:00",
+        "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "plan-base-open": 358673100,
+          "plan-base-search": 67709700,
+          "plan-base-filter": 99052300,
+          "plan-base-clear": 79606600,
+          "plan-base-sort": 85663900,
+          "plan-base-filtered": 75843500
+        },
+        "checks": {
+          "plan-base-open-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-open-buffers": "3959a736ad9207cee4f2d579f5baaa70cfa4b7d9aa094174eae9a92b5fdd862b",
+          "plan-base-open-views": "7c24016ffa1401bbb8fe5f585c3fdad15d9b4b41700b48d84175c308447b8207",
+          "plan-base-search-scope": "c2b051d5ed6c17aadd1c92f5e89696289f71e8d6ada78d06661f310a4f33b2c8",
+          "plan-base-search-buffers": "1ab7f41e0c6734a1fbbfd94eca9b505b8d83dff22c5e98dbc508a1d94d2376f4",
+          "plan-base-search-views": "c4015ae23c82b0c98973e5de8e46ed7ec6865a2fbeeebad0a9601475a1a7a325",
+          "plan-base-filter-scope": "4917dda52b3a6c624e575b60bd7838dc796b5b7769720fade96f076c536ee752",
+          "plan-base-filter-buffers": "363267e3ae3f1c83f8149662bfb915964eefab695e18b642c064e1cfed0fe2f6",
+          "plan-base-filter-views": "cfe309abd2493f9ebd228ff98ac635113f47ffd1766895f4644fe27b2f5510af",
+          "plan-base-clear-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-clear-buffers": "3959a736ad9207cee4f2d579f5baaa70cfa4b7d9aa094174eae9a92b5fdd862b",
+          "plan-base-clear-views": "c9fd0eccba89954cfbc299ca151ffc7e1104363c82a0ad5ea9e628e65031f0ff",
+          "plan-base-sort-scope": "d591c41df497ee3d9f73295b035b64e24b21f8fd2efa8ebbdc52337eb18fad22",
+          "plan-base-sort-buffers": "f4b2a7fcce62065b112db43bf4c25649ae523245b05ccdccb5452a43dcb11683",
+          "plan-base-sort-views": "1379d5876e085dce7ef7b11ad246e731250af263b139655e4254fe966b83873a",
+          "plan-base-filtered-scope": "c2b051d5ed6c17aadd1c92f5e89696289f71e8d6ada78d06661f310a4f33b2c8",
+          "plan-base-filtered-buffers": "308ba9a7975625a3a8d62facbeb4cb10e3b54d6751beef80f085355e4a0be188",
+          "plan-base-filtered-views": "925b994e5ad6bacc27284d2a6200ab0afe400836cff15e87f14b7745dd469c97"
+        },
+        "counts": {
+          "plan-base-open": [
+            119999,
+            null
+          ],
+          "plan-base-search": [
+            2,
+            null
+          ],
+          "plan-base-filter": [
+            26635,
+            16667
+          ],
+          "plan-base-clear": [
+            119999,
+            null
+          ],
+          "plan-base-sort": [
+            119999,
+            null
+          ],
+          "plan-base-filtered": [
+            2,
+            1
+          ]
+        }
+      }
+    ],
+    "plan-information-heavy": [
+      {
+        "label": "A1",
+        "pid": 19436,
+        "started": "2026-12-27T17:16:39.890516+00:00",
+        "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "plan-information-heavy-open": 982492800,
+          "plan-information-heavy-search": 249206300,
+          "plan-information-heavy-filter": 230711000,
+          "plan-information-heavy-clear": 437063900,
+          "plan-information-heavy-sort": 578182500,
+          "plan-information-heavy-filtered": 197772200
+        },
+        "checks": {
+          "plan-information-heavy-open-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-open-buffers": "0eaa701f3e783b759243a21a061312e6eb3c5f3b50fcfc2b573361136a9446bb",
+          "plan-information-heavy-open-views": "e0c14144786e4e235067f4086ad0b29593a6a8958910ce7bd7952b64bcef4c2d",
+          "plan-information-heavy-search-scope": "aef7adcde8c99914fe2c8eab24d968afa7afd6645029fe09a1ce0f80902c122f",
+          "plan-information-heavy-search-buffers": "030f5bfd380eecfb4211fe9789be9e7fa8b541bc27bb7d2a3a2dfccaea78aa9a",
+          "plan-information-heavy-search-views": "0d6b0272d048f442a7bbc26fa4e11be2e98ef51f477c5eb1cb853ff76c80dbac",
+          "plan-information-heavy-filter-scope": "93f2edcd679e9450aadb3622a4d24d32ad7b2adcc9415b71adc0f28dec487475",
+          "plan-information-heavy-filter-buffers": "4be91973604091ffcea86b5215d074d5068b3dc06e810575ba80c3214b4ef484",
+          "plan-information-heavy-filter-views": "a1ebeb4e32ac5323535c095c7dee51051c51eee186dcd8ae7b5c01ca583905ce",
+          "plan-information-heavy-clear-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-clear-buffers": "0eaa701f3e783b759243a21a061312e6eb3c5f3b50fcfc2b573361136a9446bb",
+          "plan-information-heavy-clear-views": "a8d3028dd98ddf375cec519f6e754cf7b40dc07f3729da848953f55b3c68475b",
+          "plan-information-heavy-sort-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-sort-buffers": "f4a8edcecebaf55ce73d7c0acec46ee1e42614bae02c6829a8f71686d7d701d0",
+          "plan-information-heavy-sort-views": "e25eac88f2dafb3b9025a4b88f3e17adf2791af0741aa7bfea1034acaaf253a9",
+          "plan-information-heavy-filtered-scope": "aef7adcde8c99914fe2c8eab24d968afa7afd6645029fe09a1ce0f80902c122f",
+          "plan-information-heavy-filtered-buffers": "0c97ee76004f4b0c49b1748982d65092b5e9d7289695af10ad544c68b201acde",
+          "plan-information-heavy-filtered-views": "e46b555a4ebb371745113f0fa6713e15eb3470fe9d8a69c0d968013f1f825155"
+        },
+        "counts": {
+          "plan-information-heavy-open": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-search": [
+            2,
+            null
+          ],
+          "plan-information-heavy-filter": [
+            26635,
+            16667
+          ],
+          "plan-information-heavy-clear": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-sort": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-filtered": [
+            2,
+            1
+          ]
+        }
+      },
+      {
+        "label": "B1",
+        "pid": 8976,
+        "started": "2026-12-27T17:18:32.514725+00:00",
+        "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "plan-information-heavy-open": 680476500,
+          "plan-information-heavy-search": 188891600,
+          "plan-information-heavy-filter": 153800600,
+          "plan-information-heavy-clear": 167725900,
+          "plan-information-heavy-sort": 219864900,
+          "plan-information-heavy-filtered": 136485100
+        },
+        "checks": {
+          "plan-information-heavy-open-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-open-buffers": "0eaa701f3e783b759243a21a061312e6eb3c5f3b50fcfc2b573361136a9446bb",
+          "plan-information-heavy-open-views": "e0c14144786e4e235067f4086ad0b29593a6a8958910ce7bd7952b64bcef4c2d",
+          "plan-information-heavy-search-scope": "aef7adcde8c99914fe2c8eab24d968afa7afd6645029fe09a1ce0f80902c122f",
+          "plan-information-heavy-search-buffers": "030f5bfd380eecfb4211fe9789be9e7fa8b541bc27bb7d2a3a2dfccaea78aa9a",
+          "plan-information-heavy-search-views": "0d6b0272d048f442a7bbc26fa4e11be2e98ef51f477c5eb1cb853ff76c80dbac",
+          "plan-information-heavy-filter-scope": "93f2edcd679e9450aadb3622a4d24d32ad7b2adcc9415b71adc0f28dec487475",
+          "plan-information-heavy-filter-buffers": "4be91973604091ffcea86b5215d074d5068b3dc06e810575ba80c3214b4ef484",
+          "plan-information-heavy-filter-views": "a1ebeb4e32ac5323535c095c7dee51051c51eee186dcd8ae7b5c01ca583905ce",
+          "plan-information-heavy-clear-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-clear-buffers": "0eaa701f3e783b759243a21a061312e6eb3c5f3b50fcfc2b573361136a9446bb",
+          "plan-information-heavy-clear-views": "a8d3028dd98ddf375cec519f6e754cf7b40dc07f3729da848953f55b3c68475b",
+          "plan-information-heavy-sort-scope": "878917f108c63a6215698472485972fa2f63b654d51b7f54f4057bdc59a75596",
+          "plan-information-heavy-sort-buffers": "f4a8edcecebaf55ce73d7c0acec46ee1e42614bae02c6829a8f71686d7d701d0",
+          "plan-information-heavy-sort-views": "e25eac88f2dafb3b9025a4b88f3e17adf2791af0741aa7bfea1034acaaf253a9",
+          "plan-information-heavy-filtered-scope": "aef7adcde8c99914fe2c8eab24d968afa7afd6645029fe09a1ce0f80902c122f",
+          "plan-information-heavy-filtered-buffers": "0c97ee76004f4b0c49b1748982d65092b5e9d7289695af10ad544c68b201acde",
+          "plan-information-heavy-filtered-views": "e46b555a4ebb371745113f0fa6713e15eb3470fe9d8a69c0d968013f1f825155"
+        },
+        "counts": {
+          "plan-information-heavy-open": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-search": [
+            2,
+            null
+          ],
+          "plan-information-heavy-filter": [
+            26635,
+            16667
+          ],
+          "plan-information-heavy-clear": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-sort": [
+            239999,
+            null
+          ],
+          "plan-information-heavy-filtered": [
+            2,
+            1
+          ]
+        }
+      }
+    ],
+    "inventory-base": [
+      {
+        "label": "A1",
+        "pid": 40772,
+        "started": "2026-12-27T17:16:47.642440+00:00",
+        "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "inventory-base-open": 440375700,
+          "inventory-base-select": 85742800,
+          "inventory-base-search": 188881700,
+          "inventory-base-filter": 227321600,
+          "inventory-base-clear": 295059900,
+          "inventory-base-sort": 408639800,
+          "inventory-base-filtered": 185344400
+        },
+        "checks": {
+          "inventory-base-open-scope": "68928110ae80db86fc0441ca2abec6a652a4a8590d7756726614f7e740866cdf",
+          "inventory-base-open-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-open-views": "6f692e8302ab996fd5fe82655c0b6ee9f17f5d13adcbedcfb87b2b3afc6328e6",
+          "inventory-base-select-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-select-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-select-views": "5b216422d7dc42813d3591591e4e49aed7b852d1a3d038d873c8b7f1f1f20095",
+          "inventory-base-search-scope": "3824139b39e30f30b88b7c1cef8cd2816cc1d9cb38f00ccb7eb37ccf4d057561",
+          "inventory-base-search-buffers": "75a95ff92e7b03feb38c95c4e4491c8dbb73bfefc2efd360ec1159488af75e34",
+          "inventory-base-search-views": "6214b86c34c209811514da9c1055373ca81aaa98aa08ca5513b2f7765a96a368",
+          "inventory-base-filter-scope": "7ba7dab3f9afe97b1ae086060ce5f59ac52a71243a614f66cfeb90d0a5999215",
+          "inventory-base-filter-buffers": "ee0a53af22246a0c2ecdbcef6bf2302def8f219fb58383bc98abf4179ffc296f",
+          "inventory-base-filter-views": "71a97188b32c7708707784deded9278e5611518ff9866fbd72beae127c1c454c",
+          "inventory-base-clear-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-clear-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-clear-views": "3156083897c4b91c4db2884c45ed5d4b05d640ee07bdb00ca73af88b74bccf80",
+          "inventory-base-sort-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-sort-buffers": "b6d8ffeb7e87c98273908cb0524ab8373d979e7db1e70266f52776a091051a58",
+          "inventory-base-sort-views": "b2ba0333470dd1f3cb9f0ba3c5670fb89add176233cbd9dfc0698d4d8705bc57",
+          "inventory-base-filtered-scope": "3824139b39e30f30b88b7c1cef8cd2816cc1d9cb38f00ccb7eb37ccf4d057561",
+          "inventory-base-filtered-buffers": "615612c0a2fbbdf7e10b37327fc676e9c89a3edec906d77ab0499316bc1cdf8b",
+          "inventory-base-filtered-views": "a609cb732bcc14c7702a8f5dd968829d5a532d8fd03d9f83163eacc37403bb64"
+        },
+        "counts": {
+          "inventory-base-open": [
+            120000,
+            100000
+          ],
+          "inventory-base-select": [
+            120000,
+            100000
+          ],
+          "inventory-base-search": [
+            2,
+            1
+          ],
+          "inventory-base-filter": [
+            40000,
+            20000
+          ],
+          "inventory-base-clear": [
+            120000,
+            100000
+          ],
+          "inventory-base-sort": [
+            120000,
+            100000
+          ],
+          "inventory-base-filtered": [
+            2,
+            1
+          ]
+        }
+      },
+      {
+        "label": "B1",
+        "pid": 55320,
+        "started": "2026-12-27T17:18:39.220816+00:00",
+        "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "inventory-base-open": 302139700,
+          "inventory-base-select": 83262900,
+          "inventory-base-search": 159100100,
+          "inventory-base-filter": 178026500,
+          "inventory-base-clear": 211240700,
+          "inventory-base-sort": 255088300,
+          "inventory-base-filtered": 156321200
+        },
+        "checks": {
+          "inventory-base-open-scope": "68928110ae80db86fc0441ca2abec6a652a4a8590d7756726614f7e740866cdf",
+          "inventory-base-open-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-open-views": "6f692e8302ab996fd5fe82655c0b6ee9f17f5d13adcbedcfb87b2b3afc6328e6",
+          "inventory-base-select-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-select-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-select-views": "5b216422d7dc42813d3591591e4e49aed7b852d1a3d038d873c8b7f1f1f20095",
+          "inventory-base-search-scope": "3824139b39e30f30b88b7c1cef8cd2816cc1d9cb38f00ccb7eb37ccf4d057561",
+          "inventory-base-search-buffers": "75a95ff92e7b03feb38c95c4e4491c8dbb73bfefc2efd360ec1159488af75e34",
+          "inventory-base-search-views": "6214b86c34c209811514da9c1055373ca81aaa98aa08ca5513b2f7765a96a368",
+          "inventory-base-filter-scope": "7ba7dab3f9afe97b1ae086060ce5f59ac52a71243a614f66cfeb90d0a5999215",
+          "inventory-base-filter-buffers": "ee0a53af22246a0c2ecdbcef6bf2302def8f219fb58383bc98abf4179ffc296f",
+          "inventory-base-filter-views": "71a97188b32c7708707784deded9278e5611518ff9866fbd72beae127c1c454c",
+          "inventory-base-clear-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-clear-buffers": "9794d3b16b5360cbebfe3eaf1ed173f7bcbfccc011896f69cd365f61a8fbfdb2",
+          "inventory-base-clear-views": "3156083897c4b91c4db2884c45ed5d4b05d640ee07bdb00ca73af88b74bccf80",
+          "inventory-base-sort-scope": "4670820d4aabc5f0573fe0d157f1212e981e8530757ce4aa58422a7601e9abea",
+          "inventory-base-sort-buffers": "b6d8ffeb7e87c98273908cb0524ab8373d979e7db1e70266f52776a091051a58",
+          "inventory-base-sort-views": "b2ba0333470dd1f3cb9f0ba3c5670fb89add176233cbd9dfc0698d4d8705bc57",
+          "inventory-base-filtered-scope": "3824139b39e30f30b88b7c1cef8cd2816cc1d9cb38f00ccb7eb37ccf4d057561",
+          "inventory-base-filtered-buffers": "615612c0a2fbbdf7e10b37327fc676e9c89a3edec906d77ab0499316bc1cdf8b",
+          "inventory-base-filtered-views": "a609cb732bcc14c7702a8f5dd968829d5a532d8fd03d9f83163eacc37403bb64"
+        },
+        "counts": {
+          "inventory-base-open": [
+            120000,
+            100000
+          ],
+          "inventory-base-select": [
+            120000,
+            100000
+          ],
+          "inventory-base-search": [
+            2,
+            1
+          ],
+          "inventory-base-filter": [
+            40000,
+            20000
+          ],
+          "inventory-base-clear": [
+            120000,
+            100000
+          ],
+          "inventory-base-sort": [
+            120000,
+            100000
+          ],
+          "inventory-base-filtered": [
+            2,
+            1
+          ]
+        }
+      }
+    ],
+    "inventory-information-heavy": [
+      {
+        "label": "A1",
+        "pid": 54576,
+        "started": "2026-12-27T17:16:52.153310+00:00",
+        "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "inventory-information-heavy-open": 873945600,
+          "inventory-information-heavy-select": 129272200,
+          "inventory-information-heavy-search": 305888400,
+          "inventory-information-heavy-filter": 339565800,
+          "inventory-information-heavy-clear": 530846200,
+          "inventory-information-heavy-sort": 820539900,
+          "inventory-information-heavy-filtered": 304630000
+        },
+        "checks": {
+          "inventory-information-heavy-open-scope": "65b4464f93c21e3e3f13e5b6439f6f1c96e9663da024456f68d31a0354f813e1",
+          "inventory-information-heavy-open-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-open-views": "116fb4f2db9a0fb735c758419c451f8c22c1909489761c03e0b456607fb983e4",
+          "inventory-information-heavy-select-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-select-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-select-views": "c7f84d4671459820e78cd3457c53e0d78262b9f535c0fa298ade24e9431497c0",
+          "inventory-information-heavy-search-scope": "2995575a176bcc07a826e7e0d6b68cd42612691828e8e4adee3008e1f84fa76a",
+          "inventory-information-heavy-search-buffers": "1306dc1beee57823ade25ef65c84623879c822fb998cfd5d09fb4d491d6bb41f",
+          "inventory-information-heavy-search-views": "844ac5da2ddcde258b01164c5b7834120c2cbf1c7028f96a5c9f11ca3ffe9385",
+          "inventory-information-heavy-filter-scope": "c95a3dc3063044db56efdc591c4f42cda8efef7d5fbb04aea4883a4d81042f1f",
+          "inventory-information-heavy-filter-buffers": "84aac054a92f5b4b3a9140f4fc8ad8803b0b8635b2bd1946f4efd0ad985d2c59",
+          "inventory-information-heavy-filter-views": "68b15337e3cd4e8cc75dfb51c484c24b5c814b04bedad4db331db8702eb66a6a",
+          "inventory-information-heavy-clear-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-clear-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-clear-views": "8507458ebfa9ce066eb0eedc1b8b3d68853f2e53d68ba1640ccdf3003a90b316",
+          "inventory-information-heavy-sort-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-sort-buffers": "8046f479c813fed459748d3795d28c0199cce90a2621494b65bcc7025d901736",
+          "inventory-information-heavy-sort-views": "ef654868670f9912e8f95110298ef2d2deb820a590c5c5527ba9c4205db3a7d5",
+          "inventory-information-heavy-filtered-scope": "2995575a176bcc07a826e7e0d6b68cd42612691828e8e4adee3008e1f84fa76a",
+          "inventory-information-heavy-filtered-buffers": "805aa099bbe990027703896129c33a560cc7b0b5c118d3640be0173943775003",
+          "inventory-information-heavy-filtered-views": "a7e397e3d27752e5b1609e5c0fe3f425f0b73f42588d596e7eda2c6611b1eaa9"
+        },
+        "counts": {
+          "inventory-information-heavy-open": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-select": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-search": [
+            3,
+            2
+          ],
+          "inventory-information-heavy-filter": [
+            40000,
+            20000
+          ],
+          "inventory-information-heavy-clear": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-sort": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-filtered": [
+            2,
+            1
+          ]
+        }
+      },
+      {
+        "label": "B1",
+        "pid": 60832,
+        "started": "2026-12-27T17:18:43.385414+00:00",
+        "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+        "driver": "b5cfc328d79de976b5744e2fb58f7e7b6fc55e08a037ff3b867f1954855f34a4",
+        "samples": {
+          "inventory-information-heavy-open": 566706300,
+          "inventory-information-heavy-select": 131252900,
+          "inventory-information-heavy-search": 242062800,
+          "inventory-information-heavy-filter": 258521300,
+          "inventory-information-heavy-clear": 340795900,
+          "inventory-information-heavy-sort": 526937800,
+          "inventory-information-heavy-filtered": 238185300
+        },
+        "checks": {
+          "inventory-information-heavy-open-scope": "65b4464f93c21e3e3f13e5b6439f6f1c96e9663da024456f68d31a0354f813e1",
+          "inventory-information-heavy-open-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-open-views": "116fb4f2db9a0fb735c758419c451f8c22c1909489761c03e0b456607fb983e4",
+          "inventory-information-heavy-select-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-select-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-select-views": "c7f84d4671459820e78cd3457c53e0d78262b9f535c0fa298ade24e9431497c0",
+          "inventory-information-heavy-search-scope": "2995575a176bcc07a826e7e0d6b68cd42612691828e8e4adee3008e1f84fa76a",
+          "inventory-information-heavy-search-buffers": "1306dc1beee57823ade25ef65c84623879c822fb998cfd5d09fb4d491d6bb41f",
+          "inventory-information-heavy-search-views": "844ac5da2ddcde258b01164c5b7834120c2cbf1c7028f96a5c9f11ca3ffe9385",
+          "inventory-information-heavy-filter-scope": "c95a3dc3063044db56efdc591c4f42cda8efef7d5fbb04aea4883a4d81042f1f",
+          "inventory-information-heavy-filter-buffers": "84aac054a92f5b4b3a9140f4fc8ad8803b0b8635b2bd1946f4efd0ad985d2c59",
+          "inventory-information-heavy-filter-views": "68b15337e3cd4e8cc75dfb51c484c24b5c814b04bedad4db331db8702eb66a6a",
+          "inventory-information-heavy-clear-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-clear-buffers": "2ac181034ff7e612be88d0df47a95f2d9b74015175c6d31bd87a476d21bfe82b",
+          "inventory-information-heavy-clear-views": "8507458ebfa9ce066eb0eedc1b8b3d68853f2e53d68ba1640ccdf3003a90b316",
+          "inventory-information-heavy-sort-scope": "d49c8e6a95ff2a8529d3be1542302d4636248c7a4bcabbec512e8f0f35395f17",
+          "inventory-information-heavy-sort-buffers": "8046f479c813fed459748d3795d28c0199cce90a2621494b65bcc7025d901736",
+          "inventory-information-heavy-sort-views": "ef654868670f9912e8f95110298ef2d2deb820a590c5c5527ba9c4205db3a7d5",
+          "inventory-information-heavy-filtered-scope": "2995575a176bcc07a826e7e0d6b68cd42612691828e8e4adee3008e1f84fa76a",
+          "inventory-information-heavy-filtered-buffers": "805aa099bbe990027703896129c33a560cc7b0b5c118d3640be0173943775003",
+          "inventory-information-heavy-filtered-views": "a7e397e3d27752e5b1609e5c0fe3f425f0b73f42588d596e7eda2c6611b1eaa9"
+        },
+        "counts": {
+          "inventory-information-heavy-open": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-select": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-search": [
+            3,
+            2
+          ],
+          "inventory-information-heavy-filter": [
+            40000,
+            20000
+          ],
+          "inventory-information-heavy-clear": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-sort": [
+            240000,
+            220000
+          ],
+          "inventory-information-heavy-filtered": [
+            2,
+            1
+          ]
+        }
+      }
+    ],
+    "rail": [
+      {
+        "label": "A1",
+        "pid": 40932,
+        "started": "2026-12-27T17:17:07.785518+00:00",
+        "project": "4e2d43c4a144bddc74a882e1700c3bc1c557a5bc2eaaa1af20aef3fedf2c6c15",
+        "driver": "f9d055c994a179ca5c4ad99d2cfef1dcc3e996022f76a5107b8a87ffd19c4ca3",
+        "samples": {
+          "rail-True-0": 381706300,
+          "rail-False-1": 41400,
+          "rail-False-2": 14200,
+          "rail-True-3": 407659000
+        },
+        "checks": {
+          "rail-True-0": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-False-1": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-False-2": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-True-3": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633"
+        },
+        "counts": {
+          "rail-True-0": 2,
+          "rail-False-1": 2,
+          "rail-False-2": 2,
+          "rail-True-3": 2
+        }
+      },
+      {
+        "label": "B1",
+        "pid": 61484,
+        "started": "2026-12-27T17:18:23.967635+00:00",
+        "project": "6843f5ac7a37b825cef5ea761e8820563c7de43daa84004bf47f8c5afa2605c1",
+        "driver": "f9d055c994a179ca5c4ad99d2cfef1dcc3e996022f76a5107b8a87ffd19c4ca3",
+        "samples": {
+          "rail-True-0": 230755900,
+          "rail-False-1": 16600,
+          "rail-False-2": 14100,
+          "rail-True-3": 246451300
+        },
+        "checks": {
+          "rail-True-0": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-False-1": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-False-2": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633",
+          "rail-True-3": "10d5179deb030456b00f9c68b433366eaa8c6987222b2db65e8e06c75f75e633"
+        },
+        "counts": {
+          "rail-True-0": 2,
+          "rail-False-1": 2,
+          "rail-False-2": 2,
+          "rail-True-3": 2
+        }
+      }
+    ]
+  }
+}

@@ -24,6 +24,39 @@ from namisync.workflows.selection import derive_execution_selection
 from _db_fixtures import file_stat, operation, plan
 
 
+@pytest.mark.parametrize("largest,width", [
+    (255, 1), (256, 2), (65535, 2), (65536, 4),
+    (2**32 - 1, 4), (2**32, 8), (2**64 - 1, 8),
+])
+def test_compact_unsigned_sequence(largest, width):
+    values = (0, largest, 1)
+    packed = projection_module.CompactUnsignedIntegers(values)
+    assert packed.byte_width == width
+    assert packed._storage == b"".join(v.to_bytes(width, "little") for v in values)
+    assert tuple(packed) == values
+    assert packed[-2] == largest and packed[::-2] == values[::-2]
+    with pytest.raises(IndexError):
+        packed[3]
+    with pytest.raises(TypeError):
+        packed[True]
+
+    source = bytearray([1, 2, 3])
+    copied = projection_module.CompactUnsignedIntegers(source, maximum=largest)
+    assert copied == projection_module.CompactUnsignedIntegers(bytes(source), maximum=largest)
+    source.clear()
+    assert copied.byte_length == 3 * width
+    assert tuple(copied) == (1, 2, 3)
+
+
+@pytest.mark.parametrize("values,maximum", [
+    ([True], None), ([1.0], 2), ([-1], 2), ([2], 1), ([2**64], None),
+    ([], 2**64), ([], True), ([], -1),
+])
+def test_compact_unsigned_rejects_invalid_values_and_bounds(values, maximum):
+    with pytest.raises(ValueError):
+        projection_module.CompactUnsignedIntegers(values, maximum=maximum)
+
+
 def test_recall_summary_counts_scan_files_not_operations_and_bounds_bytes():
     from namisync.core.models import FileRecord, MetadataSnapshot, UnsupportedRecord, UnsupportedReason
     from namisync.workflows.recall import scan_recall_summary

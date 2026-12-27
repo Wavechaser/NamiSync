@@ -970,6 +970,11 @@ and collapse state. Lookahead may read one entry beyond the 256-row window;
 it never scans an entire sibling set. Ordinals and inverse indexes remain global
 to keep arbitrary windows and deepest-visible-ancestor lookup bounded. Compact
 values own immutable bytes, not read-only aliases of mutable buffers.
+Plan, Inventory and Compare pack exact nonnegative integers in bulk.
+Each value occupies 1, 2, 4 or 8 little-endian bytes according to the
+maximum, including when the input itself is a byte sequence. Iteration
+uses a transient typed view on Windows. Individual lookups and slices
+keep their existing index and tuple semantics.
 
 For a validated N-row structure retaining R rows and exposing V rows, filtered
 or nonempty search examines at most N candidates, visits each retained ancestor

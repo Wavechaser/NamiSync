@@ -44,6 +44,24 @@ comparisons if product, fixture, driver, validator or runtime changes.
   Count native lookups, reader calls and passes independently from
   admission through last result. Compare median disk lookups at 128.
 
+### Review indexes — 2026-12-28
+
+On Windows 11 build 26300 and CPython 3.15.2, the median total for
+150,000 Compare rows fell from 1,238.84 ms (1,220.33–1,243.78) to
+588.77 ms (578.08–590.75). Orders, inverse ranks, visible buffers,
+summaries, sampled windows, anchors and details matched. One separate
+pair per 120,000/240,000-row Plan and Inventory fixture matched on
+prebuilt projections, including selection. The [cold Inventory
+interval](#cold-inventory-projection-acceptance-method) excludes these
+view operations and the changed buffer code.
+
+In a two-task registry opening the same synthetic Compare view with a
+rail refresh waiting, two sibling Setup reads took 382 and 408 ms
+before, 231 and 246 ms after. Both variants took under 0.1 ms without
+the refresh using in-memory defaults. Waiting remains observable.
+This diagnostic excludes native delivery and rendering.
+See the [comparison record](../evidence/EV-0074/README.md).
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

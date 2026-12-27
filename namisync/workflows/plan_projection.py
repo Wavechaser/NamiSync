@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from array import array
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -45,6 +47,9 @@ class SortDirection(StrEnum):
     DESCENDING = "descending"
 
 
+_UNSIGNED_FORMATS = {1: "B", 2: "H", 4: "I", 8: "Q"}
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class CompactUnsignedIntegers(Sequence[int]):
     """An immutable, random-access unsigned integer buffer."""
@@ -65,11 +70,11 @@ class CompactUnsignedIntegers(Sequence[int]):
         width = 1 if largest < 2**8 else 2 if largest < 2**16 else 4 if largest < 2**32 else 8
         if largest >= 2**64:
             raise ValueError("compact integers exceed the supported range")
-        storage = bytearray(count * width)
-        for index, value in enumerate(values):
-            start = index * width
-            storage[start : start + width] = value.to_bytes(width, "little")
-        object.__setattr__(self, "_storage", bytes(storage))
+        # Pass an iterator so byte sequences supply integers, never raw storage.
+        storage = array(_UNSIGNED_FORMATS[width], iter(values))
+        if sys.byteorder != "little":
+            storage.byteswap()
+        object.__setattr__(self, "_storage", storage.tobytes())
         object.__setattr__(self, "byte_width", width)
         object.__setattr__(self, "_count", count)
 
@@ -93,8 +98,9 @@ class CompactUnsignedIntegers(Sequence[int]):
         return int.from_bytes(self._storage[start : start + self.byte_width], "little")
 
     def __iter__(self) -> Iterator[int]:
-        for index in range(self._count):
-            yield self[index]
+        if sys.byteorder != "little":
+            return (self[index] for index in range(self._count))
+        return iter(memoryview(self._storage).cast(_UNSIGNED_FORMATS[self.byte_width]))
 
 
 @dataclass(frozen=True, slots=True)
