@@ -1447,6 +1447,45 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0519"></a>
+
+- MINOR - OPEN (2026-12-27). Adoption eligibility conflation. Compare two
+  identical folders with recording on when neither side has a checksum,
+  then select Adopt checksums. The dialog says "No matching files" and
+  "0 eligible", though every file matches. It says the same after
+  Baseline on one side, until Rescan. Cause: the dialog receives only
+  the eligible counts and words zero as no match. It cannot tell missing
+  checksums or a newer scan from different files, and names no next
+  step. Nothing is written. Reproduced in the headed source build.
+
+<a id="bug-0518"></a>
+
+- MODERATE - OPEN (2026-12-27). Adoption refusal conflation. Review an
+  adoption, let another process hold the ledger for maintenance, then
+  select Adopt. The page says "Adoption outcome unknown. Check Inventory
+  before trying again." Nothing was written and no History row exists.
+  Cause: `commit_adoption` in `runtime.py` drops the reviewed selection,
+  then fails to take the ledger claim. The page's catch words every
+  error as unknown, including refusals raised before the commit starts.
+  A new review after the hold works. Reviewing under the same hold also
+  fails without naming maintenance. A commit that may have reached SQLite
+  must keep the unknown wording. Compare [BUG-0522](#bug-0522).
+
+<a id="bug-0517"></a>
+
+- MODERATE - OPEN (2026-12-27). Storage listing failure conflation. A
+  readable folder says "This folder no longer exists or can't be read",
+  lists no files and disables Compare folder. Reproduce with one file
+  whose name NamiSync cannot represent, such as `nul` created through a
+  `\\?\` path (Rescan does not help), or by delaying a listing past its
+  3 s limit. Cause: `StorageSnapshot.listing` turns every `OSError` and
+  `ValueError`, its own timeout included, into `unavailable`.
+  `StorageReview` then keeps the failed listing until the focus changes,
+  so sorting does not retry. Dropping an incomplete listing is intended.
+  The stated reason is false. The delay was injected. A first read of
+  31,310 entries in `C:\Windows\WinSxS` took 2.31 s beside other probes,
+  then 0.32 to 0.39 s.
+
 <a id="bug-0515"></a>
 
 - MODERATE - FIXED (2026-12-27). Scan replacement wait race.
@@ -1731,6 +1770,32 @@ entries to fit a batch; use explicit record offsets/limits.
   both gestures across a second read, reopening and the exact save patch.
 
 ### Setup folder admission
+
+<a id="bug-0522"></a>
+
+- MODERATE - OPEN (2026-12-27). Inventory start refusal conflation. Create
+  an inventory of a folder that contains NamiSync's own data. The page says
+  "Outcome unknown" and asks the user to close and reopen NamiSync, though
+  the start was refused before any work. Cause: `_classify_start_failure`
+  in `drain.py` has no case for `DatabaseLocationError`, so it becomes the
+  generic start failure and reaches the page as `internal_error`. The page
+  must treat that as uncertain. The refusal itself is correct. Reproduced
+  at `6d4fa39b` and, before Segment D, at `9ed1aedb`. Sync was not tried.
+  [BUG-0520](#bug-0520) loses its reason in the same classifier.
+
+<a id="bug-0520"></a>
+
+- MODERATE - OPEN (2026-12-27). Comparison refusal reason loss. With
+  recording on, a folder that contains NamiSync's own data is refused with
+  "Couldn't start the comparison. Check both folders and try again."
+  The folders are fine and recording off works. When a folder is gone,
+  Rescan or a reopened comparison says only "This task could not be
+  started again." Cause: `_classify_start_failure` in `drain.py` turns
+  both errors into the generic start failure, and `start_comparison`
+  adds no refusal of its own. Storage keeps its reason through
+  `StorageLocationUnavailable`. No scan starts and the earlier result
+  stays. A user profile or system drive should trigger the first case
+  (inferred, tested on a fixture). Compare [BUG-0522](#bug-0522).
 
 <a id="bug-0496"></a>
 
@@ -2714,6 +2779,18 @@ entries to fit a batch; use explicit record offsets/limits.
   not retained (reproducer working copy: `build/gui-tuning/halo-10bit/`).
 
 ### Application task lifecycle
+
+<a id="bug-0521"></a>
+
+- MINOR - OPEN (2026-12-27). Saved comparison identity omission. After a
+  restart, each saved comparison card shows "Source: -" and "Target: -"
+  until it is selected, so several look the same. Once opened, it shows A
+  and B with their paths. Cause: the task list record carries no folder
+  paths, and the card chooses its labels from a Setup it has not read.
+  The saved paths are intact. The first card is read at startup, so
+  one saved task alone hides this. Saved Sync cards use the same record
+  and probably show no paths either (inferred). Found by reopening two
+  comparisons and one Storage task.
 
 <a id="bug-0512"></a>
 
