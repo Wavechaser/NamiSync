@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D5 are complete. D6 is active.
+Segment D is open. D1–D6 are complete.
 D7–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1028,7 +1028,6 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
-D5 and D8 can start independently.
 
 **Desktop delivery.** Complete the user journey in each feature row. Reuse
 Plan and the existing desktop controls. Check keyboard access, forced colors
@@ -1054,8 +1053,7 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   [metadata workflow](WORKFLOWS.md#folder-comparison) shipped in `bb50067c`.
   Review covered release, replacement, unreadable roots, stale views and
   ledger-free operation. 11,902 ordinary tests passed with six skips,
-  along with 28 private journeys and 13 import contracts. D6 reuses
-  the [scan cases](#shared-by-d2-and-d6).
+  along with 28 private journeys and 13 import contracts.
 - **M2-D3 Record a comparison by choice** (complete, 2026-12-26).
   [Optional Inventory writes](WORKFLOWS.md#recording-a-comparison) and
   [one Comparison run per recorded pair](HISTORY.md#recorded-comparisons)
@@ -1083,41 +1081,17 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   for D6. The study shipped in `7bf3f189` after independent diff and
   integrated reviews. No product changes. Block clones, deduplication and
   cloud files were unavailable.
-- **M2-D6 Inspect folder and volume totals** (active, accepted 2026-12-27).
-  D1 and D5 are complete. Deliver a read-only
-  walk, aggregate tree and flat table. Test custody, cancellation, trash,
-  temps, unreadable areas, the Windows exclusion and volume remainder.
-  Exercise both walls, subtree sorting, drift, a replaced folder and
-  vanished Back targets. Show an indeterminate space bar during a volume
-  scan. No ledger, History run or recents.
-  - **Accepted 2026-12-27.** Use a dedicated read-only scanner walk with listing
-    sizes and a small freshness disclosure. Preserve
-    cloud file metadata despite the probe's broader reparse exclusion.
-    Keep Cancel and Rescan. Count up to 100,000 directories including the root and
-    unreadable folders before retaining or queueing them. Refuse an excess
-    scan without a partial tree. This accommodates over twice the observed
-    directory population at less than half the modeled 250,000-folder peak.
-    Keep full listings through 32,768 direct entries (above the observed
-    25,447). Beyond that retain all snapshot folders and the largest 4,096
-    files, sixteen full windows, with omitted totals. Only a completed
-    enumeration can establish those totals and ranks. Exercise the transition
-    with unordered entries and ties. The user confirmed the “other files”
-    wording and the same listing source on focus. Document Sync's distinct
-    freshness requirement and cover hard-link writes without changing Sync.
-  - **Delivery.** One integrated change. Scanner owns listing observations,
-    root and descendant checks and directory admission. Storage workflow
-    and runtime own custody, snapshot, focused listing, totals and disposal.
-    Task port, service and web drain reuse Browse replacement. Web commands,
-    review and bridge own bounded gestures and windows. Setup, task, panel,
-    volume and table assets own interaction and text. Update direct fixtures,
-    scanner, workflow, interface, browser and installed Browse tests and the
-    corresponding component, feature, defense, test and release notes.
-  - **Gate.** Exercise the cases above and [shared scan cases](#shared-by-d2-and-d6)
-    through normal entry points. Challenge snapshot isolation with delayed
-    replies and folder swaps, count bounds before retention, and check both
-    window sizes, keyboard and forced colors. Pass ordinary tests, import
-    contracts, installed private journeys and independent diff and integrated
-    review. No D7–D9, sync scan, schema or release changes. Apply SCOPE stops.
+- **M2-D6 Inspect folder and volume totals** (complete, 2026-12-27).
+  [Storage review](DESKTOP_UI.md#storage-review), the [read-only workflow](WORKFLOWS.md#disk-usage)
+  and [listing limits](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
+  shipped in `83ae8e7c`. The user confirmed listing sizes with a brief
+  freshness note and the D5 limits. No ledger, History or recents.
+  Independent diff and command reviews passed. The ordinary suite passed
+  12,002 cases with six skips and one stale CLI catalog count, corrected
+  and verified in its 12-test module. All 446 affected cases passed after
+  the final wording and Sync hard-link test. All 13 import contracts and 29
+  installed private journeys passed. Volume accounting and cloud attributes
+  used fixtures. No chart, shell actions or restart recovery.
 - **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
   to the left of the location and table card. Check shared hover, folder
   navigation, totals and remainder, keyboard access, narrow windows,
@@ -1135,16 +1109,6 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   and Send to Sync. Check shell actions across views. No automatic scan,
   file content read, ledger update, recent entry or replay of an adoption
   confirmation on restore.
-
-#### Shared by D2 and D6
-
-The first scan to land owns rail admission, replacement and release.
-The other reuses it and repeats the cases with
-its own workflow. Exercise a full rail, Back without submission, resubmission
-during a scan, a refused start, a lost reply and bulk controls. B9 currently
-requires the old session to be released before replacement. Cancel and
-observe release before admitting a successor. Never discard the previous
-snapshot on a refused admission.
 
 ### Release
 

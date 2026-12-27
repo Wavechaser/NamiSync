@@ -5,22 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Storage D5–D6 — 2026-12-27, against `7bf3f189`
+## M2 Storage D6 — 2026-12-27, against `83ae8e7c`
 
-**Done** — The user accepted D5 and D6. D5 closed with the
-[disk usage study](PERFORMANCE.md#disk-usage-study). No product changes.
+**Done** — [D5 and D6](M2_PLAN.md#segment-d--look-before-syncing) are
+complete. [Storage](DESKTOP_UI.md#storage-review) scans local folders and
+drives. Listing sizes may lag writes. The user confirmed the D5 limits.
 
-**Verified** — Two authorized F: walks, disposable NTFS fixtures, synthetic
-retention cases, independent diff and integrated reviews, plan rendering
-(139 checkpoints), link and diff checks. Temporary probes and output removed.
+**Verified** — Independent diff and command reviews, 13 import contracts
+and 29 installed private journeys passed. Ordinary tests had 12,002
+passes, six skips and one CLI catalog count failure. After updating that
+test, its entire module passed (12 cases). Another 446 focused cases
+passed after the last edits, including the native Sync hard-link check.
+The installed Storage journey
+covered both sizes, forced colors, keyboard travel and replacement.
 
-**Next** — [D6](M2_PLAN.md#segment-d--look-before-syncing) awaits the user's
-size and scale decisions. A closed hard-link write left the other name's
-listing stale. Decide between listing with disclosure and per-file stat,
-and confirm the proposed limits. Then expand D6 against the current checkout.
+**Next** — No later row authorized. D7's proposed chart shares the
+focused folder and navigation. D8 and D9 remain separate.
 
-**In flight** — No task-owned worktrees, edits or pending reviews. The
-separate D1 hardware investigation belongs to its originating thread.
+**In flight** — No D6 work, branches or pending reviews. The separate
+D1 hardware investigation belongs to its originating thread.
 
-**Not verified** — Block clones, deduplication and online-only files.
-No D6 implementation, product suites or release gates ran.
+**Not verified** — No product walk of a user's drive or physical removal.
+Volume accounting, Windows exclusion and cloud markers used fixtures.
+No native Mica contrast assessment or release gates.
