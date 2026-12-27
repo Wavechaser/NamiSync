@@ -1483,6 +1483,10 @@ and opposing marker; disabled GrayText; focus stays visible. Current selection i
 explicit aria-current/selected, not inferred from running state.
 
 Cards show current status digest, or a [finding that still stands](#findings-that-stand), rather than visible Task N, brief status detail, source/target paths or -, and progress; internal ID is unchanged.
+Restored cards show their [saved folder labels](BRIDGE.md#implemented-command-map)
+before selection, without opening Setup or probing drives. Sync uses
+Source and Target, comparisons use A and B, and Inventory and Storage
+show only Folder. A loaded Setup supplies the full display text.
 Labels reserve 3.5 em tracks with 2 px gaps, detail/path/progress end 18 px inside
 the right edge below close, with equal progress spacing. Subject-only activity never
 invents a source→target pair. Ready Plan progress is inert, planning indeterminate,

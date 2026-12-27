@@ -19,8 +19,8 @@ full record.
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
 D1–D9 are complete. Segment D stays open at the user's request for
 integrated review, possible optimizations and bug fixes. Its
-[second review](#segment-d--look-before-syncing) logged BUG-0517 to
-BUG-0522, all open. The shared
+[second review](#segment-d--look-before-syncing) led to D10, the final
+corrections before closure. The shared
 [switch contrast issue](BUGS.md#bug-0513) is for later review.
 G25 and release remain proposed.
 
@@ -1087,9 +1087,19 @@ No common state across the two owners. Keep task admission, command
 recovery, shell checks and non-Browse controls unchanged.
 
 2026-12-27 second integrated review pause, at `6d4fa39b`. The review found no
-data loss, unauthorized write or false success. No correction has started.
-Validation at `9e4c2dd7` confirmed all six findings. The corrections below
-are proposals for the user to accept.
+data loss, unauthorized write or false success. Validation at `9e4c2dd7`
+confirmed all six findings. The user accepted the corrections below and
+requested closure after review.
+
+- **M2-D10 Final Browse corrections** (active, accepted 2026-12-27). Four commits
+  cover start refusals (0520/0522), adoption (0518/0519), Storage listings
+  (0517) and restored cards (0521). Each includes its affected workflow or
+  presentation owner, bridge, desktop and direct tests and documentation.
+  Keep the database guards, scope and one-use adoption, listing bounds,
+  task recovery format and lazy Setup reads. No changes to Sync effects,
+  other open issues or D1 hardware. Check the cases below through focused
+  tests, independent diff and integrated review, the serial ordinary suite,
+  import contracts and installed private desktop journeys before closure.
 
 | Mechanism | Instances and consequence | Owner and proposed correction | Acceptance |
 | --- | --- | --- | --- |

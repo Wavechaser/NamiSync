@@ -215,6 +215,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "session_id": SESSION_ID,
         "session_state": "active",
         "session_released": False,
+        "folder_labels": [],
         "prior_session_id": None,
         "restore_state": None,
         "task_kind": PLAN_KIND,
@@ -273,6 +274,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "session_id": None,
             "session_state": None,
             "session_released": False,
+            "folder_labels": [],
             "prior_session_id": None,
             "restore_state": None,
             "task_kind": None,
@@ -287,7 +289,11 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         },
     })
     blank = cases[-1]["value"]
-    restored = dict(blank, task_kind=PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready")
+    restored = dict(blank, task_kind=PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready",
+                    folder_labels=["left", "right"])
+    for labels in ([], ["a"], ["a", ""], ["a", "x" * 513], ["a", 1]):
+        cases.append({"name": "bad-folder-labels", "kind": "task-summary", "expected": False,
+                      "value": dict(restored, folder_labels=labels)})
     for state in ("ready", "interrupted", "close-only", "unknown"):
         cases.append({"name": f"restored-{state}", "kind": "task-summary", "expected": True,
                       "value": dict(restored, restore_state=state)})
@@ -295,7 +301,8 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         for state in ("ready", "close-only", "unknown", "interrupted", "opening", "check"):
             cases.append({"name": f"restored-{kind}-{state}", "kind": "task-summary",
                           "expected": state in ("ready", "close-only"),
-                          "value": dict(restored, task_kind=kind, restore_state=state)})
+                          "value": dict(restored, task_kind=kind, restore_state=state,
+                                        folder_labels=["one"] if kind == "storage" else ["a", "b"])})
     for field, value in (
         ("session_id", SESSION_ID), ("request_id", REQUEST_ID), ("session_released", True),
         ("task_kind", None), ("restore_state", "lost"), ("prior_session_id", None),

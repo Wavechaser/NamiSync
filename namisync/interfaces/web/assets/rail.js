@@ -290,8 +290,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
         : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? unclosed ?? errorText ?? inventoryErrorText
           ?? (liveWarning === "" ? digest.detail : [...digest.liveWarnings.full, digest.detail].join(" "));
-      updateText(entry.sourceLabel, digest.storage ? "Folder:" : digest.browse ? "A:" : "Source:");
-      entry.target.parentNode.hidden = digest.storage;
+      updateText(entry.sourceLabel, digest.singleFolder ? "Folder:" : digest.browse ? "A:" : "Source:");
+      entry.target.parentNode.hidden = digest.singleFolder;
       updateText(entry.targetLabel, digest.browse ? "B:" : "Target:");
       updateText(entry.source, digest.sourcePath, true);
       updateText(entry.target, digest.targetPath, true);

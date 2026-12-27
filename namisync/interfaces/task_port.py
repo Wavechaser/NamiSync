@@ -70,6 +70,7 @@ from namisync.workflows.views import (
 
 
 TASK_EFFECT_CAPACITY = MAX_RECOVERY_TASKS
+_RAIL_LABEL_LIMIT = 512
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 BROWSE_KINDS = frozenset({COMPARISON_KIND, STORAGE_KIND})
@@ -185,6 +186,14 @@ class TaskSetupLocationView:
         if type(self.display) is not str or not self.display:
             raise TypeError("Setup location display must be text")
         self.display.encode("utf-8")
+
+    @property
+    def rail_label(self) -> str:
+        """Bound the aggregate list while retaining both the root and the leaf."""
+        if len(self.display) <= _RAIL_LABEL_LIMIT:
+            return self.display
+        half = _RAIL_LABEL_LIMIT // 2
+        return self.display[:half - 1] + "…" + self.display[-half:]
 
 
 def released_run_facts(
@@ -419,6 +428,7 @@ class TaskSummaryView:
     mismatch_cleared: bool | None = None
     prior_session_id: str | None = None
     restore_state: str | None = None
+    folder_labels: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -460,6 +470,16 @@ class TaskSummaryView:
             raise ValueError("released task requires terminal session truth")
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
             raise ValueError("task summary kind is invalid")
+        if type(self.folder_labels) is not tuple:
+            raise TypeError("task folder labels must be a tuple")
+        if self.folder_labels or self.restore_state is not None:
+            count = 1 if self.task_kind in (INVENTORY_KIND, STORAGE_KIND) else 2
+            if self.task_kind is None or len(self.folder_labels) != count:
+                raise ValueError("task folder labels do not match the task kind")
+            for label in self.folder_labels:
+                if type(label) is not str or not 0 < len(label) <= _RAIL_LABEL_LIMIT:
+                    raise ValueError("invalid task folder label")
+                label.encode("utf-8")
         if self.task_kind in BROWSE_KINDS or self.session_kind in BROWSE_KINDS:
             if (self.restore_state not in (None, "ready", "close-only")
                     or self.task_kind not in BROWSE_KINDS

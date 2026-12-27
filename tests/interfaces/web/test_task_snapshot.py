@@ -33,7 +33,8 @@ ATTEMPT_B = "b" * 32
 
 
 def test_interrupted_task_has_no_session_or_progress_authority():
-    task = TaskSummaryView(TASK, None, None, False, "sync-plan", prior_session_id=SESSION, restore_state="interrupted")
+    task = TaskSummaryView(TASK, None, None, False, "sync-plan", prior_session_id=SESSION,
+                           restore_state="interrupted", folder_labels=("left", "right"))
     assert task.session_id is task.session_state is task.execution_session_id is None
     for change in (dict(session_id=SESSION, session_state="active"), dict(session_released=True),
                    dict(request_id=ATTEMPT_A), dict(execution_session_id=SESSION)):

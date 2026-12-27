@@ -903,6 +903,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   let title = "New task";
   let state = "new";
   const browse = form?.mode === "browse" ? form.browse : null;
+  const labels = record.folderLabels(task);
   const restored = record.restoreState(task);
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
@@ -1039,10 +1040,13 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   return Object.freeze({
     title, state, kind, warnings, advice, line, earlier, liveWarnings: live, detail,
-    browse: Boolean(browse), storage,
-    sourcePath: pathValue(storage ? form?.setup.root?.display ?? browse?.storage
-      : form?.setup?.task_kind === "comparison" ? form.setup.source.display : browse?.a ?? summary?.source_path ?? form?.source?.text),
-    targetPath: pathValue(form?.setup?.task_kind === "comparison" ? form.setup.target.display : browse?.b ?? summary?.target_path ?? form?.target?.text),
+    browse: Boolean(browse) || record.taskKind(task) === "comparison",
+    singleFolder: storage || record.taskKind(task) === "inventory" || form?.mode === "inventory",
+    sourcePath: pathValue(storage ? form?.setup.root?.display ?? browse?.storage ?? labels?.[0]
+      : form?.setup?.task_kind === "comparison" ? form.setup.source.display
+        : browse?.a ?? summary?.source_path ?? form?.source?.text ?? labels?.[0]),
+    targetPath: pathValue(form?.setup?.task_kind === "comparison" ? form.setup.target.display
+      : browse?.b ?? summary?.target_path ?? form?.target?.text ?? labels?.[1]),
     progress,
   });
 }

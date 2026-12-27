@@ -3740,7 +3740,13 @@ def test_br_g_32_public_view_enum_manifest_matches_manual_witnesses() -> None:
 
 
 def test_reopened_summary_has_a_prior_identity_and_no_live_or_review_state():
-    row = TaskSummaryView(TASK_ID, None, None, False, PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready")
+    label = TaskSetupLocationView("a" * 260 + "📂" * 260).rail_label
+    assert label == "a" * 255 + "…" + "📂" * 256
+    row = TaskSummaryView(TASK_ID, None, None, False, PLAN_KIND, prior_session_id=SESSION_ID,
+                          restore_state="ready", folder_labels=(label, "right"))
+    for invalid in ((), ("a",), ("", "b"), (label + "a", "b")):
+        with pytest.raises(ValueError):
+            replace(row, folder_labels=invalid)
     for field, value in (
         ("session_id", SESSION_ID), ("request_id", "9" * 32), ("session_released", True),
         ("task_kind", None), ("restore_state", "lost"), ("prior_session_id", None),
@@ -3752,7 +3758,8 @@ def test_reopened_summary_has_a_prior_identity_and_no_live_or_review_state():
 
 @pytest.mark.parametrize("kind", ["storage", "comparison"])
 def test_reopened_browse_summary_has_no_session_or_unknown_outcome(kind):
-    row = TaskSummaryView(TASK_ID, None, None, False, kind, prior_session_id=SESSION_ID, restore_state="ready")
+    row = TaskSummaryView(TASK_ID, None, None, False, kind, prior_session_id=SESSION_ID, restore_state="ready",
+                          folder_labels=("folder",) if kind == "storage" else ("a", "b"))
     replace(row, restore_state="close-only")
     for state in ("interrupted", "unknown", "opening", "check"):
         with pytest.raises(ValueError):

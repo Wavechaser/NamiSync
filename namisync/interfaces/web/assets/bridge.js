@@ -3350,8 +3350,12 @@ function validateTaskSummary(value) {
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
       "plan_request_id", "session_kind", "execution_session_id", "predecessor", "scan_unread",
-      "check_unanswered", "mismatch_cleared", "prior_session_id", "restore_state",
+      "check_unanswered", "mismatch_cleared", "prior_session_id", "restore_state", "folder_labels",
     ]) &&
+    Array.isArray(value.folder_labels) &&
+    ((value.folder_labels.length === 0 && value.restore_state === null) ||
+      (value.task_kind !== null && value.folder_labels.length === (["inventory", "storage"].includes(value.task_kind) ? 1 : 2)
+        && value.folder_labels.every(label => isBoundedPath(label) && Array.from(label).length <= 512))) &&
     (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
     TASK_PATTERN.test(value.task_id) &&

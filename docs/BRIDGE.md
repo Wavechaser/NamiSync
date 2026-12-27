@@ -769,7 +769,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory"\|"comparison"\|"storage",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only"\|"opening"\|"check",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,folder_labels:[string],task_kind:null\|"sync-plan"\|"inventory"\|"comparison"\|"storage",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only"\|"opening"\|"check",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1255,6 +1255,14 @@ card remains until terminal release permits a later exact close to return `close
 Terminal-session release and task close remain distinct operations. The browser
 rejects stale document, navigation, and list generations before adopting task
 state.
+
+The task list carries display-only `folder_labels` from the submitted
+Setup, in source/target or A/B order for pairs. Single-folder tasks
+have one label. Tasks without a Setup have none. Restored tasks require
+their labels. Each label is at most 512 Unicode scalars, retaining both
+ends around an ellipsis for longer text. This keeps even two labels
+per slot within the aggregate response budget. The full display text
+remains in `read_setup`. Never use the labels as input to a command.
 
 On a [restored task](INTERFACES.md#reopening-saved-tasks) without a session, `task_kind`
 names the original Setup, `prior_session_id` identifies its last attempt

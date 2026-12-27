@@ -920,6 +920,7 @@ class TaskRegistry:
                 None if task.restored is None else task.restored.saved.session_id,
                 ("opening" if task.opening_failed else "check" if task.restored_check
                  else None if task.restored is None else "close-only" if task.retiring else task.restored.state),
+                tuple(folder.rail_label for folder in task.setup_folders),
             )
 
     @staticmethod

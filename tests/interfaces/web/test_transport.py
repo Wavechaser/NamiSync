@@ -920,7 +920,7 @@ def test_required_node_interactive_wrapper_is_bounded_single_attempt(tmp_path: P
         TaskSummaryView(
             f"task-{index:032x}", f"{index + 1000:032x}", "completed", True,
             PLAN_KIND, f"{index + 2000:032x}", f"{index + 3000:032x}",
-            "verify", f"{index + 4000:032x}",
+            "verify", f"{index + 4000:032x}", folder_labels=("📂" * 512, "📂" * 512),
         )
         for index in range(TASK_EFFECT_CAPACITY)
     ))

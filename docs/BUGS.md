@@ -2789,16 +2789,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0521"></a>
 
-- MINOR - OPEN (2026-12-27). Saved task identity omission. After a
-  restart, unselected Sync, Inventory, comparison and Storage cards
-  show dashes for saved folders. Comparison says Source and Target
-  until selected, then A and B. Storage says Folder throughout.
-  The task list carries the kind but no paths. The card derives its
-  comparison labels from Setup, which startup loads only for the
-  selected card. The saved paths are intact. Confirmed at `9e4c2dd7`
-  with two saved Sync plans and one task of each other kind through
-  desktop recovery and the rail renderer. The shared path omission
-  predates D by source inspection at `9ed1aedb`.
+- MINOR - FIXED (2026-12-27). Saved task identity omission. Before
+  selection, restored Sync, Inventory, comparison and Storage cards
+  showed dashes. Comparison used Source and Target until Setup loaded.
+  The task list omitted the folders, and only the selected task read
+  Setup. The shared omission predates D by inspection at `9ed1aedb`.
+  The list now carries bounded display labels from the saved Setup.
+  The rail uses the task kind immediately. Recovery, all four unselected
+  card types and a full task list with long Unicode labels are covered.
 
 <a id="bug-0512"></a>
 

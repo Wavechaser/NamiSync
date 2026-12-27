@@ -353,6 +353,7 @@ def test_browse_reopens_only_submitted_setup_and_replaces_across_cards(tmp_path,
             assert [(row.task_id, row.prior_session_id) for row in rows] == [
                 (run.task_id, run.session_id) for run in (first, off)
             ]
+            assert [row.folder_labels for row in rows] == [(shown, str(b)), (str(b), str(a))]
             for row in rows:
                 assert row.restore_state == "ready" and row.task_kind == "comparison"
                 assert row.session_id is row.request_id is None
@@ -377,6 +378,7 @@ def test_browse_reopens_only_submitted_setup_and_replaces_across_cards(tmp_path,
     with _recovery_desktop(tmp_path) as (service, registry, store):
         row, = registry.list_tasks().tasks
         assert row.task_kind == "storage" and row.prior_session_id == storage.session_id
+        assert row.folder_labels == (str(b),)
         assert row.predecessor.run_token == first.request_id
         setup = registry.read_task_setup(row.task_id)
         assert setup.root.display == str(b) and not setup.can_edit and not setup.record

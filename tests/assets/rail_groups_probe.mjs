@@ -148,6 +148,28 @@ assert.deepEqual(TASK_GROUPS.map(([, label]) => label),
 const viewOf = (view = {}) => ({ bulkResumeAvailable: false, closeBlockReason: null, unclosedNotice: null, ...view });
 const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskLabel !== undefined);
 {
+  // The first list paints all restored cards before any Setup has been read.
+  const rail = createTaskRail(callbacks);
+  const saved = [
+    ["sync-plan", ["Left", "Right"], ["Source:", "Target:"]],
+    ["comparison", ["First", "Second"], ["A:", "B:"]],
+    ["inventory", ["Photos"], ["Folder:"]],
+    ["storage", ["Archive"], ["Folder:"]],
+  ];
+  const records = saved.map(([kind, labels]) => createTaskRecord({
+    task_id: kind, task_kind: kind, prior_session_id: SESSION, restore_state: "ready",
+    session_id: null, session_state: null, session_released: false, folder_labels: labels,
+  }, kind));
+  rail.render(records, null, null, "task", null, new Map());
+  cardsOf(rail).forEach((card, i) => {
+    const paths = walk(card).filter(node => node.classList.contains("nami-labeled-path") && !node.hidden);
+    assert.deepEqual(paths.map(row => row.children[0].textContent), saved[i][2]);
+    assert.deepEqual(paths.map(row => row.children[1].title), saved[i][1]);
+    assert.equal(records[i].attempts.start.form, null);
+  });
+  assert.equal(cardsOf(rail).length, saved.length);
+}
+{
   const rail = createTaskRail(callbacks);
   for (const [name, value, tone, group, view] of [...STATES,
     ...PAGE_FACTS.map(([name, value, tone, view]) => [name, value, tone, "attention", view])]) {

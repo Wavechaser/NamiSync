@@ -32,6 +32,7 @@ export function observeSession(task, summary) {
     sessionId: summary.session_id,
     priorSessionId: summary.prior_session_id ?? null,
     restoreState: summary.restore_state ?? null,
+    folderLabels: summary.folder_labels === undefined ? previous?.folderLabels : Object.freeze([...summary.folder_labels]),
     sessionState: state,
     sessionReleased: Boolean(same && previous.sessionReleased) || summary.session_released,
     taskKind: summary.task_kind,
@@ -208,6 +209,7 @@ export const taskLabel = (task) => task?.label;
 // The session the task last adopted.
 export const sessionId = (task) => task?.snapshot.sessionId;
 export const restoreState = (task) => task?.snapshot.restoreState ?? null;
+export const folderLabels = (task) => task?.snapshot.folderLabels;
 export const sessionKind = (task) => task?.snapshot.sessionKind;
 export const taskKind = (task) => task?.snapshot.taskKind;
 export const requestId = (task) => task?.snapshot.requestId;
