@@ -633,6 +633,23 @@ async function until(condition, label) {
   }
   throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts())}`);
 }
+// A card can name its folder before the session is released.
+async function waitForReleases(expected) {
+  const {listTasks} = await import("./bridge.js");
+  for (let reads = 1; reads <= 200; reads++) {
+    const {tasks} = await listTasks();
+    if (tasks.filter(task => task.session_released).length === expected) return;
+    await sleep(50);
+  }
+  throw new Error(`timed out waiting for ${expected} released sessions`);
+}
+// Refresh is enabled only after the page has processed the release.
+async function openReleasedScan(label, folder) {
+  card(label).click();
+  await until(() => card(label).ariaCurrent === "page"
+    && document.querySelector(".nami-inventory-review .nami-labeled-path__value")?.textContent.endsWith(folder)
+    && usable(document.querySelector('[data-action="inventory-refresh"]')), label + " ready for Refresh");
+}
 async function execute(label) {
   card(label).click();
   (await until(() => {
@@ -811,11 +828,10 @@ _CLOSE_STEPS = (
     ("smallest", 'return {resize: [1024, 640]};', None),
     ("finished", r"""
   await until(() => innerWidth <= 1024 && innerHeight <= 640, "the smallest window");
-  // A card names its folder once its session is released.
   await until(() => cards().length === 6 && ["Task 2", "Task 3", "Task 4", "Task 5"].every((label) =>
     titles()[label] === "Inventory scan completed" && card(label).querySelector(".nami-task-card__paths").textContent.includes("scan-"))
-    && titles()["Task 1"] === "Plan ready", "the finished and released scans");
-  card("Task 3").click();
+    && titles()["Task 1"] === "Plan ready", "the finished scans");
+  for (const number of [2, 4, 5, 3]) await openReleasedScan("Task " + number, "scan-" + (number - 1));
   await until(() => selected() === "Task 3" && offered("Close finished"), "the current task");
   document.querySelector('.nami-task-rail [data-filter="ready"]').click();
   return {titles: titles(), hidden: document.querySelector(".nami-task-rail__hidden").textContent};
@@ -923,6 +939,7 @@ _FULL_STEPS = (
   await execute("Task 2");
   await until(() => howMany("Waiting to start") === 122 && named(card("Task 126")) && named(card("Task 3"))
     && card("Task 1").querySelector(".nami-task-card__paths").textContent.includes("finished"), "the execution and queued scans");
+  await waitForReleases(3);  // The two ended scans and Task 3's plan.
   return {labels: labels(), titles: titles()};
 """, None),
     ("refused", r"""
@@ -966,7 +983,8 @@ _FULL_STEPS = (
     ("drained", r"""
   await until(() => howMany("Inventory scan canceled") === 121 && titles()["Task 2"] === "Execution canceled"
     && cards().slice(1, 124).every(named)
-    && recoveries().length === 2 && recoveries().every(usable), "all other releases");
+    && recoveries().length === 2 && recoveries().every(usable), "the two recoveries");
+  await waitForReleases(125);  // Only the stalled release remains on the host.
   return {offered: recoveries().map((button) => [button.ariaLabel, button.textContent,
     button.parentElement.querySelector(".nami-task-card__status").textContent])};
 """, None),
@@ -990,6 +1008,7 @@ _FULL_STEPS = (
   document.querySelector('.nami-task-rail [data-filter="all"]').click();
   await until(() => titles()["Task 126"] === "Inventory scan completed"
     && card("Task 126").querySelector(".nami-task-card__paths").textContent.includes("scan-126"), "the surviving replacement");
+  await openReleasedScan("Task 126", "scan-126");
   return {labels: labels(), titles: titles(), notice: notice()};
 """, None),
     ("created", r"""
