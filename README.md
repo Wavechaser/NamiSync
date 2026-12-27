@@ -370,9 +370,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
-[Optimization](docs/M2_PLAN.md#segment-o--optimization) proposes faster review
-indexes, History summaries, database opens and queue scheduling. It also
-proposes speeding up ordinary tests while retaining coverage. Two studies
+[Optimization](docs/M2_PLAN.md#segment-o--optimization) targets faster review
+indexes, History summaries and queue scheduling. Faster database opens
+and ordinary tests remain proposals. Two studies
 cover reopening large saved tasks and pausing when History is locked at
 Windows session end.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain

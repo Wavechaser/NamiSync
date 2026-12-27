@@ -18,6 +18,32 @@ its runtime, observer, source or workload qualifications. Measurement output is
 kept or promoted under the
 [retention policy](procedures/CLOSEOUT.md#evidence-retention).
 
+## Segment O comparisons
+
+Use the Windows x64 [reference machine](#reference-profile-and-collection)
+and project interpreter with local F: fixtures, without WebView2. Compare
+the preceding product (A) and candidate (B) in six fresh processes per
+workload, ABBAAB. Use the median of each variant's three durations and
+report ranges. Check outputs separately. These are local Tier 2 comparisons
+for [Segment O](M2_PLAN.md#segment-o--optimization) under shared-host noise.
+They cannot estimate a tail latency or guarantee speed on another host.
+Retain raw observations and a separate validator under [evidence
+retention](procedures/CLOSEOUT.md#evidence-retention). Renew affected
+comparisons if product, fixture, driver, validator or runtime changes.
+
+- O1 sums the [six Compare gestures](#comparison-view--2026-12-26)
+  once per process. Check large Plan and Inventory views separately.
+- O2 uses a warm History repository with ten finalized runs of 50,000
+  items in total (25,000 in the largest), plus incomplete, degraded and
+  pruned examples. Time the whole mixed page and the largest detail once
+  each after warm-up. Count VM steps separately with SQLite's progress
+  handler at interval one, once per read in each process. Require fewer
+  steps on both reads by median.
+- O3 uses the [queued Inventory workload](#segment-o-design-diagnostics)
+  at 8, 32, 64 and 128 tasks. Time first release through last result.
+  Count native lookups, reader calls and passes independently from
+  admission through last result. Compare median disk lookups at 128.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

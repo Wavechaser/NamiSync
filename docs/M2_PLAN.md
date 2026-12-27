@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-S32–S40 and [O1–O7 for optimization](#segment-o--optimization) are proposed.
+[O1–O5](#segment-o--optimization) are accepted. S32–S40, O6 and O7 are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1060,7 +1060,7 @@ Made existing desktop work easier to find and inspect.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
-- **Entry.** C and D are closed. Prefer O6 first so later checkpoints benefit.
+- **Entry.** C and D are closed. O6 and O7 remain proposals.
   Start product work with O1. Only O4 waits for S38. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
@@ -1073,6 +1073,13 @@ Made existing desktop work easier to find and inspect.
   compare the same workload before and after, verify equivalent results
   and renew affected gates under [TESTS](TESTS.md). Agree on the comparison
   and success criterion at row acceptance. The design timings set no limits.
+- **Accepted comparisons (2026-12-28).** Require identical outcomes and
+  lower median elapsed time for the full Compare sequence, both History
+  reads and the 128-task drain. Require fewer SQLite steps on both reads
+  and fewer native lookups at 128 tasks. Check smaller queues too. Use
+  [paired measurements](PERFORMANCE.md#segment-o-comparisons) and independent
+  review per row. Stop on lost equivalence or a failed gate. No new
+  release limits.
 
 Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 
@@ -1090,7 +1097,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   with serial evidence over three consecutive runs. Preserve worker and
   child isolation, durability, serial CI and segment close, explicit serial
   gates and headed and release checks.
-- **M2-O1 Faster review indexes** (proposed).
+- **M2-O1 Faster review indexes** (active, accepted 2026-12-28).
   Pack and iterate the shared immutable integer buffers in bulk. Start
   with [Compare](PERFORMANCE.md#comparison-view--2026-12-26) and check
   Plan and Inventory on their large fixtures. Preserve exact integer and
@@ -1099,7 +1106,12 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   search, filter and sort with identical order, anchors, visible windows
   and selection. Recheck sibling Setup reads during a rail refresh before
   considering any separate lock change. Keep the [scale gates](PRESENTATION.md#focused-scale-acceptance).
-- **M2-O2 Faster History summaries** (proposed).
+  Limit the product commit to `CompactUnsignedIntegers` in
+  `workflows/plan_projection.py`. Test its public sequence contract there
+  in the workflow tests and exercise visible sequences and the three
+  review consumers. Compare the six gestures on 150,000 rows and check
+  large Plan and Inventory views. No registry or cold projection changes.
+- **M2-O2 Faster History summaries** (active, accepted 2026-12-28).
   Avoid visiting a finalized run's events solely to count duplicates and
   rejections already recorded on that run. Check both the run list and
   individual details in `HistoryRepository`. Keep classification, physical
@@ -1107,7 +1119,10 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   and whole reads on mixed pages, including degraded and pruned runs,
   with identical summaries, links and cursors. Renew the affected
   [History measurements](PERFORMANCE.md#history-methods-and-observations).
-- **M2-O3 Share disk observations within a scheduling pass** (proposed).
+  One query change in `db/history.py` across both reads. Check History,
+  filters, pruning, CLI and bridge consumers, including a work-count
+  witness in database tests. No schema, writer or classification changes.
+- **M2-O3 Share disk observations within a scheduling pass** (active, accepted 2026-12-28).
   Start with queued Inventory tasks on the same mounted volume. Review
   the [dispatcher reader contract](DISPATCHER.md#admission-and-volume-scheduling)
   with the [workflow owner](WORKFLOWS.md#physical-disk-scheduling-keys).
@@ -1117,7 +1132,10 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   reads separately from callbacks and compare queue drain through 128 tasks.
   Check FIFO, disjoint starts, changed mounts, duplicate identities, controls
   during reads and fresh readings on later passes and Resume.
-- **M2-O4 Reassess large saved Sync reconstruction** (proposed, after S38).
+  One change across dispatcher registration and scheduling, workflow
+  disk reader and service composition. Check those owners' tests and the
+  ordinary suite. No cache beyond the pass or change to core disk policy.
+- **M2-O4 Reassess large saved Sync reconstruction** (active, accepted 2026-12-28, waiting for S38).
   Repeat the [90,000-copy comparison](PERFORMANCE.md#opening-saved-work)
   after [consolidation](#fourth-pass--consolidation-below-the-desktop).
   Separate shared decoding and validation from review construction. Measure
@@ -1127,7 +1145,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   eight seconds exploratory. Any follow-up must preserve old inputs, bounds,
   checksum and commitment checks, exact ordered recovery and the
   [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
-- **M2-O5 Decide how to pause when History is locked** (proposed).
+- **M2-O5 Decide how to pause when History is locked** (active, accepted 2026-12-28).
   Waiting for History can exceed the [three seconds available at Windows
   session end](INTERFACES.md#closing-the-desktop).
   Compare today's behavior with reserving time for recovery during confirmed
@@ -1137,6 +1155,9 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   explicit audit gaps, exact reopened results and no replay. Present the
   recovery versus audit tradeoff for a user decision before changing any
   deadline. Keep the existing uncontended exit gate.
+  Study the desktop close controller, service, dispatcher audit pump,
+  History and recovery through the pause fixture. Record the comparison
+  and decision in documentation only. No change to product or test policy.
 - **M2-O7 Reuse the reference schema on database opens** (proposed).
   For repeated ledger and History reads, build each role's immutable
   [expected topology](DATABASE.md#exact-topology-authority) lazily from
