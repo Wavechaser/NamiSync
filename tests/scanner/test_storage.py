@@ -73,6 +73,55 @@ def test_unreadable_and_linked_folders_are_retained_without_entering_links(tmp_p
         scanner.storage_root(str(chosen / "link"))
 
 
+def test_walk_checks_root_only_at_boundaries_even_on_child_failure(tmp_path, monkeypatch):
+    root = scanner.storage_root(str(tmp_path))
+    parent = tmp_path / "parent"
+    denied = parent / "denied"
+    denied.mkdir(parents=True)
+    events = []
+    admit = scanner.admit_root
+    scandir = scanner.NativeScannerBackend.scandir
+
+    def admission(authority):
+        events.append("check")
+        return admit(authority)
+
+    def listing(self, path):
+        events.append(path)
+        if path == str(denied):
+            raise PermissionError
+        return scandir(self, path)
+
+    monkeypatch.setattr(scanner, "admit_root", admission)
+    monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
+    walk = scanner.walk_storage(root, lambda: None)
+    assert events == ["check", str(tmp_path), str(parent), str(denied), "check"]
+    assert walk[2].incomplete and not walk[2].listed
+
+    events.clear()
+    list(scanner.list_storage(root, scanner.storage_chain(walk, 1), lambda: None))
+    assert events == ["check", str(parent), "check"]
+
+
+def test_walk_rechecks_ancestors_below_root(tmp_path, monkeypatch):
+    chosen = tmp_path / "chosen"
+    parent = chosen / "parent"
+    child = parent / "child"
+    child.mkdir(parents=True)
+    entries = scanner._storage_entries
+
+    def listing(root, path, check):
+        assert path != str(child)
+        yield from entries(root, path, check)
+        if path == str(parent):
+            parent.rename(tmp_path / "old")
+            child.mkdir(parents=True)
+
+    monkeypatch.setattr(scanner, "_storage_entries", listing)
+    _, parent_row, child_row = scanner.walk_storage(scanner.storage_root(str(chosen)), lambda: None)
+    assert parent_row.listed and child_row.incomplete and not child_row.listed
+
+
 def test_repeated_identity_is_not_listed_twice(tmp_path, monkeypatch):
     root = scanner.storage_root(str(tmp_path))
     (tmp_path / "alias").mkdir()

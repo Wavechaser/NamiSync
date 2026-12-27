@@ -246,10 +246,19 @@ An explicit folder scan has no such exclusion.
 The directory queue doubles as the parent-indexed census. Charge each
 directory before appending it, including the root and unreadable or redirected
 folders. Refuse the first excess over 100,000 without returning a tree.
-Recheck root and ancestor evidence before entering a queued folder. Never
-descend into a reparse directory or revisit a stable directory identity.
-An inaccessible child, enumeration gap or unknown size leaves incomplete
-coverage. A lost root or changed volume invalidates the walk.
+As in a full scan, check the root before enumeration and again before
+returning the census. At both boundaries verify the local drive, root
+chain, anchor, volume and available root directory identity. A failed
+check invalidates the walk. On exFAT there is no stable folder identity
+to compare. Another ordinary folder at the same path on the same volume
+can pass both checks. The [read-only scan policy](DEFENSE.md#21-supported-environment-and-trusted-computing-base)
+also covers transient changes between checks.
+
+Before entering each queued folder, check the components below the root
+and compare known ancestor identities. Never descend into a reparse
+directory or revisit a stable directory identity. An inaccessible child,
+enumeration gap or unknown size leaves incomplete coverage. Continue
+with siblings without rechecking the root.
 
 Use non-following directory-entry metadata alone for files in both the
 walk and the focused listing. Mixing in per-file `lstat` only on focus

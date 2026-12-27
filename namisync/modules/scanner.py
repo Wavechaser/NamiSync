@@ -55,6 +55,7 @@ from namisync.core.root_authority import (
     FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
     FILE_ATTRIBUTE_RECALL_ON_OPEN,
     FILE_ATTRIBUTE_REPARSE_POINT,
+    NativeVolumeInfo,
     RootAuthority,
     RootAuthorityError,
     RootAuthorityIssue,
@@ -370,6 +371,20 @@ def _same_logical_path(left: str, right: str) -> bool:
     return os.path.normcase(os.path.normpath(left)) == os.path.normcase(
         os.path.normpath(right)
     )
+
+
+def _scan_start_stat(backend: ScannerBackend, path: str, trusted_mount_root: str | None) -> os.stat_result:
+    observed = backend.lstat(path)
+    if (
+        trusted_mount_root is not None
+        and _same_logical_path(path, trusted_mount_root)
+        and is_directory_stat(observed)
+        and is_reparse_stat(observed)
+        and not is_placeholder_stat(observed)
+    ):
+        # Record the mounted root, not the hosting reparse entry.
+        return backend.stat(path)
+    return observed
 
 
 def _to_stat_or_warning(
@@ -695,20 +710,9 @@ class WalkingScanner:
         for absolute_start, relative_start in starting_points:
             ctx.checkpoint()
             try:
-                root_stat = self._backend.lstat(absolute_start)
-                if (
-                    not relative_start
-                    and trusted_mount_root is not None
-                    and _same_logical_path(
-                        absolute_start,
-                        trusted_mount_root,
-                    )
-                    and is_directory_stat(root_stat)
-                    and is_reparse_stat(root_stat)
-                    and not is_placeholder_stat(root_stat)
-                ):
-                    # Record the mounted root, not the hosting reparse entry.
-                    root_stat = self._backend.stat(absolute_start)
+                root_stat = _scan_start_stat(
+                    self._backend, absolute_start, None if relative_start else trusted_mount_root
+                )
             except FileNotFoundError as error:
                 if relative_start:
                     warnings.append(
@@ -1538,11 +1542,8 @@ def _windows_directory() -> str:
     return lexical_absolute_path(buffer.value)
 
 
-def _directory_identity(path: str, volume: VolumeId, *, mount: bool = False) -> FileIdentity | None:
-    backend = NativeScannerBackend()
-    observed = backend.lstat(path)
-    if mount and is_directory_stat(observed) and is_reparse_stat(observed) and not is_placeholder_stat(observed):
-        observed = backend.stat(path)
+def _directory_identity(path: str, volume: VolumeId, *, anchor: str | None = None) -> FileIdentity | None:
+    observed = _scan_start_stat(NativeScannerBackend(), path, anchor)
     if not is_directory_stat(observed) or is_reparse_stat(observed):
         raise OSError("Not an ordinary folder")
     identity = file_identity_from_stat(volume.serial, volume.fs_type, observed.st_ino)
@@ -1551,23 +1552,18 @@ def _directory_identity(path: str, volume: VolumeId, *, mount: bool = False) -> 
     return identity
 
 
-def _storage_root_identity(authority: RootAuthority) -> FileIdentity | None:
+def _admit_storage_root(authority: RootAuthority) -> tuple[NativeVolumeInfo, FileIdentity | None]:
     path = authority.logical_root
     volume_name(Path(path).anchor)  # Reject remote and redirected letters before probing the path.
     volume = admit_root(authority)
-    return _directory_identity(path, volume.volume_id,
-                               mount=_same_logical_path(path, volume.evidence.device_id))
+    return volume, _directory_identity(path, volume.volume_id, anchor=volume.evidence.device_id)
 
 
 def storage_root(path: str) -> StorageRoot:
     path = lexical_absolute_path(path)
-    drive = Path(path).anchor
-    volume_name(drive)
-    volume = admit_root(RootAuthority(path))
-    anchor = volume.evidence.device_id
-    authority = RootAuthority(path, anchor, volume.volume_id)
-    identity = _directory_identity(path, volume.volume_id, mount=_same_logical_path(path, anchor))
-    return StorageRoot(authority, identity, _windows_directory() if path == drive else None)
+    volume, identity = _admit_storage_root(RootAuthority(path))
+    authority = RootAuthority(path, volume.evidence.device_id, volume.volume_id)
+    return StorageRoot(authority, identity, _windows_directory() if path == Path(path).anchor else None)
 
 
 def storage_chain(directories: Sequence[StorageDirectory], index: int) -> list[StorageDirectory]:
@@ -1586,9 +1582,12 @@ def storage_chain(directories: Sequence[StorageDirectory], index: int) -> list[S
 def _storage_guard(root: StorageRoot, chain: list[StorageDirectory], check: Callable[[], None],
                    *, visiting: bool = False) -> tuple[str, FileIdentity | None]:
     check()
-    identity = _storage_root_identity(root.authority)
-    if identity != root.identity:
-        raise OSError("Root folder changed")
+    # The census checks its root at both ends. Each focused listing stands alone.
+    identity = root.identity
+    if not visiting or len(chain) == 1:
+        _, current = _admit_storage_root(root.authority)
+        if current != identity:
+            raise OSError("Root folder changed")
     path = root.authority.logical_root
     for directory in chain[1:]:
         check()

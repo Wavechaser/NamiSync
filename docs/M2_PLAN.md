@@ -1046,16 +1046,17 @@ suggest measuring root admission reuse before considering sort changes.
 No change to filesystem safety or validation. The separate D1 hardware
 investigation and shared styling issues stay outside this review.
 
-**Storage root investigations** (2026-12-27). Compared [confirmed
-holds](PERFORMANCE.md#storage-root-validation-experiment--2026-12-27)
-with the user's [no-hold approach](PERFORMANCE.md#storage-without-a-root-hold--2026-12-27).
-Start, end and failure checks were faster on folder-heavy trees. A
-temporary replacement could contribute to a complete result. Checking
-the drive target and root folder ID before each child caught that case
-on NTFS without blocking rename. Neither no-hold prototype preserves
-the full current root contract. Decide what drift is acceptable in the
-read-only census before implementation. Keep focused listings separate.
-Production behavior is unchanged and Segment D remains open.
+**Storage root checks** (2026-12-27). After the [hold](PERFORMANCE.md#storage-root-validation-experiment--2026-12-27)
+and [no-hold](PERFORMANCE.md#storage-without-a-root-hold--2026-12-27)
+studies, the user chose Sync's boundary checks for the read-only
+[Storage walk](SCANNER.md#disk-usage-walk), accepting the risk of
+transient swaps described in [DEFENSE §2.1](DEFENSE.md#21-supported-environment-and-trusted-computing-base).
+The walk has no hold or intermediate root probes, even on child failure.
+It shares mounted-root handling with Sync and keeps descendant checks,
+focused reads and folder limits. Scanner, workflow and Storage interface
+tests passed, including refusal before publication. A read-only exFAT
+drive scan confirmed two root checks without directory identities.
+Independent diff and workflow reviews passed. Segment D remains open.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.

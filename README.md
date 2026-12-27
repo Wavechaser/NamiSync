@@ -388,7 +388,9 @@ or press Enter on its table row to explore it. When Plan reports a space
 shortfall, **See what’s using target space** scans the displayed target
 path in a separate Storage task.
 Folder totals come from the scan. File sizes come from directory listings
-and may lag writes. Storage leaves Inventory, History and recents unchanged.
+and may lag writes. A brief drive disconnect or folder swap during a scan
+can go undetected. Rescan if the location changed. Storage leaves
+Inventory, History and recents unchanged.
 
 Right-click a file, folder or pair, or press Shift+F10, for
 [path actions](docs/DESKTOP_UI.md#path-actions). Copy works offline.

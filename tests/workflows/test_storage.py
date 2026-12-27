@@ -125,6 +125,28 @@ def test_changed_root_during_custody_wait_is_refused(runtime, tmp_path):
         runtime.get_storage("read")
 
 
+def test_root_replaced_after_child_listing_discards_census(runtime, tmp_path, monkeypatch):
+    chosen = tmp_path / "chosen"
+    child = chosen / "child"
+    child.mkdir(parents=True)
+    (child / "file").write_bytes(b"abc")
+    prepared = runtime.prepare_storage(StorageRequest("read", str(chosen)))
+    entries = scanner._storage_entries
+
+    def listing(root, path, check):
+        yield from entries(root, path, check)
+        if path == str(child):
+            chosen.rename(tmp_path / "old")
+            chosen.mkdir()
+
+    monkeypatch.setattr(scanner, "_storage_entries", listing)
+    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    assert (tmp_path / "old").exists()
+    assert result.status == SessionState.REFUSED and result.error.type_name == "FolderUnavailable"
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
 def test_cancellation_and_refusal_leave_no_snapshot(runtime, tmp_path, monkeypatch):
     (tmp_path / "sub").mkdir()
     prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))

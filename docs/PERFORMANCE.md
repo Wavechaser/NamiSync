@@ -298,10 +298,10 @@ ancestor below the root kept its nested folder out of the census.
 A folder replacement can redirect metadata reads before the final
 check. Its frequency in ordinary use is unknown. Administrative volume
 remapping falls outside the [supported environment](DEFENSE.md#21-supported-environment-and-trusted-computing-base).
-No drive was remapped. Neither no-hold variant implements the current
-[admission reuse rule](ARCHITECTURE.md#33-root-authority).
-Changing the timing of admission requires an explicit Storage policy
-decision. No production behavior or acceptance criteria changed.
+No drive was remapped. Both no-hold variants departed from the admission
+rule at `c3ed2aed`. The subsequent [Storage policy](SCANNER.md#disk-usage-walk)
+uses boundary checks alone, omitting Bracket's recheck on child failure.
+These timings describe the prototypes.
 
 ### Size observations — 2026-12-27
 

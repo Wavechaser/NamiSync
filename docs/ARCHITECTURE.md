@@ -511,6 +511,12 @@ reviewed mount and expected volume identity. It is never persisted, cached as
 fresh, fingerprinted as a separate permission, or treated as authorization for
 a later touch.
 
+The [read-only scanner](SCANNER.md#walking-rules) treats a traversal as
+one observation. It checks the root before and after traversal under
+[DEFENSE §2.1](DEFENSE.md#21-supported-environment-and-trusted-computing-base).
+This includes the Storage census. A focused listing is a new observation
+with its own checks. Descendant guards still apply within each walk.
+
 Shared core code performs no-follow component inspection, returns typed
 observations, and provides the scoped `hold_root` primitive. Entering that
 context does not admit the root: callers fully admit after acquisition, then
@@ -523,15 +529,15 @@ There is no reopened comparison handle or native identity requirement.
 The directory-access handle denies delete
 sharing, preventing root and ancestor rename or deletion while allowing changes
 inside the root. It does not prevent in-place reparse metadata changes. Before
-each access that omits repeated root admission, the consumer requires current
+each access relying on the hold, the consumer requires current
 ordinary-directory attributes through that same held handle with
 `RootHold.require_ordinary()`. Reparse/placeholder state or unavailable evidence
 refuses access under the consumer's existing error policy; it does not silently
 become fallback. This handle query does no pathname probing, and DEFENSE's
 quiescence rule still covers the check/use interval. Holds belong to the invocation, never shared
-filesystem adapters, plans, continuations or persistence. UNC, mapped network
-and unholdable roots retain per-access admission, as do roots whose normalized
-DOS final path cannot be confirmed. This does not change stored
+filesystem adapters, plans, continuations or persistence. Consumers using
+holds fall back to per-access admission for UNC, mapped network and
+unholdable roots or if the DOS final path cannot be confirmed. This does not change stored
 identity or supported filesystems. Descendant and per-item guards
 remain required. Each consumer retains its own policy and timing:
 
@@ -543,8 +549,9 @@ remain required. Each consumer retains its own policy and timing:
   corroboration.
 
 The remaining descendant path-check-to-use boundary is explicit. A prior probe
-alone never authorizes a later filesystem action; admission reuse requires both
-a live, fully admitted hold and its current attribute guard.
+alone never authorizes a later filesystem action. Outside a read-only
+scanner traversal, reuse requires both a live, fully admitted hold and
+its current attribute guard.
 
 ### 3.4 Scan and inventory types
 

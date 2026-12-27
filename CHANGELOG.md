@@ -34,9 +34,10 @@ the two folders.
 
 Investigated Storage root checks on disposable trees. Recorded timing,
 fallback behavior and the effect of keeping a folder open during a scan.
-Compared checks at scan boundaries and on child failure, including
-a temporary replacement between two successful listings. The production
-scanner is unchanged.
+Storage now checks the root at the start and end of the read-only walk,
+as Sync does. Share the scanner's mounted-root handling and keep checks
+below the root and on focused reads. [DEFENSE §2.1](docs/DEFENSE.md#21-supported-environment-and-trusted-computing-base)
+records how a temporary replacement can escape detection between checks.
 
 #### Reopen Browse tasks (2026-12-27)
 

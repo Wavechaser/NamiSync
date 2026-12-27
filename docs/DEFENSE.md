@@ -261,11 +261,22 @@ history and domain validation are unchanged. BRIDGE owns this narrow mechanism.
 Capacity and freshness are independent of this ladder. Trusted code can
 truthfully produce an excessive population, and the filesystem can change
 after valid evidence was created. Population admission therefore remains at
-every applicable rung. `RootAuthority` consumers admit under their own policies
-and either retain per-access admission or hold a local root with directory
-access and no delete sharing after full admission inside the acquired hold and
-native corroboration that its normalized DOS final path matches the logical
-root exactly, allowing drive-letter case alone. Failed or
+every applicable rung. `RootAuthority` consumers admit under their own policies.
+
+For a read-only [scanner traversal](SCANNER.md#walking-rules), including
+the Storage census, check the root chain, anchor and volume before and
+after traversal. Discard observations if either check fails. A child failure
+can leave partial coverage without triggering another root check. A brief
+disconnect or replacement that reverses between checks can go undetected.
+Metadata reads can reach a replacement and even a complete result can mix
+observations from different trees. This is a best-effort view. It grants
+no authority for a later listing, content read or filesystem change.
+
+Outside that traversal, consumers retain per-access admission or hold
+a local root with directory access and no delete sharing after full
+admission inside the acquired hold and native corroboration that its
+normalized DOS final path matches the logical root exactly, allowing
+drive-letter case alone. Failed or
 unavailable corroboration releases the hold and selects per-access admission,
 including aliases and unavailable final paths. A confirmed
 hold prevents rename/deletion but permits in-place attribute changes. Before
