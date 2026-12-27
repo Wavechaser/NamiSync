@@ -21,6 +21,14 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment S
+
+#### Reopen consolidation below the desktop (2026-12-28)
+
+Reopened Segment S with [nine proposed checkpoints](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
+for removing repeated decisions, state and test setup after C and D.
+The first three passes remain complete. No product or test changes.
+
 ### M2 Segment D
 
 #### Review Browse across tasks and restarts (2026-12-27)

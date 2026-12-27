@@ -16,8 +16,10 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-27).** Segments A, G, S, B, C and
-[D](#segment-d--look-before-syncing) are closed. G25 and release remain
+**Work order (2026-12-28).** Segment S has reopened for
+[consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
+S32–S40 are proposed. Segments A, G, B, C and
+[D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -97,10 +99,8 @@ an open bug or a gap in the schedule grants no authority.
   Report the decision, consequence, recommendation and what can still run.
   Choose an independent accepted feature first, then an explicitly accepted
   fallback. Mandatory stops end the whole run. With nothing eligible, wait.
-- **Candidates only.** A consolidation study could trace which consumers
-  independently infer scan coverage before C4. Its output is a removal
-  proposal with the behavior that would disprove it. Any refactor needs
-  separate acceptance and must finish before dependent verification.
+- **Candidates only.** The [fourth S pass](#fourth-pass--consolidation-below-the-desktop)
+  takes up the scan coverage study after C and D.
   [BUG-0378](BUGS.md#bug-0378) and [BUG-0469](BUGS.md#bug-0469) are separate
   candidates for focused fixes. The [long-path display issue](#unowned)
   could use the existing Presets treatment. Leave [Set Aside](#set-aside)
@@ -542,13 +542,16 @@ Made existing desktop work easier to find and inspect.
 
 - **Aim.** Decide each fact once. Remove competing decisions, redundant copies
   and the work needed to keep them in step.
-- **Closed** on 2026-12-20. It ran in three passes: S1 to S9 consolidated
+- **First three passes** closed on 2026-12-20. S1 to S9 consolidated
   ownership, S10 to S18 removed behaviors and test coupling that had no
   independent value, and S19 to S31 shared test setup, simplified maintenance
   and added single-file cleanup.
+- **Reopened** by the user on 2026-12-28 for a
+  [fourth pass](#fourth-pass--consolidation-below-the-desktop). S1–S31
+  retain their results and the S18 closure record.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
-mechanism was open at close.
+mechanism was open at the previous close.
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
@@ -672,6 +675,109 @@ mechanism was open at close.
   [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) own it.
 - **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20; `fb2f148a`).
   File details deletes one abandoned temporary file the same way.
+
+#### Fourth pass — Consolidation below the desktop
+
+**Entry.** C and D are closed. The design study inspected `75e1334d`.
+The user reopened S for planning. Each proposal awaits acceptance before
+implementation. The order below is suggested. Independent rows may move.
+Recheck shared files and their tests against earlier deliveries when
+expanding each row under [SCOPE](procedures/SCOPE.md#scope-and-completion).
+Finish each refactor before verifying work that depends on it.
+
+**Limits.** Keep existing owners, layers, behavior, public contracts, stored
+formats and verification gates. GUI polish, bug fixes, deferred features
+and performance tuning have separate owners. Leave the eight workflow
+registrations explicit. Pause support, disk scheduling and History depend
+on different facts, including whether a comparison records its results.
+Keep the integrity mode adapters. If a proposed deletion loses an independent
+guarantee, retain the check and bring that outcome back for a decision.
+
+**Exit.** Review the integrated changes against the accepted rows. Account
+for removed decisions, state, writers and test helpers, retained exceptions
+and size changes. Check that the surviving consumers still enforce their
+own guarantees. Run the serial ordinary suite, import contracts and affected
+installed journeys under [TESTS](TESTS.md), plus the applicable row gates.
+
+- **M2-S32 Database and CLI test fixtures** (proposed).
+  Reuse `maintenance_file_bytes` in CLI migration and completion, workflow
+  pair completion and ledger lineage tests. Share the separate main and
+  WAL snapshot used by maintenance, migration and completion. Share
+  database arguments across JSON, ledger, run scope and typed-error tests.
+  Check the affected suites with missing files, changed WAL bytes and
+  persistent claim files. Keep each test's original comparison population.
+- **M2-S33 CLI service construction** (proposed).
+  Share database path resolution, service construction and configuration
+  failure handling across Sync, location work, History, maintenance and
+  existing `_open_service` callers. B17's review threshold was crossed
+  at 16 command-specific entries out of 42 reachable errors. Keep the
+  [CLI table](COMMANDLINE.md#output-and-exit-status) and the command's
+  knowledge of its last effect. Check text and JSON exits, reasons and
+  guidance before and after writes with the typed-error and owner tests.
+  Exercise History alone without probing the default ledger. Preserve
+  the Restore file and Reset review input checks before service creation.
+- **M2-S34 Database refusals and recovery guidance** (proposed).
+  In `database_pair.py` share the conversion of newer, wrong-role and
+  copied-backup refusals for lone and paired databases. Bring CLI
+  `_check_meaning` decisions under [database guidance](INTERFACES.md#database-guidance).
+  Keep cold and live validation, SQLite checks, Reset and Restore distinct.
+  Run pair completion, migration, drift, maintenance and guidance cases.
+  A newer or misplaced peer must preclude reset advice. Check both
+  interfaces' recovery targets, pasteable commands and JSON fields.
+- **M2-S35 Scan scope and missing evidence** (proposed).
+  Canonicalize `ScanScope.selected` once after bounding raw input. Share
+  the recorder's batched exact-path missing update between PATHS and
+  SUBTREES, and Comparison's root and volume warning predicate across
+  recording modes. Keep separate judgments for planning, local listing
+  gaps, published warnings, unread status and integrity eligibility.
+  Exercise scope limits, collisions, mixed scopes and rollback across
+  batches. Incomplete scans must never infer missing rows. Check identical
+  visible warnings with different unread results, observed children below
+  partial listings and failure of the second folder after the first records.
+- **M2-S36 Operation classifications** (proposed).
+  Use core planning's `COPY_LIKE_KINDS` for logical bytes, execution
+  bounds, progress, settlement and linked Verify. Remove local copies,
+  the review alias and the executor's redundant settled-id set. Share
+  the separate MOVE, MOVE_UPDATE, TRASH and DELETE membership between
+  selection and preflight. Keep both checks and destructive confirmation
+  independent. Exercise all nine kinds, either or both sides incomplete,
+  direct preflight, missing evidence, displaced bytes and resumed progress.
+  Keep test expectations independent and pass the pinned three-run
+  [settlement gate](EXECUTOR.md#settlement-stability-gate) unchanged.
+- **M2-S37 Live execution ownership** (proposed).
+  Replace the runtime's parallel start-time and ledger maps with one
+  live record per run. Keep the reviewed commitment, first recorder
+  binding and recovered binding distinct. Share matching logic while
+  retaining checks at open, claim, cancellation and failed settlement.
+  Exercise first use, ledger replacement before and after admission,
+  pause, restart, stale release and failed-close retry. Verify that only
+  the matching run releases its state and packed plan.
+- **M2-S38 Saved work reconstruction** (proposed, after S37).
+  Remove the unused initial task return through the runtime. Keep the
+  post-repair read and separate durable and in-memory task records.
+  Reuse the unpublished execution structure when decoding paused progress.
+  Avoid reopening a mutable checkpoint solely for linked Verify progress
+  or History identity where the validated facts are already available.
+  Preserve early scope rejection, overlay validation, checksum exhaustion,
+  detached invocation state and publication order. Run the [recovery
+  cases](TESTS.md#running-installed-journeys), checkpoint and physical-byte
+  progress tests. Challenge corrupt and canceled opens, sibling changes,
+  repair and repeated cold starts. Require the same effects without replay.
+- **M2-S39 Inventory task location lookup** (proposed).
+  Share the service's post-claim location and mount lookup for Refresh
+  and ordinary integrity, including the released execution fallback.
+  Preserve their separate selection, confirmation and publication rules.
+  Check Inventory tasks and replaced-ledger cases on both task origins.
+  An old mount must never authorize a reused location id. A refused
+  check must still release and close without republishing stale evidence.
+- **M2-S40 Test coupling and observer cleanup** (proposed).
+  Share repeated executor doubles in post-copy verification. Remove
+  `SessionObserver._release_subscription` by exercising stale release
+  through the production batch path. Check failure before and after a
+  Verify result, cancellation, finish-once behavior and survival of a
+  replacement subscription. Keep process-death and repeated cold launches,
+  installed journeys and independent settlement expectations. Apply
+  [test retirement rules](TESTS.md#revising-tests) to each affected witness.
 
 ### Segment C — Work Survives The App
 
@@ -986,10 +1092,8 @@ service registration and dependencies before adding another per-kind list.
 C4 and C7 reconcile the plan request and commitment, the runtime's
 `_execution_ledger` and integrity's checkpoint. C4 checks that incomplete
 coverage still blocks destructive choices at selection and preflight.
-Consider a single descriptor for each kind and scanner-owned coverage for
-`unenumerated_directory_keys`, Inventory's local incompleteness and
-publication warnings, and the planner. A wider consolidation needs its own
-scope.
+The [fourth S pass](#fourth-pass--consolidation-below-the-desktop)
+records the disposition of the descriptor and shared coverage proposals.
 
 ### Post-C saved Sync opening
 
@@ -1313,9 +1417,6 @@ reconsidered on its own if the user brings it back.
 - **Automatic Follow's landing rate.** Before changing its policy, compare jumps
   attempted off-window with those that land during a small-file run. Repeated
   misses on a moving target could leave Follow stationary; how often is unknown.
-- **CLI error table owner** (M2-B17). The design was to be reconsidered, with the
-  owner at the service boundary, if more than a third of the mapped errors needed
-  wording by one command. The count is now 16 of 42.
 
 **Not explained or not verified.**
 

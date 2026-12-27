@@ -5,31 +5,23 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment D closure — 2026-12-27, against `f84a9421`
+## Segment S reopened — 2026-12-28, against `75e1334d`
 
-**Current state** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
-is closed. D10 fixed BUG-0517 through BUG-0522, including database
-overlap on both Sync Plan roots. Editing a saved comparison clears
-outdated refusal guidance. A lost adoption reply leaves the outcome unknown.
-NamiSync does not repeat the write.
+**Current state** — The user reopened Segment S for
+[consolidation below the desktop](M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
+S32–S40 are proposed. S1–S31 and [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
+remain complete. The design study and register update changed no code or tests.
 
-**Verified** — Independent change reviews and integrated checks passed.
-Private desktop commands exercised six saved tasks, refusal and retry,
-and scoped adoption with stale, cross-task and reused tokens. Node
-probes covered edits after refusal and preservation of uncertainty.
-The final serial suite passed 12,049 tests with six skips, all 13 import
-contracts held and all 30 installed private desktop journeys passed.
-Close during restore and Setup needed a startup retry on the final run.
-The reason for the startup failures is unknown.
+**Verified** — Reviewed the proposals against the source, direct consumers
+and existing tests. Checked register parsing, documentation links and the diff.
 
-**Next** — G25 and release remain proposed. See [Unowned](M2_PLAN.md#unowned)
-for unclassified Browse input observations. The [shared toggle](BUGS.md#bug-0513)
-and [rail styling](BUGS.md#bug-0510) remain for later review. D1 hardware
-stays with its originating thread. The earlier one-time clipboard test
-permission was used.
+**Next** — Await row acceptance before implementation. S32 is the suggested
+first row. Refresh its scope against any intervening work. G25 and release
+remain proposed. [Unowned](M2_PLAN.md#unowned) retains the Browse observations.
+D1 hardware stays with its originating thread. The earlier one-time clipboard
+test permission was used.
 
 **In flight** — None.
 
-**Not verified** — No release build, migration rehearsal or new physical
-drive checks in D10. Listing delays and faults around the checksum
-commit were simulated.
+**Not verified** — No product tests, installed journeys or benchmarks ran
+for this planning change. The previous integrated results are in D10.

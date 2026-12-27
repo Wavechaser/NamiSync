@@ -411,13 +411,16 @@ pairs. Staying open leaves tasks paused until you resume them.
 
 ### M2 Segment S
 
+Segment S has reopened for [consolidation below the desktop](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
+The proposed fourth pass covers scan evidence, execution and recovery,
+database maintenance, the CLI and test setup.
+
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
 continued after G1. [Maintenance](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
 now shares confirmation, guidance and History reporting. Backup rotation
 uses generation numbers so a clock change cannot reorder new copies.
 The Database page can delete one confirmed maintenance backup or abandoned
-temporary file at a time. [Segment S closed](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-after this work.
+temporary file at a time. This work closed the third pass.
 
 The [previous close](docs/M2_PLAN.md#segment-s--simplify-the-desktop) followed B7 and B8.
 The [test consolidation](docs/M2_PLAN.md#segment-s--simplify-the-desktop) shared browser
