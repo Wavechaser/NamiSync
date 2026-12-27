@@ -23,10 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
-#### Plan product optimization (2026-12-28)
+#### Plan product and test optimization (2026-12-28)
 
-Added [five proposed checkpoints](docs/M2_PLAN.md#segment-o--optimization)
+Added [seven proposed checkpoints](docs/M2_PLAN.md#segment-o--optimization)
 and recorded the [design measurements](docs/PERFORMANCE.md#segment-o-design-diagnostics).
+Proposed automatic coverage of volume-specific tests and reuse of reference
+schemas. [Routine verification](docs/procedures/CLOSEOUT.md#routine-verification)
+now favors the existing parallel run. Serial gates remain in force.
 Traced the pause delay under History contention. Deferred verification
 open lookahead, small-file copy batching and unbuffered source reads
 beyond M2. Product behavior is unchanged.

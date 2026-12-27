@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-S32–S40 and [O1–O5 for optimization](#segment-o--optimization) are proposed.
+S32–S40 and [O1–O7 for optimization](#segment-o--optimization) are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1057,14 +1057,16 @@ Made existing desktop work easier to find and inspect.
 
 ### Segment O — Optimization
 
-- **Aim.** Reduce waits when reviewing large results, reading History and
-  starting queued tasks. Assess the remaining costs of reopening saved work
-  and preparing for Windows session end.
-- **Entry.** C and D are closed. The [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics)
-  used `75e1334d`. Start with O1. O1–O3 and O5 can proceed independently
-  once accepted. Refresh shared owners against intervening changes.
-- **Limits.** Keep test-suite optimization, GUI polish and the three
-  [deferred backend ride-alongs](#ride-alongs-and-later) outside O.
+- **Aim.** Reduce waits for review, History, database opens, queued tasks
+  and ordinary verification. Assess the remaining costs of reopening saved
+  work and preparing for Windows session end.
+- **Entry.** C and D are closed. Prefer O6 first so later checkpoints benefit.
+  Start product work with O1. Only O4 waits for S38. Refresh the
+  [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
+  intervening changes affect comparisons.
+- **Limits.** O6 covers test execution only. Test consolidation stays with
+  S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
+  outside O.
   O4 and O5 close on decisions. A new saved format or changed audit
   policy needs separate user acceptance before implementation.
 - **Exit.** Review the accepted rows together. For each product change,
@@ -1077,6 +1079,17 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 
+- **M2-O6 Faster ordinary verification with full coverage** (proposed).
+  Automate the [routine parallel run](TESTS.md#4-ordinary-repository) for
+  checkpoint verification with isolated temporary fixtures on a fast local
+  volume. If the volume lacks 8.3 names, collect the affected test IDs from
+  actual skips and run them on a capable volume after the workers finish.
+  Report both passes together. Keep failures visible and flag missing,
+  still-skipped or unexpected results. Fall back to the ordinary location
+  when needed. Compare end-to-end time, test IDs, outcomes and skip reasons
+  with serial evidence over three consecutive runs. Preserve worker and
+  child isolation, durability, serial CI and segment close, explicit serial
+  gates and headed and release checks.
 - **M2-O1 Faster review indexes** (proposed).
   Pack and iterate the shared immutable integer buffers in bulk. Start
   with [Compare](PERFORMANCE.md#comparison-view--2026-12-26) and check
@@ -1124,6 +1137,17 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   explicit audit gaps, exact reopened results and no replay. Present the
   recovery versus audit tradeoff for a user decision before changing any
   deadline. Keep the existing uncontended exit gate.
+- **M2-O7 Reuse the reference schema on database opens** (proposed).
+  For repeated ledger and History reads, build each role's immutable
+  [expected topology](DATABASE.md#exact-topology-authority) lazily from
+  its shipped statements and reuse it within the process. Close the private
+  reference immediately. Never cache connections, instance IDs, candidate
+  catalogs or validation results. Check the full candidate and metadata
+  on every admission. Preserve statistics exceptions and frozen migration
+  checks. Exercise concurrent first use, changed and replaced databases
+  after warm-up, and refusal without writes. Compare construction counts
+  and cold and repeated open-read-close times for both roles. Measure
+  separately from O2's summary query.
 
 ### Segment S — Simplify The Desktop
 

@@ -32,6 +32,21 @@ After corrections, review the changed
 delta and affected dependencies against the prior review; do not repeat
 unchanged reviews or gates without a dependency reason.
 
+## Routine verification
+
+When a checkpoint calls for the ordinary suite, prefer the
+[12-worker run](../TESTS.md#4-ordinary-repository) unless a serial gate
+applies. Keep CI and segment close serial. Run only one suite at a time.
+
+Prefer a local volume with fast random I/O for temporary pytest fixtures.
+Use a fresh directory owned by the run and keep overrides local to its
+processes. Include `-rfEs --no-fold-skipped` to review individual
+[skips](../TESTS.md#markers-and-skips) by test ID and reason. If the volume
+lacks 8.3 names, rerun the affected IDs on a capable volume after the suite
+finishes and report both results together. If coverage cannot be reconciled,
+use the normal temporary location for the whole run. Once workers and
+children exit and diagnostics are saved, remove only the run's directory.
+
 ## Task delivery and session boundaries
 
 - Atomic commits carry matching subject docs; CHANGELOG records task delivery.
@@ -91,8 +106,8 @@ Ignored `build/` holds generated and unfinished work, for example:
 Authored material someone decides from — studies, proposals, plans — lives in
 `docs/` and moves to `docs/obsolete/` when superseded; promoted results live in
 `evidence/`. Work files go nowhere else, inside or outside the repository,
-except named deliverables and fixtures such as `dist/` or a benchmark source a
-document names.
+except [temporary pytest fixtures](#routine-verification) and named deliverables
+and fixtures such as `dist/` or a benchmark source a document names.
 
 `build/` must be clearable at any time without lasting consequence. That is a
 test that no lasting document depends on it, not a schedule: nobody clears it

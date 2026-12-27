@@ -146,9 +146,9 @@ Run it for phase integration, global fixtures or pytest configuration, the
 department routing, broad shared contracts, uncertain blast radius, and before
 considering a non-headed phase complete.
 
-The default remains serial. Use serial evidence for CI, segment close
-and any explicitly serial gate. For routine ordinary-suite verification
-the following 12-worker run is also accepted (dev extra). It passed
+Plain pytest runs serially. Use serial evidence for CI, segment close
+and any explicitly serial gate. For [routine verification](procedures/CLOSEOUT.md#routine-verification)
+prefer the following 12-worker run (dev extra). It passed
 three consecutive runs at `9a8f78a0` with the serial population in
 104–114 s versus 521 s serial. Avoid overlapping suite runs. Keep the few
 multi-second cases that need an actual row boundary, an installed build or

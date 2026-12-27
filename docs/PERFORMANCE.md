@@ -79,6 +79,18 @@ was involved.
   first. Bytes matched. This last comparison excludes verifier admission,
   hashing and recording. See [verification overlap](#verification-overlap-scope).
 
+### Reference schema reuse
+
+On 2026-12-28 at `e1145bf1`, Windows, CPython 3.15.2 and SQLite 3.53.4,
+compare repeated reads on empty local F: databases in one warm process.
+A used the checkout. B reused only the immutable expected catalog for
+each role in the probe process. Repeat ABBA three times per role with
+20 open-read-close calls per block. Median of six block means per variant,
+in milliseconds per call, was 4.19 versus 1.71 for ledger instance ID and
+5.82 versus 2.14 for History summaries. Both roles refused an extra table
+after warm-up. This isolates repeat opens and says little about first open
+or the cost of reading populated History pages.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated
