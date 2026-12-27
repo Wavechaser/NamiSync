@@ -19,7 +19,7 @@ full record.
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
 S32–S40 and [O1–O5 for optimization](#segment-o--optimization) are proposed.
-O4 follows S38. Segments A, G, B, C and
+O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
@@ -469,316 +469,6 @@ Checkpoints:
   once for the command line and once for the desktop, so no printed command acts
   on another pair. [INTERFACES](INTERFACES.md#database-guidance) owns it. Open:
   [BUG-0441](BUGS.md#bug-0441).
-
-### Segment G — GUI Polish
-
-Made existing desktop work easier to find and inspect.
-
-- **M2-G1 History and Data** (complete, 2026-12-20; `d92ca839` to `08cacba6`).
-  One entrance to History, Locations and Database
-  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
-- **M2-G2 Keyboard navigation** (complete, 2026-12-21; `49afd5df`). One Tab
-  stop for each table's row actions
-  ([DESKTOP_UI](DESKTOP_UI.md#recent-pairs-and-batches)).
-- **M2-G3 Volume identity** (complete, 2026-12-21; `3560f4a8`). Locations
-  shows the volume label and serial
-  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
-- **M2-G4 Record pages** (complete, 2026-12-21; `134c6643`). Card layout and
-  tree resize controls ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G5 Database icons** (complete, 2026-12-21; `444d09c4`). Database
-  entrance icon ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G6 Preset editing** (complete, 2026-12-21; `60f81be5`). In-place edit
-  with armed Delete ([DESKTOP_UI](DESKTOP_UI.md#presets)).
-- **M2-G7 Inline creation and feedback** (complete, 2026-12-21; `78534683`).
-  Presets save inline ([DESKTOP_UI](DESKTOP_UI.md#presets)).
-- **M2-G8 Saved ordering** (complete, 2026-12-21; `a0059f39`). A preset moves
-  within its type ([BRIDGE](BRIDGE.md#preset-values)).
-- **M2-G9 Edit handles** (complete, 2026-12-21; `25211ee7` to `63bfd1f5`).
-  Drag or keyboard reordering ([DESKTOP_UI](DESKTOP_UI.md#presets)).
-- **M2-G10 Clear buttons** (complete, 2026-12-21; `803a1f3f`). Shared clear
-  button states ([DESKTOP_UI](DESKTOP_UI.md#clear-buttons)).
-- **M2-G11 Volume identity** (complete, 2026-12-21; `3ec591c3` to
-  `ffcca25e`). Presets carry saved serials and labels
-  ([BRIDGE](BRIDGE.md#preset-values)).
-- **M2-G12 Preset presentation** (complete, 2026-12-21; `75fb13ea`). Volume
-  paths beside Sync indicators ([DESKTOP_UI](DESKTOP_UI.md#presets)).
-- **M2-G13 Gallery header** (complete, 2026-12-21; `33efc9bf`). Controls wrap
-  below the caption strip.
-- **M2-G14 Volume badges and checksums** (complete, 2026-12-21; `421b0ea6`).
-  Serial badges and monospace checksums ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G15 Active indicators** (complete, 2026-12-21; `41a580d3`). Filled
-  artwork for active settings ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G16 Preset table** (complete, 2026-12-21; `ebd09ffd` to `fcc2ffb8`).
-  Empty slots and wrapped names ([DESKTOP_UI](DESKTOP_UI.md#presets)).
-- **M2-G17 Calendar preview** (complete, 2026-12-21; `28a3a389` to
-  `06d066b0`). The gallery exercises the calendar.
-- **M2-G18 History calendar** (complete, 2026-12-21; `96e0b68b`). History
-  filters by whole local dates
-  ([DESKTOP_UI](DESKTOP_UI.md#history-page)).
-- **M2-G19 History and Data controls** (complete, 2026-12-21; `b375bc23`).
-  Several activity filters apply before paging
-  ([DESKTOP_UI](DESKTOP_UI.md#history-page)).
-- **M2-G20 Gallery layout** (complete, 2026-12-21; `3ddf1d1a`). Responsive
-  gallery grids.
-- **M2-G21 Setup selectors** (complete, 2026-12-22; `844e970a`). Editable Setup
-  has its own Sync and Integrity selector ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G22 Location search** (complete, 2026-12-22; `eec33035` to `584f1a44`).
-  Locations searches paths and volumes before paging
-  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
-- **M2-G23 Inline progress** (complete, 2026-12-22; `e2311de2`). Inline bars
-  use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
-- **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
-  selector and calendars in the gallery.
-- **M2-G25 Live checksum visibility** (proposed, after G14 and G23).
-  During Sync execution, Baseline, Verify and Rebaseline, update visible
-  checksum cells and open details from committed ledger evidence without
-  waiting for completion or manual Refresh. Target 30 seconds from commit
-  for a continuously visible row. Read only the visible window and open
-  detail, without hashing files or rebuilding the table. Check new and
-  replaced checksums on both pages during long runs, including a pause,
-  scrolling and returning to a tab. Preserve selection and Follow. Never
-  present a failed recording as a newly stored checksum.
-
-### Segment S — Simplify The Desktop
-
-- **Aim.** Decide each fact once. Remove competing decisions, redundant copies
-  and the work needed to keep them in step.
-- **First three passes** closed on 2026-12-20. S1 to S9 consolidated
-  ownership, S10 to S18 removed behaviors and test coupling that had no
-  independent value, and S19 to S31 shared test setup, simplified maintenance
-  and added single-file cleanup.
-- **Reopened** by the user on 2026-12-28 for a
-  [fourth pass](#fourth-pass--consolidation-below-the-desktop). S1–S31
-  retain their results and the S18 closure record.
-
-Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
-mechanism was open at the previous close.
-
-| Pause | Row | Mechanism | Area | Record | Acceptance test |
-| --- | --- | --- | --- | --- | --- |
-| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c closed in S5 |
-| 2026-12-17 | S9 | Native steps continue after the child reports failure | headed tests | BUG-0423 and BUG-0425 | Reviewed after the pause. A child failure during enumeration stops both picker steps |
-| 2026-12-18 | S19 | Isolated test drivers stage incomplete module graphs | browser tests | S19 | Reviewed shared staging before correction. The forced mismatch and instrumented settlement are reached |
-
-- **M2-S1 Proportionate review** (complete, 2026-12-16; `6d520b16`). Recurrence
-  counts and acceptance follow the consequence of a defect.
-  [SCOPE](procedures/SCOPE.md#recurrence-pause) owns the rules.
-- **M2-S2 Desktop responsibilities and import law** (complete, 2026-12-16;
-  `fc2cd6bf`). A static test enforces the page modules' import directions,
-  with no exceptions left after S8.
-  [ARCHITECTURE](ARCHITECTURE.md#13-desktop-module-direction) owns the
-  directions and [INTERFACES](INTERFACES.md#desktop-ownership-traces) the
-  traces.
-- **M2-S3 Execution admission and settlement** (complete, 2026-12-16;
-  `371696a1` to `4e7938fd`). Direct and desktop starts share one admission and
-  settlement, and an execution keeps its identity through Verify and release.
-  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
-- **M2-S4 Task observations and command attempts** (complete, 2026-12-16;
-  `e7b35034` to `e3ee8c47`). Task observations are read-only, and each start,
-  control, release and Close belongs to its task's attempt. An unconfirmed
-  Execute settles from the task list.
-  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
-- **M2-S5 Review reads and actions** (complete, 2026-12-16; `d89adbf2`,
-  `c10d5064`). Review holds derive from command attempts, and a refused Close
-  keeps read demand and search text.
-  [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes) owns it.
-- **M2-S6 Table intent and reviewed selection** (complete, 2026-12-16;
-  `68c7f0ab`, `40e18266`). A checkbox acts only on the admitted row and its
-  matching summary; a changed highlight asks for a new choice.
-  [PRESENTATION](PRESENTATION.md#views-windows-and-selection) owns it.
-- **M2-S7 Setup and preset actions** (complete, 2026-12-16; `cf6e2dff`,
-  `4589babf`). One owner writes presets, and a late answer reaches only the
-  editor and draft that asked.
-  [INTERFACES](INTERFACES.md#desktop-ownership-traces) and
-  [DESKTOP_UI](DESKTOP_UI.md#presets) own it. Evidence: EV-0061.
-- **M2-S8 Shell cutover** (complete, 2026-12-16; `4394bc09` to `963fa1b3`).
-  Settings, Setup, review, task and startup decisions moved out of `app.js` to
-  command modules, each with one owner.
-  [INTERFACES](INTERFACES.md#desktop-ownership-traces) lists them.
-- **M2-S9 Test simplification and first pass close** (complete, 2026-12-17;
-  `0c2a5e64` to `0ba8035f`). Live behavior checks replaced source inventories.
-  The first pass met its required size reductions.
-  [TESTS](TESTS.md#browser-witnesses) owns the witnesses.
-- **M2-S10 Cached lazy review loading** (complete, 2026-12-17; `105551a7` to
-  `bbdf9c19`). Only the visible review reads. A return reuses a confirmed window
-  and rereads evidence that can have changed.
-  [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes) owns it.
-- **M2-S11 Best-effort automatic Follow** (complete, 2026-12-17; `06043f66`). A
-  busy or obsolete automatic jump is dropped without a successor; explicit Go is
-  unaffected. [DESKTOP_UI](DESKTOP_UI.md#sorting-and-automatic-follow) owns it.
-- **M2-S12 Local travel and staged ranges** (complete, 2026-12-17; `eb0209a6`,
-  `788fea4c`). Plain travel and highlight are local to the page; only ranges use
-  the host. [PRESENTATION](PRESENTATION.md#views-windows-and-selection) owns it.
-- **M2-S13 Preset feedback and advisory availability** (complete, 2026-12-17;
-  `d4c94736`). Folder availability is a hint that never blocks an action, and
-  preset messages live as long as one editor visit.
-  [DESKTOP_UI](DESKTOP_UI.md#presets) owns it. Open:
-  [BUG-0428](BUGS.md#bug-0428).
-- **M2-S14 Task creation and rail membership** (complete, 2026-12-17;
-  `1d27d8b8`, `a438aa23`). After a removal, an unseen child task joins the rail
-  only from a fresh list, and a failed list offers a retry that creates nothing.
-  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
-- **M2-S15 Desktop observation** (complete, 2026-12-17; `2f2fb526` to
-  `d221bc78`). The page reads repeatable task snapshots that the host reduces,
-  in place of an event drain, so a stalled page loses no results. The follow-up
-  of 2026-12-18 added the 25 ms hold and automatic repair of a failed observer.
-  [BRIDGE](BRIDGE.md#task-observation-protocol) owns the protocol and
-  [PERFORMANCE](PERFORMANCE.md#s15-transport-diagnostics) the study. Evidence:
-  EV-0062, EV-0063.
-- **M2-S16 Test speed** (complete, 2026-12-18; `7b9d4ca9`, `9a8f78a0`). Routine
-  ordinary runs may use 12 workers.
-  [TESTS](TESTS.md#4-ordinary-repository) owns when.
-- **M2-S17 Test retirement** (complete, 2026-12-18; `3fa2e7ba`, `0d9e47d3`).
-  Checks that pinned spelling or structure now observe product behavior.
-  [TESTS](TESTS.md#revising-tests) owns the standard.
-- **M2-S18 Segment close** (complete, 2026-12-20; `f04bec71`, `525f7fda`,
-  `c470cdec`). The segment closed three times: on 2026-12-18 after S17 and again
-  after S22, then on 2026-12-20 after S31. Each close checked that the withdrawn
-  behaviors and their state were gone, and passed the serial suite, the import
-  contracts and the affected installed journeys. Evidence: EV-0064 (wire v7
-  timing).
-- **M2-S19 Browser probe setup** (complete, 2026-12-18; `cd11e77a`). Page probes
-  share one shell setup and one complete copy of their modules.
-  [TESTS](TESTS.md#browser-witnesses) owns it.
-- **M2-S20 Installed journey setup** (complete, 2026-12-18; `1ab2d0d7`).
-  Installed page journeys share launch, settlement and cleanup, and a failure
-  stops queued input. [TESTS](TESTS.md#headed-witnesses) owns it.
-- **M2-S21 Repeated decisions and near-copy tests** (complete, 2026-12-18;
-  `cf449939`). One exhaustive test covers Verify's statements, with separate
-  checks of each surface. [TESTS](TESTS.md#4-ordinary-repository) owns it.
-- **M2-S22 Design-token checks** (complete, 2026-12-18; `887b1a4b`). The checks
-  allow equivalent CSS grouping and still fail on a wrong state color or a
-  missing cue. [TESTS](TESTS.md#browser-witnesses) owns them.
-- **M2-S23 Database guidance** (complete, 2026-12-20; `b3bab0e7`). Desktop
-  guidance directs to `check` instead of repeating the CLI's explanations.
-  [INTERFACES](INTERFACES.md#database-guidance) owns it. Open:
-  [BUG-0441](BUGS.md#bug-0441).
-- **M2-S24 Advisory History recording** (complete, 2026-12-20; `7844a67d`).
-  Forget, Purge and Restore share one recording result.
-  [DATABASE](DATABASE.md#forget) owns it.
-- **M2-S25 Forget and Purge commands** (complete, 2026-12-20; `a4a42549`). They
-  share command admission and confirmation, with separate tokens and
-  transactions. [COMMANDLINE](COMMANDLINE.md#ledger-commands) owns it.
-- **M2-S26 Incomplete maintenance runs** (complete, 2026-12-20; `37b3e5d6`). An
-  unfinished Forget or Purge reads unknown.
-  [HISTORY](HISTORY.md#incomplete-runs) owns it.
-- **M2-S27 Desktop maintenance actions** (complete, 2026-12-20; `01f418d9`).
-  Locations and Database share confirmation and settlement.
-  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) owns it.
-- **M2-S28 Maintenance test consolidation** (complete, 2026-12-20; `f5c7799f`).
-  Guidance tests check the command, its target and the outcome, not the wording.
-- **M2-S29 Backup rotation after a clock change** (complete, 2026-12-20;
-  `f5a32202`). Backups rotate by a generation number in the name instead of the
-  clock. [DATABASE](DATABASE.md#data-protection) owns it.
-- **M2-S30 Delete a selected backup** (complete, 2026-12-20; `7f17a75e`). The
-  Database page deletes one confirmed maintenance backup.
-  [DATABASE](DATABASE.md#data-protection) and
-  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) own it.
-- **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20; `fb2f148a`).
-  File details deletes one abandoned temporary file the same way.
-
-#### Fourth pass — Consolidation below the desktop
-
-**Entry.** C and D are closed. The design study inspected `75e1334d`.
-The user reopened S for planning. Each proposal awaits acceptance before
-implementation. The order below is suggested. Independent rows may move.
-Recheck shared files and their tests against earlier deliveries when
-expanding each row under [SCOPE](procedures/SCOPE.md#scope-and-completion).
-Finish each refactor before verifying work that depends on it.
-
-**Limits.** Keep existing owners, layers, behavior, public contracts, stored
-formats and verification gates. GUI polish, bug fixes, deferred features
-and performance tuning have separate owners. Leave the eight workflow
-registrations explicit. Pause support, disk scheduling and History depend
-on different facts, including whether a comparison records its results.
-Keep the integrity mode adapters. If a proposed deletion loses an independent
-guarantee, retain the check and bring that outcome back for a decision.
-
-**Exit.** Review the integrated changes against the accepted rows. Account
-for removed decisions, state, writers and test helpers, retained exceptions
-and size changes. Check that the surviving consumers still enforce their
-own guarantees. Run the serial ordinary suite, import contracts and affected
-installed journeys under [TESTS](TESTS.md), plus the applicable row gates.
-
-- **M2-S32 Database and CLI test fixtures** (proposed).
-  Reuse `maintenance_file_bytes` in CLI migration and completion, workflow
-  pair completion and ledger lineage tests. Share the separate main and
-  WAL snapshot used by maintenance, migration and completion. Share
-  database arguments across JSON, ledger, run scope and typed-error tests.
-  Check the affected suites with missing files, changed WAL bytes and
-  persistent claim files. Keep each test's original comparison population.
-- **M2-S33 CLI service construction** (proposed).
-  Share database path resolution, service construction and configuration
-  failure handling across Sync, location work, History, maintenance and
-  existing `_open_service` callers. B17's review threshold was crossed
-  at 16 command-specific entries out of 42 reachable errors. Keep the
-  [CLI table](COMMANDLINE.md#output-and-exit-status) and the command's
-  knowledge of its last effect. Check text and JSON exits, reasons and
-  guidance before and after writes with the typed-error and owner tests.
-  Exercise History alone without probing the default ledger. Preserve
-  the Restore file and Reset review input checks before service creation.
-- **M2-S34 Database refusals and recovery guidance** (proposed).
-  In `database_pair.py` share the conversion of newer, wrong-role and
-  copied-backup refusals for lone and paired databases. Bring CLI
-  `_check_meaning` decisions under [database guidance](INTERFACES.md#database-guidance).
-  Keep cold and live validation, SQLite checks, Reset and Restore distinct.
-  Run pair completion, migration, drift, maintenance and guidance cases.
-  A newer or misplaced peer must preclude reset advice. Check both
-  interfaces' recovery targets, pasteable commands and JSON fields.
-- **M2-S35 Scan scope and missing evidence** (proposed).
-  Canonicalize `ScanScope.selected` once after bounding raw input. Share
-  the recorder's batched exact-path missing update between PATHS and
-  SUBTREES, and Comparison's root and volume warning predicate across
-  recording modes. Keep separate judgments for planning, local listing
-  gaps, published warnings, unread status and integrity eligibility.
-  Exercise scope limits, collisions, mixed scopes and rollback across
-  batches. Incomplete scans must never infer missing rows. Check identical
-  visible warnings with different unread results, observed children below
-  partial listings and failure of the second folder after the first records.
-- **M2-S36 Operation classifications** (proposed).
-  Use core planning's `COPY_LIKE_KINDS` for logical bytes, execution
-  bounds, progress, settlement and linked Verify. Remove local copies,
-  the review alias and the executor's redundant settled-id set. Share
-  the separate MOVE, MOVE_UPDATE, TRASH and DELETE membership between
-  selection and preflight. Keep both checks and destructive confirmation
-  independent. Exercise all nine kinds, either or both sides incomplete,
-  direct preflight, missing evidence, displaced bytes and resumed progress.
-  Keep test expectations independent and pass the pinned three-run
-  [settlement gate](EXECUTOR.md#settlement-stability-gate) unchanged.
-- **M2-S37 Live execution ownership** (proposed).
-  Replace the runtime's parallel start-time and ledger maps with one
-  live record per run. Keep the reviewed commitment, first recorder
-  binding and recovered binding distinct. Share matching logic while
-  retaining checks at open, claim, cancellation and failed settlement.
-  Exercise first use, ledger replacement before and after admission,
-  pause, restart, stale release and failed-close retry. Verify that only
-  the matching run releases its state and packed plan.
-- **M2-S38 Saved work reconstruction** (proposed, after S37).
-  Remove the unused initial task return through the runtime. Keep the
-  post-repair read and separate durable and in-memory task records.
-  Reuse the unpublished execution structure when decoding paused progress.
-  Avoid reopening a mutable checkpoint solely for linked Verify progress
-  or History identity where the validated facts are already available.
-  Preserve early scope rejection, overlay validation, checksum exhaustion,
-  detached invocation state and publication order. Run the [recovery
-  cases](TESTS.md#running-installed-journeys), checkpoint and physical-byte
-  progress tests. Challenge corrupt and canceled opens, sibling changes,
-  repair and repeated cold starts. Require the same effects without replay.
-- **M2-S39 Inventory task location lookup** (proposed).
-  Share the service's post-claim location and mount lookup for Refresh
-  and ordinary integrity, including the released execution fallback.
-  Preserve their separate selection, confirmation and publication rules.
-  Check Inventory tasks and replaced-ledger cases on both task origins.
-  An old mount must never authorize a reused location id. A refused
-  check must still release and close without republishing stale evidence.
-- **M2-S40 Test coupling and observer cleanup** (proposed).
-  Share repeated executor doubles in post-copy verification. Remove
-  `SessionObserver._release_subscription` by exercising stale release
-  through the production batch path. Check failure before and after a
-  Verify result, cancellation, finish-once behavior and survival of a
-  replacement subscription. Keep process-death and repeated cold launches,
-  installed journeys and independent settlement expectations. Apply
-  [test retirement rules](TESTS.md#revising-tests) to each affected witness.
 
 ### Segment C — Work Survives The App
 
@@ -1296,6 +986,75 @@ from the task list.
   independent of card labels (`f84a9421`). Close during restore and
   Setup passed on a separate startup retry.
 
+### Segment G — GUI Polish
+
+Made existing desktop work easier to find and inspect.
+
+- **M2-G1 History and Data** (complete, 2026-12-20; `d92ca839` to `08cacba6`).
+  One entrance to History, Locations and Database
+  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
+- **M2-G2 Keyboard navigation** (complete, 2026-12-21; `49afd5df`). One Tab
+  stop for each table's row actions
+  ([DESKTOP_UI](DESKTOP_UI.md#recent-pairs-and-batches)).
+- **M2-G3 Volume identity** (complete, 2026-12-21; `3560f4a8`). Locations
+  shows the volume label and serial
+  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
+- **M2-G4 Record pages** (complete, 2026-12-21; `134c6643`). Card layout and
+  tree resize controls ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G5 Database icons** (complete, 2026-12-21; `444d09c4`). Database
+  entrance icon ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G6 Preset editing** (complete, 2026-12-21; `60f81be5`). In-place edit
+  with armed Delete ([DESKTOP_UI](DESKTOP_UI.md#presets)).
+- **M2-G7 Inline creation and feedback** (complete, 2026-12-21; `78534683`).
+  Presets save inline ([DESKTOP_UI](DESKTOP_UI.md#presets)).
+- **M2-G8 Saved ordering** (complete, 2026-12-21; `a0059f39`). A preset moves
+  within its type ([BRIDGE](BRIDGE.md#preset-values)).
+- **M2-G9 Edit handles** (complete, 2026-12-21; `25211ee7` to `63bfd1f5`).
+  Drag or keyboard reordering ([DESKTOP_UI](DESKTOP_UI.md#presets)).
+- **M2-G10 Clear buttons** (complete, 2026-12-21; `803a1f3f`). Shared clear
+  button states ([DESKTOP_UI](DESKTOP_UI.md#clear-buttons)).
+- **M2-G11 Volume identity** (complete, 2026-12-21; `3ec591c3` to
+  `ffcca25e`). Presets carry saved serials and labels
+  ([BRIDGE](BRIDGE.md#preset-values)).
+- **M2-G12 Preset presentation** (complete, 2026-12-21; `75fb13ea`). Volume
+  paths beside Sync indicators ([DESKTOP_UI](DESKTOP_UI.md#presets)).
+- **M2-G13 Gallery header** (complete, 2026-12-21; `33efc9bf`). Controls wrap
+  below the caption strip.
+- **M2-G14 Volume badges and checksums** (complete, 2026-12-21; `421b0ea6`).
+  Serial badges and monospace checksums ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G15 Active indicators** (complete, 2026-12-21; `41a580d3`). Filled
+  artwork for active settings ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G16 Preset table** (complete, 2026-12-21; `ebd09ffd` to `fcc2ffb8`).
+  Empty slots and wrapped names ([DESKTOP_UI](DESKTOP_UI.md#presets)).
+- **M2-G17 Calendar preview** (complete, 2026-12-21; `28a3a389` to
+  `06d066b0`). The gallery exercises the calendar.
+- **M2-G18 History calendar** (complete, 2026-12-21; `96e0b68b`). History
+  filters by whole local dates
+  ([DESKTOP_UI](DESKTOP_UI.md#history-page)).
+- **M2-G19 History and Data controls** (complete, 2026-12-21; `b375bc23`).
+  Several activity filters apply before paging
+  ([DESKTOP_UI](DESKTOP_UI.md#history-page)).
+- **M2-G20 Gallery layout** (complete, 2026-12-21; `3ddf1d1a`). Responsive
+  gallery grids.
+- **M2-G21 Setup selectors** (complete, 2026-12-22; `844e970a`). Editable Setup
+  has its own Sync and Integrity selector ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G22 Location search** (complete, 2026-12-22; `eec33035` to `584f1a44`).
+  Locations searches paths and volumes before paging
+  ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
+- **M2-G23 Inline progress** (complete, 2026-12-22; `e2311de2`). Inline bars
+  use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
+- **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
+  selector and calendars in the gallery.
+- **M2-G25 Live checksum visibility** (proposed, after G14 and G23).
+  During Sync execution, Baseline, Verify and Rebaseline, update visible
+  checksum cells and open details from committed ledger evidence without
+  waiting for completion or manual Refresh. Target 30 seconds from commit
+  for a continuously visible row. Read only the visible window and open
+  detail, without hashing files or rebuilding the table. Check new and
+  replaced checksums on both pages during long runs, including a pause,
+  scrolling and returning to a tab. Preserve selection and Follow. Never
+  present a failed recording as a newly stored checksum.
+
 ### Segment O — Optimization
 
 - **Aim.** Reduce waits when reviewing large results, reading History and
@@ -1365,6 +1124,247 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   explicit audit gaps, exact reopened results and no replay. Present the
   recovery versus audit tradeoff for a user decision before changing any
   deadline. Keep the existing uncontended exit gate.
+
+### Segment S — Simplify The Desktop
+
+- **Aim.** Decide each fact once. Remove competing decisions, redundant copies
+  and the work needed to keep them in step.
+- **First three passes** closed on 2026-12-20. S1 to S9 consolidated
+  ownership, S10 to S18 removed behaviors and test coupling that had no
+  independent value, and S19 to S31 shared test setup, simplified maintenance
+  and added single-file cleanup.
+- **Reopened** by the user on 2026-12-28 for a
+  [fourth pass](#fourth-pass--consolidation-below-the-desktop). S1–S31
+  retain their results and the S18 closure record.
+
+Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
+mechanism was open at the previous close.
+
+| Pause | Row | Mechanism | Area | Record | Acceptance test |
+| --- | --- | --- | --- | --- | --- |
+| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c closed in S5 |
+| 2026-12-17 | S9 | Native steps continue after the child reports failure | headed tests | BUG-0423 and BUG-0425 | Reviewed after the pause. A child failure during enumeration stops both picker steps |
+| 2026-12-18 | S19 | Isolated test drivers stage incomplete module graphs | browser tests | S19 | Reviewed shared staging before correction. The forced mismatch and instrumented settlement are reached |
+
+- **M2-S1 Proportionate review** (complete, 2026-12-16; `6d520b16`). Recurrence
+  counts and acceptance follow the consequence of a defect.
+  [SCOPE](procedures/SCOPE.md#recurrence-pause) owns the rules.
+- **M2-S2 Desktop responsibilities and import law** (complete, 2026-12-16;
+  `fc2cd6bf`). A static test enforces the page modules' import directions,
+  with no exceptions left after S8.
+  [ARCHITECTURE](ARCHITECTURE.md#13-desktop-module-direction) owns the
+  directions and [INTERFACES](INTERFACES.md#desktop-ownership-traces) the
+  traces.
+- **M2-S3 Execution admission and settlement** (complete, 2026-12-16;
+  `371696a1` to `4e7938fd`). Direct and desktop starts share one admission and
+  settlement, and an execution keeps its identity through Verify and release.
+  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
+- **M2-S4 Task observations and command attempts** (complete, 2026-12-16;
+  `e7b35034` to `e3ee8c47`). Task observations are read-only, and each start,
+  control, release and Close belongs to its task's attempt. An unconfirmed
+  Execute settles from the task list.
+  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
+- **M2-S5 Review reads and actions** (complete, 2026-12-16; `d89adbf2`,
+  `c10d5064`). Review holds derive from command attempts, and a refused Close
+  keeps read demand and search text.
+  [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes) owns it.
+- **M2-S6 Table intent and reviewed selection** (complete, 2026-12-16;
+  `68c7f0ab`, `40e18266`). A checkbox acts only on the admitted row and its
+  matching summary; a changed highlight asks for a new choice.
+  [PRESENTATION](PRESENTATION.md#views-windows-and-selection) owns it.
+- **M2-S7 Setup and preset actions** (complete, 2026-12-16; `cf6e2dff`,
+  `4589babf`). One owner writes presets, and a late answer reaches only the
+  editor and draft that asked.
+  [INTERFACES](INTERFACES.md#desktop-ownership-traces) and
+  [DESKTOP_UI](DESKTOP_UI.md#presets) own it. Evidence: EV-0061.
+- **M2-S8 Shell cutover** (complete, 2026-12-16; `4394bc09` to `963fa1b3`).
+  Settings, Setup, review, task and startup decisions moved out of `app.js` to
+  command modules, each with one owner.
+  [INTERFACES](INTERFACES.md#desktop-ownership-traces) lists them.
+- **M2-S9 Test simplification and first pass close** (complete, 2026-12-17;
+  `0c2a5e64` to `0ba8035f`). Live behavior checks replaced source inventories.
+  The first pass met its required size reductions.
+  [TESTS](TESTS.md#browser-witnesses) owns the witnesses.
+- **M2-S10 Cached lazy review loading** (complete, 2026-12-17; `105551a7` to
+  `bbdf9c19`). Only the visible review reads. A return reuses a confirmed window
+  and rereads evidence that can have changed.
+  [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes) owns it.
+- **M2-S11 Best-effort automatic Follow** (complete, 2026-12-17; `06043f66`). A
+  busy or obsolete automatic jump is dropped without a successor; explicit Go is
+  unaffected. [DESKTOP_UI](DESKTOP_UI.md#sorting-and-automatic-follow) owns it.
+- **M2-S12 Local travel and staged ranges** (complete, 2026-12-17; `eb0209a6`,
+  `788fea4c`). Plain travel and highlight are local to the page; only ranges use
+  the host. [PRESENTATION](PRESENTATION.md#views-windows-and-selection) owns it.
+- **M2-S13 Preset feedback and advisory availability** (complete, 2026-12-17;
+  `d4c94736`). Folder availability is a hint that never blocks an action, and
+  preset messages live as long as one editor visit.
+  [DESKTOP_UI](DESKTOP_UI.md#presets) owns it. Open:
+  [BUG-0428](BUGS.md#bug-0428).
+- **M2-S14 Task creation and rail membership** (complete, 2026-12-17;
+  `1d27d8b8`, `a438aa23`). After a removal, an unseen child task joins the rail
+  only from a fresh list, and a failed list offers a retry that creates nothing.
+  [INTERFACES](INTERFACES.md#desktop-ownership-traces) owns it.
+- **M2-S15 Desktop observation** (complete, 2026-12-17; `2f2fb526` to
+  `d221bc78`). The page reads repeatable task snapshots that the host reduces,
+  in place of an event drain, so a stalled page loses no results. The follow-up
+  of 2026-12-18 added the 25 ms hold and automatic repair of a failed observer.
+  [BRIDGE](BRIDGE.md#task-observation-protocol) owns the protocol and
+  [PERFORMANCE](PERFORMANCE.md#s15-transport-diagnostics) the study. Evidence:
+  EV-0062, EV-0063.
+- **M2-S16 Test speed** (complete, 2026-12-18; `7b9d4ca9`, `9a8f78a0`). Routine
+  ordinary runs may use 12 workers.
+  [TESTS](TESTS.md#4-ordinary-repository) owns when.
+- **M2-S17 Test retirement** (complete, 2026-12-18; `3fa2e7ba`, `0d9e47d3`).
+  Checks that pinned spelling or structure now observe product behavior.
+  [TESTS](TESTS.md#revising-tests) owns the standard.
+- **M2-S18 Segment close** (complete, 2026-12-20; `f04bec71`, `525f7fda`,
+  `c470cdec`). The segment closed three times: on 2026-12-18 after S17 and again
+  after S22, then on 2026-12-20 after S31. Each close checked that the withdrawn
+  behaviors and their state were gone, and passed the serial suite, the import
+  contracts and the affected installed journeys. Evidence: EV-0064 (wire v7
+  timing).
+- **M2-S19 Browser probe setup** (complete, 2026-12-18; `cd11e77a`). Page probes
+  share one shell setup and one complete copy of their modules.
+  [TESTS](TESTS.md#browser-witnesses) owns it.
+- **M2-S20 Installed journey setup** (complete, 2026-12-18; `1ab2d0d7`).
+  Installed page journeys share launch, settlement and cleanup, and a failure
+  stops queued input. [TESTS](TESTS.md#headed-witnesses) owns it.
+- **M2-S21 Repeated decisions and near-copy tests** (complete, 2026-12-18;
+  `cf449939`). One exhaustive test covers Verify's statements, with separate
+  checks of each surface. [TESTS](TESTS.md#4-ordinary-repository) owns it.
+- **M2-S22 Design-token checks** (complete, 2026-12-18; `887b1a4b`). The checks
+  allow equivalent CSS grouping and still fail on a wrong state color or a
+  missing cue. [TESTS](TESTS.md#browser-witnesses) owns them.
+- **M2-S23 Database guidance** (complete, 2026-12-20; `b3bab0e7`). Desktop
+  guidance directs to `check` instead of repeating the CLI's explanations.
+  [INTERFACES](INTERFACES.md#database-guidance) owns it. Open:
+  [BUG-0441](BUGS.md#bug-0441).
+- **M2-S24 Advisory History recording** (complete, 2026-12-20; `7844a67d`).
+  Forget, Purge and Restore share one recording result.
+  [DATABASE](DATABASE.md#forget) owns it.
+- **M2-S25 Forget and Purge commands** (complete, 2026-12-20; `a4a42549`). They
+  share command admission and confirmation, with separate tokens and
+  transactions. [COMMANDLINE](COMMANDLINE.md#ledger-commands) owns it.
+- **M2-S26 Incomplete maintenance runs** (complete, 2026-12-20; `37b3e5d6`). An
+  unfinished Forget or Purge reads unknown.
+  [HISTORY](HISTORY.md#incomplete-runs) owns it.
+- **M2-S27 Desktop maintenance actions** (complete, 2026-12-20; `01f418d9`).
+  Locations and Database share confirmation and settlement.
+  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) owns it.
+- **M2-S28 Maintenance test consolidation** (complete, 2026-12-20; `f5c7799f`).
+  Guidance tests check the command, its target and the outcome, not the wording.
+- **M2-S29 Backup rotation after a clock change** (complete, 2026-12-20;
+  `f5a32202`). Backups rotate by a generation number in the name instead of the
+  clock. [DATABASE](DATABASE.md#data-protection) owns it.
+- **M2-S30 Delete a selected backup** (complete, 2026-12-20; `7f17a75e`). The
+  Database page deletes one confirmed maintenance backup.
+  [DATABASE](DATABASE.md#data-protection) and
+  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) own it.
+- **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20; `fb2f148a`).
+  File details deletes one abandoned temporary file the same way.
+
+#### Fourth pass — Consolidation below the desktop
+
+**Entry.** C and D are closed. The design study inspected `75e1334d`.
+The user reopened S for planning. Each proposal awaits acceptance before
+implementation. The order below is suggested. Independent rows may move.
+Recheck shared files and their tests against earlier deliveries when
+expanding each row under [SCOPE](procedures/SCOPE.md#scope-and-completion).
+Finish each refactor before verifying work that depends on it.
+
+**Limits.** Keep existing owners, layers, behavior, public contracts, stored
+formats and verification gates. GUI polish, bug fixes, deferred features
+and performance tuning have separate owners. Leave the eight workflow
+registrations explicit. Pause support, disk scheduling and History depend
+on different facts, including whether a comparison records its results.
+Keep the integrity mode adapters. If a proposed deletion loses an independent
+guarantee, retain the check and bring that outcome back for a decision.
+
+**Exit.** Review the integrated changes against the accepted rows. Account
+for removed decisions, state, writers and test helpers, retained exceptions
+and size changes. Check that the surviving consumers still enforce their
+own guarantees. Run the serial ordinary suite, import contracts and affected
+installed journeys under [TESTS](TESTS.md), plus the applicable row gates.
+
+- **M2-S32 Database and CLI test fixtures** (proposed).
+  Reuse `maintenance_file_bytes` in CLI migration and completion, workflow
+  pair completion and ledger lineage tests. Share the separate main and
+  WAL snapshot used by maintenance, migration and completion. Share
+  database arguments across JSON, ledger, run scope and typed-error tests.
+  Check the affected suites with missing files, changed WAL bytes and
+  persistent claim files. Keep each test's original comparison population.
+- **M2-S33 CLI service construction** (proposed).
+  Share database path resolution, service construction and configuration
+  failure handling across Sync, location work, History, maintenance and
+  existing `_open_service` callers. B17's review threshold was crossed
+  at 16 command-specific entries out of 42 reachable errors. Keep the
+  [CLI table](COMMANDLINE.md#output-and-exit-status) and the command's
+  knowledge of its last effect. Check text and JSON exits, reasons and
+  guidance before and after writes with the typed-error and owner tests.
+  Exercise History alone without probing the default ledger. Preserve
+  the Restore file and Reset review input checks before service creation.
+- **M2-S34 Database refusals and recovery guidance** (proposed).
+  In `database_pair.py` share the conversion of newer, wrong-role and
+  copied-backup refusals for lone and paired databases. Bring CLI
+  `_check_meaning` decisions under [database guidance](INTERFACES.md#database-guidance).
+  Keep cold and live validation, SQLite checks, Reset and Restore distinct.
+  Run pair completion, migration, drift, maintenance and guidance cases.
+  A newer or misplaced peer must preclude reset advice. Check both
+  interfaces' recovery targets, pasteable commands and JSON fields.
+- **M2-S35 Scan scope and missing evidence** (proposed).
+  Canonicalize `ScanScope.selected` once after bounding raw input. Share
+  the recorder's batched exact-path missing update between PATHS and
+  SUBTREES, and Comparison's root and volume warning predicate across
+  recording modes. Keep separate judgments for planning, local listing
+  gaps, published warnings, unread status and integrity eligibility.
+  Exercise scope limits, collisions, mixed scopes and rollback across
+  batches. Incomplete scans must never infer missing rows. Check identical
+  visible warnings with different unread results, observed children below
+  partial listings and failure of the second folder after the first records.
+- **M2-S36 Operation classifications** (proposed).
+  Use core planning's `COPY_LIKE_KINDS` for logical bytes, execution
+  bounds, progress, settlement and linked Verify. Remove local copies,
+  the review alias and the executor's redundant settled-id set. Share
+  the separate MOVE, MOVE_UPDATE, TRASH and DELETE membership between
+  selection and preflight. Keep both checks and destructive confirmation
+  independent. Exercise all nine kinds, either or both sides incomplete,
+  direct preflight, missing evidence, displaced bytes and resumed progress.
+  Keep test expectations independent and pass the pinned three-run
+  [settlement gate](EXECUTOR.md#settlement-stability-gate) unchanged.
+- **M2-S37 Live execution ownership** (proposed).
+  Replace the runtime's parallel start-time and ledger maps with one
+  live record per run. Keep the reviewed commitment, first recorder
+  binding and recovered binding distinct. Share matching logic while
+  retaining checks at open, claim, cancellation and failed settlement.
+  Exercise first use, ledger replacement before and after admission,
+  pause, restart, stale release and failed-close retry. Verify that only
+  the matching run releases its state and packed plan.
+- **M2-S38 Saved work reconstruction** (proposed, after S37).
+  Remove the unused initial task return through the runtime. Keep the
+  post-repair read and separate durable and in-memory task records.
+  Reuse the unpublished execution structure when decoding paused progress.
+  Avoid reopening a mutable checkpoint solely for linked Verify progress
+  or History identity where the validated facts are already available.
+  Preserve early scope rejection, overlay validation, checksum exhaustion,
+  detached invocation state and publication order. Run the [recovery
+  cases](TESTS.md#running-installed-journeys), checkpoint and physical-byte
+  progress tests. Challenge corrupt and canceled opens, sibling changes,
+  repair and repeated cold starts. Require the same effects without replay.
+- **M2-S39 Inventory task location lookup** (proposed).
+  Share the service's post-claim location and mount lookup for Refresh
+  and ordinary integrity, including the released execution fallback.
+  Preserve their separate selection, confirmation and publication rules.
+  Check Inventory tasks and replaced-ledger cases on both task origins.
+  An old mount must never authorize a reused location id. A refused
+  check must still release and close without republishing stale evidence.
+- **M2-S40 Test coupling and observer cleanup** (proposed).
+  Share repeated executor doubles in post-copy verification. Remove
+  `SessionObserver._release_subscription` by exercising stale release
+  through the production batch path. Check failure before and after a
+  Verify result, cancellation, finish-once behavior and survival of a
+  replacement subscription. Keep process-death and repeated cold launches,
+  installed journeys and independent settlement expectations. Apply
+  [test retirement rules](TESTS.md#revising-tests) to each affected witness.
 
 ### Release
 
