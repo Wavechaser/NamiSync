@@ -105,6 +105,48 @@ This measures lookup savings on one mount. Real contention and moved
 mounts can behave differently. Run the [validator](../evidence/EV-0074/queue/validate.py)
 with the samples path and O3 commit from the repository root.
 
+### Locked History at session end — 2026-12-28
+
+On `71580276` use the [exit fixture](#desktop-pause-at-session-end)
+with seed 7 and ten real 4 KiB copies plus linked Verify. At the ninth
+settlement, hold History's writer with a second connection. Call the
+confirmed-end controller in process. Compare the normal flush wait with
+limiting that wait to the remainder of the first second after the request,
+in the probe only. Start the clock just before the release timer and
+request. The times below are milliseconds from that point, once per
+cell on F: with Windows 11 build 26300, Python 3.15.2 and SQLite 3.53.4.
+Each triple gives flush return, durable save return and host return.
+
+| Writer lock | Current | Simulated reserve |
+| --- | ---: | ---: |
+| None | 4 / 7 / 7 | 4 / 7 / 7 |
+| Release at 0.8 s | 873 / 877 / 877 | 871 / 874 / 874 |
+| Release at 1.6 s | 1,643 / 1,651 / 1,652 | 1,004 / 1,009 / 1,009 |
+| Release at 3.5 s | 3,574 / 3,578 / 3,012 | 1,000 / 1,010 / 1,010 |
+| Held through retry exhaustion | 5,492 / 5,497 / 3,010 | 1,015 / 1,028 / 1,028 |
+
+The current host returned before save in the last two rows. The reserve
+saved an explicit audit gap in the last three. The two late commits at
+1.625 and 3.569 s left all 20 items in History after Resume, still marked
+degraded. Under sustained contention both variants reopened without a
+History run and finished with 11 of 20 items in History. The shorter wait
+did not cancel the writer. Service disposal still waited until 5.495 s.
+
+Ordinary Pause acknowledged at 0.24 and 0.23 ms for the 1.6 s and
+sustained cases and reached Paused at 1.653 and 5.553 s. Window-close
+preparation took 1.638 and 5.505 s. Both kept complete audit on release
+and saved the gap on exhaustion. In all 14 trials the worker acknowledged
+pause at the checkpoint within 1.2 ms. The dispatcher offered Paused
+to History before flush and published it after saving. Reopening restored
+the full checkpoint and nine
+ordered results. Resume executed only copy ten, preserved the first nine
+file identities and finished with all ten copies and ten Verify results.
+
+These diagnostics let the process live through disposal. They do not
+simulate termination, a blocked event offer, simultaneous pauses or an
+already waiting flush. The [uncontended gate](#desktop-pause-at-session-end)
+and all production deadlines remain unchanged.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

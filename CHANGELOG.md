@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Choose recovery priority at Windows session end (2026-12-28)
+
+The [locked History study](docs/PERFORMANCE.md#locked-history-at-session-end--2026-12-28)
+found that the desktop can return to Windows before the pause is saved.
+O5 favors saving recovery with an explicit audit gap in that case.
+O8 proposes implementation. No deadline changed.
+
 #### Restore unattended bridge timing collection (2026-12-28)
 
 The [benchmark page](docs/BUGS.md#bug-0523) now identifies its empty

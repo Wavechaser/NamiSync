@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-[O1–O5](#segment-o--optimization) are accepted. S32–S40, O6 and O7 are proposed.
+[O1–O5](#segment-o--optimization) are accepted. S32–S40 and O6–O8 are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1060,7 +1060,7 @@ Made existing desktop work easier to find and inspect.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
-- **Entry.** C and D are closed. O6 and O7 remain proposals.
+- **Entry.** C and D are closed. O6–O8 remain proposals.
   Start product work with O1. Only O4 waits for S38. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
@@ -1145,19 +1145,11 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   eight seconds exploratory. Any follow-up must preserve old inputs, bounds,
   checksum and commitment checks, exact ordered recovery and the
   [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
-- **M2-O5 Decide how to pause when History is locked** (active, accepted 2026-12-28).
-  Waiting for History can exceed the [three seconds available at Windows
-  session end](INTERFACES.md#closing-the-desktop).
-  Compare today's behavior with reserving time for recovery during confirmed
-  Windows session end only. Retain ordinary Pause and window-close retry
-  behavior. Trace acknowledgement, audit flush and durable save with no
-  lock, a released lock and sustained contention. Check late commits,
-  explicit audit gaps, exact reopened results and no replay. Present the
-  recovery versus audit tradeoff for a user decision before changing any
-  deadline. Keep the existing uncontended exit gate.
-  Study the desktop close controller, service, dispatcher audit pump,
-  History and recovery through the pause fixture. Record the comparison
-  and decision in documentation only. No change to product or test policy.
+- **M2-O5 Decide how to pause when History is locked** (complete, 2026-12-28).
+  [Fourteen trials](PERFORMANCE.md#locked-history-at-session-end--2026-12-28)
+  showed the cost of waiting for History and of saving before a late
+  commit. The user chose recovery first at confirmed Windows session
+  end only. O8 owns the proposed follow-up. Current deadlines still apply.
 - **M2-O7 Reuse the reference schema on database opens** (proposed).
   For repeated ledger and History reads, build each role's immutable
   [expected topology](DATABASE.md#exact-topology-authority) lazily from
@@ -1169,6 +1161,15 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   after warm-up, and refusal without writes. Compare construction counts
   and cold and repeated open-read-close times for both roles. Measure
   separately from O2's summary query.
+- **M2-O8 Reserve recovery time at confirmed Windows session end** (proposed).
+  User decision, 2026-12-28. Within the [three-second host wait](INTERFACES.md#closing-the-desktop),
+  favor saving the paused task over waiting for History. Accept an
+  explicit audit gap when the write cannot be confirmed before saving,
+  even if it later commits. Until implementation, a locked writer can
+  outlast the host wait. Set the budget at acceptance. Check a late
+  commit, sustained contention, a pause already in progress and multiple
+  tasks. Preserve ordinary Pause and window-close retries, exact reopened
+  results, no replay and the [uncontended exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
 
 ### Segment S — Simplify The Desktop
 

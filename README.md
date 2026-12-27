@@ -372,9 +372,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 [Optimization](docs/M2_PLAN.md#segment-o--optimization) targets faster review
 indexes, History summaries and queue scheduling. Faster database opens
-and ordinary tests remain proposals. Two studies
-cover reopening large saved tasks and pausing when History is locked at
-Windows session end.
+and ordinary tests remain proposals. The saved-task study awaits S38.
+At confirmed Windows session end the chosen priority is to save recovery
+when History is locked. Implementing that decision remains proposed.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
 

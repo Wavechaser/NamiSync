@@ -2533,6 +2533,11 @@
           "sha256": "2e173ad778ddfcbfd9d6459d03c9305430df0175b5e42a09253f8da711c4c52d"
         },
         {
+          "path": "pause.md",
+          "bytes": 1298,
+          "sha256": "027f91f6c83dadd52f0d47fa8a563ec76d745bbbc001bf94b44bfe7addc2047f"
+        },
+        {
           "path": "queue/driver.py",
           "bytes": 6615,
           "sha256": "3bef5d7d2fee814f1fe5fb9e04183498e5cefd5904ae6edfed4309d052b62a83"
