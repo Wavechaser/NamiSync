@@ -830,6 +830,12 @@ _WATERMARK_COLUMNS = """
                 WHERE run_id = run.id AND item_order IS NOT NULL)
          ELSE run.item_count END AS held_items"""
 _NOTE_COLUMN = "(SELECT note FROM history_notes WHERE run_token = run.run_token) AS note"
+# A separate terminal predicate still lets SQLite walk every finalized
+# receipt. Give the index no run key when the run owns the final counts.
+_INCOMPLETE_RECEIPTS_JOIN = """
+    LEFT JOIN history_events AS event
+      ON event.run_id = CASE WHEN run.terminal_payload_hash IS NULL THEN run.id END
+     AND event.event_seq <= run.last_committed_seq"""
 
 
 class HistoryNoteInvalid(ValueError):
@@ -1987,10 +1993,7 @@ class HistoryRepository:
                                        THEN 1 ELSE 0 END), 0) END
                                   AS durable_rejected_event_count
                          FROM selected AS run
-                         LEFT JOIN history_events AS event
-                           ON event.run_id = run.id
-                          AND run.terminal_payload_hash IS NULL
-                          AND event.event_seq <= run.last_committed_seq
+                         {_INCOMPLETE_RECEIPTS_JOIN}
                         GROUP BY run.id
                         ORDER BY COALESCE(run.started_at, run.created_at)
                                  DESC, run.id DESC""",
@@ -2074,10 +2077,7 @@ class HistoryRepository:
                               AS durable_rejected_event_count
                      FROM history_runs AS run
                      LEFT JOIN history_desktop_runs AS desktop ON desktop.run_id = run.id
-                     LEFT JOIN history_events AS event
-                       ON event.run_id = run.id
-                      AND run.terminal_payload_hash IS NULL
-                      AND event.event_seq <= run.last_committed_seq
+                     {_INCOMPLETE_RECEIPTS_JOIN}
                     WHERE run.run_token = ?
                     GROUP BY run.id""",
                 (run_token,),

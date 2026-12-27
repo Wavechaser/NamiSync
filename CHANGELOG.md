@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Speed up History summaries (2026-12-28)
+
+Finalized runs skip recounting duplicate and rejected receipts on list
+and detail reads. The [mixed page](docs/PERFORMANCE.md#history-summaries--2026-12-28)
+took 61 ms at the median, down from 84 ms.
+
 #### Speed up review indexes (2026-12-28)
 
 Packed and iterated shared review indexes in bulk. The median for six

@@ -1,0 +1,70 @@
+{
+  "base": "760375a7",
+  "driver": "cc4c79909f981c0e9727b180e5f53fb56cb92db40492dfd00b4421e07ba0fd5f",
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "sqlite": "3.53.4",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "fixture": "574515d7b311ac00897ffbf0f866ba9806961a96e01a952bc1ba449d1e8e7c78",
+  "runs": [
+    {
+      "label": "A1",
+      "pid": 32692,
+      "source": "390e02748248b57774209a92ce4b06fb98f859c98bf4c9cef0db464178ce9af3",
+      "page_ns": 85202000,
+      "detail_ns": 36128700,
+      "page_steps": 3956334,
+      "detail_steps": 1750380,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    },
+    {
+      "label": "B1",
+      "pid": 18568,
+      "source": "37acc07fca366ec63f45bacce580364937e363c77c2c0a724f341f6cf794daff",
+      "page_ns": 62932900,
+      "detail_ns": 25756300,
+      "page_steps": 3756193,
+      "detail_steps": 1650371,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    },
+    {
+      "label": "B2",
+      "pid": 11544,
+      "source": "37acc07fca366ec63f45bacce580364937e363c77c2c0a724f341f6cf794daff",
+      "page_ns": 61316700,
+      "detail_ns": 25947000,
+      "page_steps": 3756193,
+      "detail_steps": 1650371,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    },
+    {
+      "label": "A2",
+      "pid": 35512,
+      "source": "390e02748248b57774209a92ce4b06fb98f859c98bf4c9cef0db464178ce9af3",
+      "page_ns": 84013700,
+      "detail_ns": 35668500,
+      "page_steps": 3956334,
+      "detail_steps": 1750380,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    },
+    {
+      "label": "A3",
+      "pid": 61860,
+      "source": "390e02748248b57774209a92ce4b06fb98f859c98bf4c9cef0db464178ce9af3",
+      "page_ns": 84376500,
+      "detail_ns": 39831600,
+      "page_steps": 3956334,
+      "detail_steps": 1750380,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    },
+    {
+      "label": "B3",
+      "pid": 53384,
+      "source": "37acc07fca366ec63f45bacce580364937e363c77c2c0a724f341f6cf794daff",
+      "page_ns": 60713500,
+      "detail_ns": 25566700,
+      "page_steps": 3756193,
+      "detail_steps": 1650371,
+      "output": "18995a2aebdadaedd5ec42b67ee31b5f526524f97c8b1fda18c9d65397609cfb"
+    }
+  ]
+}

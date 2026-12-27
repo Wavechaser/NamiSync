@@ -2167,6 +2167,36 @@ def test_summary_listing_uses_fixed_queries_and_never_decodes_event_json(
     assert len(selects) == 3
 
 
+@pytest.mark.parametrize("detail", [False, True])
+def test_finalized_summary_work_does_not_grow_with_duplicate_receipts(tmp_path, detail):
+    def read_steps(path, repeats):
+        record = _record()
+        with HistoryStore(path, clock=FakeClock()) as store:
+            observer = store.observer(record, HistoryContext("run", "host"))
+            for seq in range(1, repeats + 2):
+                observer.on_event(_envelope(record, seq, _item(1)))
+            observer.finalize(OperationResult(SessionState.COMPLETED))
+
+        steps = 0
+
+        def step():
+            nonlocal steps
+            steps += 1
+            return 0
+
+        with HistoryRepository(path) as repository:
+            repository._connection.set_progress_handler(step, 1)
+            summary = repository.get_summary("run") if detail else repository.list_summaries(1)[0]
+            repository._connection.set_progress_handler(None, 0)
+        assert summary.item_count == 1 and summary.duplicate_item_count == repeats
+        return steps
+
+    # The same single item still needs classification in both databases.
+    small = read_steps(tmp_path / "small.db", 1)
+    large = read_steps(tmp_path / "large.db", 1024)
+    assert 0 < large < 2 * small
+
+
 def test_event_pages_round_trip_nonitem_reliable_events_and_sequence_gaps(
     tmp_path: Path,
 ) -> None:

@@ -62,6 +62,26 @@ the refresh using in-memory defaults. Waiting remains observable.
 This diagnostic excludes native delivery and rendering.
 See the [comparison record](../evidence/EV-0074/README.md).
 
+### History summaries — 2026-12-28
+
+Use `760375a7` and the same source with only `db/history.py` changed
+for the paired reads. The 13-run page includes two pruned runs, one
+degraded, and a paused run with duplicate and rejected receipts. Every
+summary, related-run link and four-run cursor page matched.
+
+| Whole read | Before ms, median (range) | After ms, median (range) | SQLite steps before → after |
+| --- | ---: | ---: | ---: |
+| Mixed page | 84.38 (84.01–85.20) | 61.32 (60.71–62.93) | 3,956,334 → 3,756,193 |
+| Largest detail | 36.13 (35.67–39.83) | 25.76 (25.57–25.95) | 1,750,380 → 1,650,371 |
+
+On Windows 11 build 26300, CPython 3.15.2 and SQLite 3.53.4, the
+[million-item release fixture](#history-methods-and-observations) ran
+once as a diagnostic with the same History source. Fresh and warm reads took
+1.253 and 1.278 s. Item/event page p95 was 24.99/22.35 ms and maximum
+28.53/23.03 ms. Across 3,919 transactions the maximum was 39.56 ms.
+Peak pending state was 256 events and 109,568 bytes.
+[Record and reproduction](../evidence/EV-0074/history/README.md).
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

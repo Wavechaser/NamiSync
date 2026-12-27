@@ -577,6 +577,11 @@ after confirmation. Location display and ledger membership stay separate.
 
 ## Bounded Readback
 
+Run lists and individual summaries take duplicate and rejection counts
+from the terminal snapshot when present. Only incomplete runs supply a
+join key for counting receipts through the committed sequence. Physical
+watermark validation and item classification still apply to both.
+
 `HistoryRepository` provides only these read shapes:
 
 - `list_summaries(limit)` uses a fixed number of queries for run rows, bounded
