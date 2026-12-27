@@ -1686,8 +1686,10 @@ The [comparison workflow](WORKFLOWS.md#folder-comparison) starts in a
 blank rail slot. Its task and session kind is `comparison`. The service
 saves the Setup in desktop recovery. A recording-off scan uses neither
 the ledger nor History. Setup keeps the two
-submitted display paths and recording switch. A task Setup read is sufficient to
-reopen it. Visiting Browse and sending those paths to a new Sync draft
+submitted display paths and recording switch. Read Setup to reopen the
+task. Once loaded, both Browse cards reuse that task's submitted Setup
+across selections. A replacement loads its own. Visiting Browse and
+sending those paths to a new Sync draft
 must avoid default recents reads and automatic location admission.
 Ordinary Sync admission still applies to the editable draft.
 

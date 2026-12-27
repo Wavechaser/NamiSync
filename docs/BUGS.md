@@ -2802,6 +2802,17 @@ entries to fit a batch; use explicit record offsets/limits.
   close, and a replacement's `close-failed`. A busy refusal, a refused cancel of a
   live session and a blank task keep their controls. Fixed in the page's records.
 
+<a id="bug-0516"></a>
+
+- MINOR - FIXED (2026-12-27). Redundant Browse Setup read.
+  Select a loaded comparison with a failed Setup reply, then reselect
+  it with a working connection. The card could still show Error.
+  Cause: the page discarded successful reads after clearing the error
+  without repainting, yet reported failures for the same immutable
+  Setup. The page now reuses loaded Browse forms before requesting
+  Setup. Checked both restored cards, Sync handoff and replacement.
+  [BUG-0486](#bug-0486) still covers necessary Setup reads.
+
 <a id="bug-0486"></a>
 
 - MODERATE - FIXED (2026-12-24). Recovered Setup error retention. When a task's

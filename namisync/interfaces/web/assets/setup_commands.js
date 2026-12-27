@@ -353,6 +353,8 @@ export function createSetupCommands({
 
   async function loadTaskSetup(task) {
     if (task === undefined || tasks.get(task.id) !== task) return;
+    // Browse submissions are immutable. A replacement gets its own task.
+    if (isBrowseScan(task.attempts.start.form?.setup.task_kind)) return;
     const revision = task.attempts.start.setupRead.renew();
     try {
       const result = await readSetup(task.id);
@@ -360,7 +362,6 @@ export function createSetupCommands({
       const recovered = task.causes.error?.code === "setup_unreadable";
       if (recovered) task.causes.error = null;
       const retained = task.attempts.start.form;
-      if (isBrowseScan(retained?.setup.task_kind)) return;
       if (retained?.attempt != null) {
         if (recovered) renderTasks();
         return;

@@ -746,6 +746,16 @@ for (const kind of ["comparison", "storage"]) cases.set("reopen-" + kind, async 
   assert.equal(digest.progress.indeterminate, false);
   assert.equal(digest.sourcePath, storage ? "C:\\" : "C:\\A");
   assert.equal(h.model.browse.record, !storage);
+  const read = h.readSetup;
+  let repeats = 0;
+  h.readSetup = id => {
+    if (id === TASK_A) { repeats++; throw new h.BridgeTransportError(); }
+    return read(id);
+  };
+  h.railCallbacks.onSelect(TASK_A);
+  await turns();
+  assert.equal(repeats, 0);
+  assert.equal(taskStatusDigest(h.task).title, digest.title);
   if (!storage) {
     assert.ok(h.setup.restored.guidance.includes("Recording is on."));
     h.callbacks.editBrowse("record", false);
@@ -1002,6 +1012,7 @@ cases.set("comparison-handoff", async () => {
   await turns();
   assert.equal(h.model, original);
   assert.ok(!reads.includes(null), "no default recents for Browse or handoff");
+  assert.ok(!reads.includes(TASK_A), "returning to Browse reuses the submitted Setup");
   assert.deepEqual(h.calls.map(([name]) => name), ["create"]);
 });
 
