@@ -1786,7 +1786,8 @@ entries to fit a batch; use explicit record offsets/limits.
   and the registry discarded the [database refusal](#bug-0522). The workflow
   now identifies unavailable or changed folders. The bridge preserves both
   causes and offers turning off recording only for database overlap.
-  Editing the comparison clears the old refusal even on a restored task.
+  The notice describes the failed attempt without increasing the largest
+  fixed error response. Editing the comparison clears it on restored tasks.
   Verified first starts, Rescan with the previous result intact, edits
   after restart and a successful recording-off comparison.
 

@@ -115,7 +115,7 @@ _ERROR_MESSAGES = {
     ),
     "database_overlap": "A selected folder contains a NamiSync database. Choose a folder that excludes it.",
     "comparison_database_overlap": "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory.",
-    "comparison_unavailable": "The comparison couldn’t start because a folder was unavailable or had changed. Check both folders and try again.",
+    "comparison_unavailable": "A comparison folder was unavailable or had changed. Check both folders and try again.",
     "task_unavailable": "That desktop task is no longer available.",
     "task_capacity": (
         f"All {TASK_EFFECT_CAPACITY} task slots are in use, including the one kept "

@@ -45,7 +45,7 @@ export const ERROR_MESSAGES = Object.freeze({
     "NamiSync could not start a plan for those folders. Review both folders and try again.",
   database_overlap: "A selected folder contains a NamiSync database. Choose a folder that excludes it.",
   comparison_database_overlap: "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory.",
-  comparison_unavailable: "The comparison couldn’t start because a folder was unavailable or had changed. Check both folders and try again.",
+  comparison_unavailable: "A comparison folder was unavailable or had changed. Check both folders and try again.",
   task_unavailable: "That desktop task is no longer available.",
   task_capacity: `All ${TASK_CAPACITY} task slots are in use, including the one kept for replacing a task. Close a finished task, then try again.`,
   task_slot_reserved: `The last of ${TASK_CAPACITY} task slots is kept for replacing a task. Close a finished task, then try again.`,
