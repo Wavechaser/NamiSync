@@ -1,6 +1,6 @@
 """Physical-disk scheduling keys for registered workflow checkpoints (M2-A8).
 
-The dispatcher calls :func:`read_disk_scheduling_keys` with a session's current
+The dispatcher calls one :class:`DiskSchedulingReader` per pass with each current
 checkpoint before each start attempt. It names the local roots that start will
 touch, reads which physical disks back each root's volume afresh, and answers
 one plain ``("disk", number)`` key per disk that counts as spinning, so sessions
@@ -20,13 +20,17 @@ Nothing here is stored, recorded or published.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 
 from namisync.core.disk_topology import (
+    BUS_TYPE_UNKNOWN,
+    DiskFact,
     counts_as_spinning,
     disk_facts,
     logical_drive_roots,
     volume_name,
 )
+from namisync.core.models import VolumeId
 from namisync.core.root_authority import observe_native_volume
 from namisync.workflows.comparison import ComparisonCheckpoint
 from namisync.workflows.inventory import (
@@ -38,23 +42,57 @@ from namisync.workflows.models import ExecutionCheckpoint, PlanRequest
 from namisync.workflows.storage import StorageCheckpoint
 
 DISK_KEY = "disk"
+_DiskKeys = frozenset[tuple[str, int]]
 
 
-def read_disk_scheduling_keys(checkpoint: object) -> frozenset[tuple[str, int]]:
-    """Return a ``("disk", number)`` key for each spinning disk under the roots."""
+class DiskSchedulingReader:
+    """Share complete observations of matching selected mounts for one pass."""
 
-    keys: set[tuple[str, int]] = set()
-    for name in _volume_names(checkpoint):
-        try:
-            facts = disk_facts(name)
-        except (OSError, ValueError):
-            continue
-        keys.update(
-            (DISK_KEY, fact.disk_number)
+    def __init__(self) -> None:
+        self._selected: dict[tuple[str, VolumeId], _DiskKeys] = {}
+
+    def __call__(self, checkpoint: object) -> _DiskKeys:
+        kind = type(checkpoint)
+        if kind is InventoryWorkflowRequest or kind is IntegrityWorkflowRequest:
+            return self._binding_keys(checkpoint.binding)
+        return _keys(fact for name in _volume_names(checkpoint) for fact in _facts(name))
+
+    def _binding_keys(self, binding: LocationBinding) -> _DiskKeys:
+        identity = (binding.selected_mount, binding.volume_id)
+        if identity in self._selected:
+            return self._selected[identity]
+        match = _binding_volume(binding)
+        if match is None:
+            return frozenset()
+        mount, name = match
+        facts = _facts(name)
+        keys = _keys(facts)
+        if mount == binding.selected_mount and facts and all(
+            fact.bus_type not in (None, BUS_TYPE_UNKNOWN)
+            and fact.incurs_seek_penalty is not None
             for fact in facts
-            if counts_as_spinning(fact)
-        )
-    return frozenset(keys)
+        ):
+            self._selected[identity] = keys
+        return keys
+
+
+def read_disk_scheduling_keys(checkpoint: object) -> _DiskKeys:
+    """Read one checkpoint independently of every scheduling pass."""
+
+    return DiskSchedulingReader()(checkpoint)
+
+
+def _facts(name: str) -> tuple[DiskFact, ...]:
+    try:
+        return disk_facts(name)
+    except (OSError, ValueError):
+        return ()
+
+
+def _keys(facts: Iterable[DiskFact]) -> _DiskKeys:
+    return frozenset(
+        (DISK_KEY, fact.disk_number) for fact in facts if counts_as_spinning(fact)
+    )
 
 
 def _volume_names(checkpoint: object) -> tuple[str, ...]:
@@ -70,8 +108,6 @@ def _volume_names(checkpoint: object) -> tuple[str, ...]:
     elif kind is ExecutionCheckpoint:
         plan = checkpoint.plan
         roots = (plan.source_root.path, plan.target_root.path)
-    elif kind is InventoryWorkflowRequest or kind is IntegrityWorkflowRequest:
-        return _binding_volume(checkpoint.binding)
     else:
         return ()
     names: list[str] = []
@@ -83,7 +119,7 @@ def _volume_names(checkpoint: object) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-def _binding_volume(binding: LocationBinding) -> tuple[str, ...]:
+def _binding_volume(binding: LocationBinding) -> tuple[str, str] | None:
     """Name the binding's volume where it is mounted now, by its volume identity.
 
     A binding keeps the mounts it was reviewed at, and its volume may since
@@ -97,7 +133,7 @@ def _binding_volume(binding: LocationBinding) -> tuple[str, ...]:
 
     tried: set[str] = set()
 
-    def first_match(mounts) -> str | None:
+    def first_match(mounts) -> tuple[str, str] | None:
         for mount in mounts:
             key = os.path.normcase(mount)
             if key in tried:
@@ -106,18 +142,18 @@ def _binding_volume(binding: LocationBinding) -> tuple[str, ...]:
             try:
                 name = volume_name(mount)
                 if observe_native_volume(mount).volume_id == binding.volume_id:
-                    return name
+                    return mount, name
             except (OSError, ValueError):
                 continue
         return None
 
-    name = first_match((binding.selected_mount, *binding.expected_mounts))
-    if name is None:
+    match = first_match((binding.selected_mount, *binding.expected_mounts))
+    if match is None:
         try:
             letters = logical_drive_roots()
         except OSError:
             letters = ()
-        name = first_match(letters)
-    return () if name is None else (name,)
+        match = first_match(letters)
+    return match
 
 

@@ -7,7 +7,7 @@ deadlines below only bound a failure.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Condition, Event, Lock, Thread
 from time import monotonic
 from uuid import uuid4
@@ -247,6 +247,62 @@ def test_registration_without_reader_is_inert(monkeypatch) -> None:
     for session_id in (first, second, other):
         wait_for(dispatcher, session_id, SessionState.COMPLETED)
     assert runs.order.index("first") < runs.order.index("second")
+    finish(dispatcher)
+
+
+def test_pass_reader_shared_across_registrations_and_renewed_after_hold() -> None:
+    entered = Event()
+    gate = Event()
+    runs = Runs()
+    readers = []
+
+    def open_reader():
+        assert not dispatcher._condition._is_owned()
+        reader = KeyReader()
+        reader.dispatcher = dispatcher
+        readers.append(reader)
+        if len(readers) == 1:
+            entered.set()
+            assert gate.wait(_LIMIT)
+        return reader
+
+    def registration():
+        return replace(keyed(runs, None), open_scheduling_reader=open_reader)
+
+    dispatcher = make({"one": registration(), "two": registration()})
+    first = dispatcher.submit("one", Job("first", frozenset({"a"})))
+    assert entered.wait(_LIMIT)
+    try:
+        assert dispatcher.pause_all().held == 1
+        assert dispatcher.resume_all().resumed == 1
+        second = dispatcher.submit("two", Job("second", frozenset({"b"})))
+    finally:
+        gate.set()
+    assert runs.started("first") and runs.started("second")
+    assert [[job.name for job in reader.calls] for reader in readers] == [
+        ["first"], ["first", "second"]
+    ]
+    assert all(not any(reader.under_lock) for reader in readers)
+    assert reserved_keys(dispatcher) == {"a", "b"}
+    runs.release("first")
+    runs.release("second")
+    for session_id in (first, second):
+        wait_for(dispatcher, session_id, SessionState.COMPLETED)
+    finish(dispatcher)
+
+
+def test_failed_reader_factory_means_no_keys() -> None:
+    def unavailable():
+        raise OSError("unavailable")
+
+    runs = Runs()
+    registration = replace(keyed(runs, None), open_scheduling_reader=unavailable)
+    dispatcher = make({"job": registration})
+    job = dispatcher.submit("job", Job("job", frozenset({"a"})))
+    assert runs.started("job")
+    assert reserved_keys(dispatcher) == set()
+    runs.release("job")
+    wait_for(dispatcher, job, SessionState.COMPLETED)
     finish(dispatcher)
 
 

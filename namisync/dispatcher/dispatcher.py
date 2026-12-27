@@ -49,6 +49,7 @@ from namisync.dispatcher.contracts import (
     ControlResult,
     ExitSummary,
     Registry,
+    SchedulingKeyReader,
     SessionCleanupPending,
     SessionNotFound,
     SessionNotTerminal,
@@ -75,7 +76,7 @@ from namisync.dispatcher.store import InMemorySessionStore
 _AdmissionRollback = Callable[[], None]
 _AdmissionAttach = Callable[[SessionId, EventStream], _AdmissionRollback]
 _AdmissionCommit = Callable[[SessionRecord], bool]
-_KeyReader = Callable[[object], frozenset[Hashable]]
+_KeyRequests = tuple[tuple[SessionRecord, WorkflowRegistration], ...]
 # A reading is fresh only while its session's record is the same object.
 _KeyReadings = dict[SessionId, tuple[SessionRecord, frozenset[Hashable]]]
 _WORKER_RETIRE_POLL_SECONDS = 0.01
@@ -1759,7 +1760,7 @@ class Dispatcher:
         readings: _KeyReadings | None = None
         while True:
             launches: list[_WorkerAttempt] = []
-            requests: tuple[tuple[SessionRecord, _KeyReader], ...] = ()
+            requests: _KeyRequests = ()
             with self._condition:
                 while not launches:
                     self._reap_retired_workers_locked()
@@ -1807,9 +1808,7 @@ class Dispatcher:
                     self._complete_unstarted_attempt(attempt)
             del attempt
 
-    def _key_requests_locked(
-        self,
-    ) -> tuple[tuple[SessionRecord, _KeyReader], ...]:
+    def _key_requests_locked(self) -> _KeyRequests:
         """Return each queued pending session whose registration reads keys."""
 
         requests = []
@@ -1817,15 +1816,13 @@ class Dispatcher:
             record = self._records.get(session_id)
             if record is None or record.state is not SessionState.PENDING:
                 continue
-            reader = self._registry[record.kind].read_scheduling_keys
-            if reader is not None:
-                requests.append((record, reader))
+            registration = self._registry[record.kind]
+            if registration.has_scheduling_reader:
+                requests.append((record, registration))
         return tuple(requests)
 
     @staticmethod
-    def _read_scheduling_keys(
-        requests: tuple[tuple[SessionRecord, _KeyReader], ...],
-    ) -> _KeyReadings:
+    def _read_scheduling_keys(requests: _KeyRequests) -> _KeyReadings:
         """Call each reader with no dispatcher lock held.
 
         A reader that raises or returns anything but a ``frozenset`` gives no
@@ -1833,8 +1830,16 @@ class Dispatcher:
         """
 
         readings: _KeyReadings = {}
-        for record, reader in requests:
+        readers: dict[int, SchedulingKeyReader] = {}
+        for record, registration in requests:
             try:
+                reader = registration.read_scheduling_keys
+                factory = registration.open_scheduling_reader
+                if factory is not None:
+                    reader = readers.get(id(factory))
+                    if reader is None:
+                        reader = readers[id(factory)] = factory()
+                assert reader is not None
                 keys = reader(record.checkpoint)
             except Exception as error:
                 retire_exception_graph(error)
@@ -1851,7 +1856,7 @@ class Dispatcher:
     ) -> frozenset[Hashable] | None:
         """Keys read this pass for this exact record, or ``None`` if unknown."""
 
-        if self._registry[record.kind].read_scheduling_keys is None:
+        if not self._registry[record.kind].has_scheduling_reader:
             return frozenset()
         reading = readings.get(record.session_id)
         if reading is None or reading[0] is not record:

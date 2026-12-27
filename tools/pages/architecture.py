@@ -298,7 +298,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("views", G2, "Workflow views", "wf.proj", ["app.service", "app.observer", "host.drain"], "workflows/views.py", "UI-safe projections of records, events and rows.",
         ["SessionRecordView, SessionEventView", "OperationResultView (ResultCategory)", "InventoryRowView, SetupOptionsView"], ["resultcat"])
     con("registration", G3, "WorkflowRegistration", "disp.contracts", ["app.service", "disp.dispatcher", "wf.sync", "wf.inventory"], "dispatcher/contracts.py", "Registry data that lets the domain-blind dispatcher run a kind without reading its checkpoint.",
-        ["prepare(request) → PreparedSession{checkpoint, resources}", "open(checkpoint) → WorkflowInvocation", "supports_pause", "settle_canceled, settle_failed", "read_scheduling_keys"])
+        ["prepare(request) → PreparedSession{checkpoint, resources}", "open(checkpoint) → WorkflowInvocation", "supports_pause", "settle_canceled, settle_failed", "read_scheduling_keys or open_scheduling_reader"])
     con("control", G3, "Control decision", "disp.contracts", ["app.service"], "dispatcher/contracts.py", "A pure matrix over action, state and pause support.",
         ["ControlAction: pause | resume | cancel", "ControlCode: accepted | not-found | illegal-state | unsupported", "ControlResult{code, before, after}", "BulkControlResult{paused, held, already_pausing, still_running, resumed, canceling}"], ["control"])
     con("runctx", G3, "RunContext", "core.session", ["wf.sync", "wf.inventory", "mods.scanner", "mods.executor", "mods.verifier"], "core/session.py", "The one non-blocking checkpoint and event sink every cancellable loop receives.",

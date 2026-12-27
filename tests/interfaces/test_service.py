@@ -2101,7 +2101,7 @@ def test_service_composition_passes_derived_audit_timeout(
 
 
 def test_service_registrations_pass_through_the_disk_key_reader() -> None:
-    from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
+    from namisync.workflows.disk_scheduling import DiskSchedulingReader
 
     registry = service_module._workflow_registry(Mock())
 
@@ -2109,7 +2109,7 @@ def test_service_registrations_pass_through_the_disk_key_reader() -> None:
         "sync-plan", "sync-execution", "comparison", "storage", "inventory", "baseline", "verify", "rebaseline",
     }
     for registration in registry.values():
-        assert registration.read_scheduling_keys is read_disk_scheduling_keys
+        assert registration.open_scheduling_reader is DiskSchedulingReader
 
 
 def test_service_default_close_uses_ordered_shutdown_timeout() -> None:

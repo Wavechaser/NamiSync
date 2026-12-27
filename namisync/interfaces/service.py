@@ -118,7 +118,7 @@ from namisync.workflows.database_maintenance import (
     RestoreReview,
 )
 from namisync.workflows.database_pair import DatabaseFacts, require_distinct_database_paths
-from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
+from namisync.workflows.disk_scheduling import DiskSchedulingReader
 from namisync.workflows.presets import (
     PresetApplicationView,
     PresetChangeView,
@@ -4710,7 +4710,7 @@ def _workflow_registry(
             prepare_session,
             open_invocation,
             supports_pause=supports_pause,
-            read_scheduling_keys=read_disk_scheduling_keys,
+            open_scheduling_reader=DiskSchedulingReader,
             **optional,
         )
 

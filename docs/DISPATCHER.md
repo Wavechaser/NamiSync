@@ -51,7 +51,7 @@ detached from request- and workflow-owned mutable state plus a set of generic
 cooperative pause. `open(checkpoint)` belongs to the adapter, treats the retained
 checkpoint as read-only, and materializes a fresh invocation with `run(ctx)` and
 `snapshot()` methods. `settle_canceled`, `settle_failed` and
-`read_scheduling_keys`, when present, likewise treat the checkpoint as
+the scheduling reader, when present, likewise treat the checkpoint as
 read-only. The dispatcher calls those methods but never reflects
 over or otherwise interprets or certifies the checkpoint. Reopening the
 invocation on every resume is the generic seam through which the owning workflow
@@ -154,9 +154,8 @@ pending without a cancel request, and a `settle_canceled` raising
 raising a `BaseException` that is not an `Exception` may start its session again
 and again.
 
-One optional registration reader,
-`read_scheduling_keys(checkpoint) -> frozenset`, returns opaque hashable
-scheduling keys for the session's next start, such as the physical disks its
+An optional reader returns a `frozenset` of opaque hashable scheduling
+keys for the session's next start, such as the physical disks its
 roots live on. Keys order starts within one dispatcher only: two dispatchers,
 even in one process, do not see each other's keys. Each product process (the
 desktop host, or one CLI command) composes a single service and so a single
@@ -165,9 +164,12 @@ lock nothing, and never enter records, the store, events or audit. A reader
 that raises an `Exception` or answers with anything but a `frozenset` means no
 keys for that pass; it never refuses or fails the session. A reader raising a
 `BaseException` that is not an `Exception` propagates and stops the scheduler.
-A registration without a reader is
-scheduled exactly as before. Scheduling below describes when the reader runs.
-Every production registration supplies the workflow-owned physical-disk reader
+A registration can supply `read_scheduling_keys(checkpoint)` directly or
+an `open_scheduling_reader()` factory returning such a reader. The scheduler
+opens a reader on first use per factory object per pass, outside its locks.
+A factory exception follows the reader rule and a later request retries.
+Without either, the session needs no scheduling keys.
+Every production registration supplies the same workflow-owned reader factory
 ([WORKFLOWS](WORKFLOWS.md#physical-disk-scheduling-keys)); dispatcher never
 interprets its keys.
 
@@ -440,7 +442,8 @@ launch uses only a reading from that pass whose session record is still the
 same object; a session held, released, canceled or admitted while the readers
 ran is not launched from it and is read again on an immediate next pass. Such a
 session is queued behind every session read in the pass, so none of them can
-overtake it. Resume therefore always reads again; keys are never cached.
+overtake it. The scheduler discards pass readers before selection.
+Resume therefore always reads again.
 
 Each launched attempt reserves its keys beside its resources, under its own
 generation, and releases them in the same step on every exit: pause, terminal
@@ -452,10 +455,9 @@ deadline exists. Every pass reads every pending keyed session again. A pass
 follows every dispatcher state change of any session, about three per session
 lifecycle but none for progress or item events, plus the short polls while a
 worker retires. Draining K sessions that share one key therefore costs on the
-order of K² reads, so readers must be cheap. No test bounds the read count: the
-tests rely on a re-read every pass, so a future caching change must revise
-them. Key equality and hashing run under the condition and must be plain
-values.
+order of K² callbacks. Within a pass the [workflow reader](WORKFLOWS.md#physical-disk-scheduling-keys)
+can share equivalent native observations. Key equality and hashing run
+under the condition and must be plain values.
 
 If `Thread.start()` raises before a session worker receives an OS thread
 identity, no workflow invocation exists. Dispatcher retires the raw start

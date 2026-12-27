@@ -77,8 +77,8 @@ owns their signatures.
 wires workflow-owned constructors and materializers to the detachment contract
 in [DISPATCHER.md](DISPATCHER.md#public-contract). Constructors establish the
 built-in checkpoints' ownership and public tests prove it; the service adds no
-checkpoint certification or authority/adoption wrapper. Each of the six
-registrations passes the workflow-owned disk-key reader through unchanged
+checkpoint certification or authority/adoption wrapper. Each registration
+passes the workflow-owned disk-key reader factory through unchanged
 ([WORKFLOWS](WORKFLOWS.md#physical-disk-scheduling-keys)); the service decides
 nothing about disks. The execution, baseline, verify and rebaseline
 registrations supply their runtime's `settle_canceled_*` settlement and its

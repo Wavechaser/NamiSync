@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Share disk observations during queue scheduling (2026-12-28)
+
+Inventory and integrity tasks on the same selected mount now share
+successful disk reads for one scheduling pass. The [128-task fixture](docs/PERFORMANCE.md#scheduling-passes--2026-12-28)
+needed 149 disk lookups at the median, down from 8,055. Each later pass
+reads again.
+
 #### Speed up History summaries (2026-12-28)
 
 Finalized runs skip recounting duplicate and rejected receipts on list

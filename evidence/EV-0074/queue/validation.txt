@@ -1,0 +1,35 @@
+Runtime {'python': '3.15.2', 'arch': 'AMD64', 'windows': '10.0.26300', 'sqlite': '3.53.4'} F: [{'disk_number': 3, 'bus_type': 17, 'incurs_seek_penalty': False}]
+24 drains matched FIFO and every exact completed result.
+8 ms A median 9.0246 range 8.9027 11.3294
+8 ms B median 4.562 range 4.4062 4.9117
+8 disk_facts A median 29 range 29 29
+8 disk_facts B median 8 range 8 8
+8 callbacks A median 29 range 29 29
+8 callbacks B median 28 range 28 29
+8 passes A median 8 range 8 8
+8 passes B median 8 range 8 8
+32 ms A median 101.1099 range 99.4231 102.8888
+32 ms B median 19.4013 range 18.5616 20.6642
+32 disk_facts A median 472 range 472 473
+32 disk_facts B median 36 range 35 36
+32 callbacks A median 472 range 472 473
+32 callbacks B median 552 range 541 559
+32 passes A median 32 range 32 32
+32 passes B median 36 range 35 36
+64 ms A median 400.3386 range 390.8616 401.7932
+64 ms B median 41.3679 range 41.3254 43.1787
+64 disk_facts A median 1997 range 1991 2004
+64 disk_facts B median 74 range 74 74
+64 callbacks A median 1997 range 1991 2004
+64 callbacks B median 2329 range 2325 2336
+64 passes A median 65 range 65 65
+64 passes B median 74 range 74 74
+128 ms A median 1553.3616 range 1534.2084 1562.6083
+128 ms B median 92.6511 range 91.3625 93.1841
+128 disk_facts A median 8055 range 8051 8064
+128 disk_facts B median 149 range 147 149
+128 callbacks A median 8055 range 8051 8064
+128 callbacks B median 9394 range 9335 9404
+128 passes A median 129 range 129 129
+128 passes B median 149 range 147 149
+PASS: lower median time and fewer median disk reads at 128 tasks.

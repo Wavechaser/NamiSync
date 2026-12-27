@@ -1,0 +1,699 @@
+{
+  "base": "760375a7453f0ea7db5168caf08a03bd5322f9a2",
+  "scripts": {
+    "driver.py": "3bef5d7d2fee814f1fe5fb9e04183498e5cefd5904ae6edfed4309d052b62a83",
+    "validate.py": "626e5d52b6e393914b9a38e35702177784c4582384c6324e04f84ec5892bc645"
+  },
+  "samples": [
+    {
+      "variant": "A",
+      "pid": 51388,
+      "source": {
+        "namisync/dispatcher/contracts.py": "0e723e72761ed505e9b48d87ec10ff44872d737801f5802ceb747029f335c9c6",
+        "namisync/dispatcher/dispatcher.py": "da81b22327a7d0c3f3f1451099a936021f3f19e2610b90b6216afaf16afbb1b9",
+        "namisync/interfaces/service.py": "6f22b907b92cfc4b8f1a8177d743b1f3af1013ce62f421e9c9488814f5d99fc0",
+        "namisync/workflows/disk_scheduling.py": "d394cf7a5a99919923b2594b58f6f5785edc7181024218b39c462dd7e6126ae2"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 8902700,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 29,
+            "observe_native_volume": 29,
+            "disk_facts": 29,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 29,
+            "passes": 8,
+            "requests": 29,
+            "readings": 29
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 101109900,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 472,
+            "observe_native_volume": 472,
+            "disk_facts": 472,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 472,
+            "passes": 32,
+            "requests": 472,
+            "readings": 472
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 401793200,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 2004,
+            "observe_native_volume": 2004,
+            "disk_facts": 2004,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 2004,
+            "passes": 65,
+            "requests": 2004,
+            "readings": 2004
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 1562608300,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8051,
+            "observe_native_volume": 8051,
+            "disk_facts": 8051,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 8051,
+            "passes": 129,
+            "requests": 8051,
+            "readings": 8051
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    },
+    {
+      "variant": "B",
+      "pid": 65864,
+      "source": {
+        "namisync/dispatcher/contracts.py": "4047ac6a1fe87f266873243b442c6170c901a84008002760d4f956f7fb577063",
+        "namisync/dispatcher/dispatcher.py": "f708f64900489d7fa610b0cac7d340cd6575c75bc12a7e95d8b6c2b5f2ff036a",
+        "namisync/interfaces/service.py": "278f3956250a6f646fa1f6dbc11e05a94652792824875d62443f721287a097e8",
+        "namisync/workflows/disk_scheduling.py": "2939030603638857d55ba6ef905fc025913363acfa16cfa69c25852298b1dc8a"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 4562000,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8,
+            "observe_native_volume": 8,
+            "disk_facts": 8,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 28,
+            "passes": 8,
+            "requests": 28,
+            "readings": 28
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 18561600,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 36,
+            "observe_native_volume": 36,
+            "disk_facts": 36,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 559,
+            "passes": 36,
+            "requests": 559,
+            "readings": 559
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 41325400,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 74,
+            "observe_native_volume": 74,
+            "disk_facts": 74,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 2329,
+            "passes": 74,
+            "requests": 2329,
+            "readings": 2329
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 91362500,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 147,
+            "observe_native_volume": 147,
+            "disk_facts": 147,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 9335,
+            "passes": 147,
+            "requests": 9335,
+            "readings": 9335
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    },
+    {
+      "variant": "B",
+      "pid": 32584,
+      "source": {
+        "namisync/dispatcher/contracts.py": "4047ac6a1fe87f266873243b442c6170c901a84008002760d4f956f7fb577063",
+        "namisync/dispatcher/dispatcher.py": "f708f64900489d7fa610b0cac7d340cd6575c75bc12a7e95d8b6c2b5f2ff036a",
+        "namisync/interfaces/service.py": "278f3956250a6f646fa1f6dbc11e05a94652792824875d62443f721287a097e8",
+        "namisync/workflows/disk_scheduling.py": "2939030603638857d55ba6ef905fc025913363acfa16cfa69c25852298b1dc8a"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 4406200,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8,
+            "observe_native_volume": 8,
+            "disk_facts": 8,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 28,
+            "passes": 8,
+            "requests": 28,
+            "readings": 28
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 19401300,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 35,
+            "observe_native_volume": 35,
+            "disk_facts": 35,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 541,
+            "passes": 35,
+            "requests": 541,
+            "readings": 541
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 43178700,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 74,
+            "observe_native_volume": 74,
+            "disk_facts": 74,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 2336,
+            "passes": 74,
+            "requests": 2336,
+            "readings": 2336
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 93184100,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 149,
+            "observe_native_volume": 149,
+            "disk_facts": 149,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 9394,
+            "passes": 149,
+            "requests": 9394,
+            "readings": 9394
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    },
+    {
+      "variant": "A",
+      "pid": 63804,
+      "source": {
+        "namisync/dispatcher/contracts.py": "0e723e72761ed505e9b48d87ec10ff44872d737801f5802ceb747029f335c9c6",
+        "namisync/dispatcher/dispatcher.py": "da81b22327a7d0c3f3f1451099a936021f3f19e2610b90b6216afaf16afbb1b9",
+        "namisync/interfaces/service.py": "6f22b907b92cfc4b8f1a8177d743b1f3af1013ce62f421e9c9488814f5d99fc0",
+        "namisync/workflows/disk_scheduling.py": "d394cf7a5a99919923b2594b58f6f5785edc7181024218b39c462dd7e6126ae2"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 9024600,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 29,
+            "observe_native_volume": 29,
+            "disk_facts": 29,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 29,
+            "passes": 8,
+            "requests": 29,
+            "readings": 29
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 99423100,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 472,
+            "observe_native_volume": 472,
+            "disk_facts": 472,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 472,
+            "passes": 32,
+            "requests": 472,
+            "readings": 472
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 390861600,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 1991,
+            "observe_native_volume": 1991,
+            "disk_facts": 1991,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 1991,
+            "passes": 65,
+            "requests": 1991,
+            "readings": 1991
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 1553361600,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8055,
+            "observe_native_volume": 8055,
+            "disk_facts": 8055,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 8055,
+            "passes": 129,
+            "requests": 8055,
+            "readings": 8055
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    },
+    {
+      "variant": "A",
+      "pid": 64684,
+      "source": {
+        "namisync/dispatcher/contracts.py": "0e723e72761ed505e9b48d87ec10ff44872d737801f5802ceb747029f335c9c6",
+        "namisync/dispatcher/dispatcher.py": "da81b22327a7d0c3f3f1451099a936021f3f19e2610b90b6216afaf16afbb1b9",
+        "namisync/interfaces/service.py": "6f22b907b92cfc4b8f1a8177d743b1f3af1013ce62f421e9c9488814f5d99fc0",
+        "namisync/workflows/disk_scheduling.py": "d394cf7a5a99919923b2594b58f6f5785edc7181024218b39c462dd7e6126ae2"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 11329400,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 29,
+            "observe_native_volume": 29,
+            "disk_facts": 29,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 29,
+            "passes": 8,
+            "requests": 29,
+            "readings": 29
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 102888800,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 473,
+            "observe_native_volume": 473,
+            "disk_facts": 473,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 473,
+            "passes": 32,
+            "requests": 473,
+            "readings": 473
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 400338600,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 1997,
+            "observe_native_volume": 1997,
+            "disk_facts": 1997,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 1997,
+            "passes": 65,
+            "requests": 1997,
+            "readings": 1997
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 1534208400,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8064,
+            "observe_native_volume": 8064,
+            "disk_facts": 8064,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 8064,
+            "passes": 129,
+            "requests": 8064,
+            "readings": 8064
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    },
+    {
+      "variant": "B",
+      "pid": 58988,
+      "source": {
+        "namisync/dispatcher/contracts.py": "4047ac6a1fe87f266873243b442c6170c901a84008002760d4f956f7fb577063",
+        "namisync/dispatcher/dispatcher.py": "f708f64900489d7fa610b0cac7d340cd6575c75bc12a7e95d8b6c2b5f2ff036a",
+        "namisync/interfaces/service.py": "278f3956250a6f646fa1f6dbc11e05a94652792824875d62443f721287a097e8",
+        "namisync/workflows/disk_scheduling.py": "2939030603638857d55ba6ef905fc025913363acfa16cfa69c25852298b1dc8a"
+      },
+      "runtime": {
+        "python": "3.15.2",
+        "arch": "AMD64",
+        "windows": "10.0.26300",
+        "sqlite": "3.53.4"
+      },
+      "mount": "F:\\",
+      "fs": "NTFS",
+      "facts": [
+        {
+          "disk_number": 3,
+          "bus_type": 17,
+          "incurs_seek_penalty": false
+        }
+      ],
+      "drains": [
+        {
+          "tasks": 8,
+          "ns": 4911700,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 8,
+            "observe_native_volume": 8,
+            "disk_facts": 8,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 29,
+            "passes": 8,
+            "requests": 29,
+            "readings": 29
+          },
+          "fifo": true,
+          "states_completed": 8,
+          "exact_results": 8
+        },
+        {
+          "tasks": 32,
+          "ns": 20664200,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 36,
+            "observe_native_volume": 36,
+            "disk_facts": 36,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 552,
+            "passes": 36,
+            "requests": 552,
+            "readings": 552
+          },
+          "fifo": true,
+          "states_completed": 32,
+          "exact_results": 32
+        },
+        {
+          "tasks": 64,
+          "ns": 41367900,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 74,
+            "observe_native_volume": 74,
+            "disk_facts": 74,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 2325,
+            "passes": 74,
+            "requests": 2325,
+            "readings": 2325
+          },
+          "fifo": true,
+          "states_completed": 64,
+          "exact_results": 64
+        },
+        {
+          "tasks": 128,
+          "ns": 92651100,
+          "before_release": [
+            0
+          ],
+          "counts": {
+            "volume_name": 149,
+            "observe_native_volume": 149,
+            "disk_facts": 149,
+            "logical_drive_roots": 0,
+            "changed": 0,
+            "nonempty": 0,
+            "callbacks": 9404,
+            "passes": 149,
+            "requests": 9404,
+            "readings": 9404
+          },
+          "fifo": true,
+          "states_completed": 128,
+          "exact_results": 128
+        }
+      ]
+    }
+  ]
+}

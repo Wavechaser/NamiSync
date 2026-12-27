@@ -60,13 +60,16 @@ class WorkflowInvocation(Protocol):
         """Return continuation detached from invocation-owned mutable state."""
 
 
+SchedulingKeyReader = Callable[[object], frozenset[Hashable]]
+
+
 @dataclass(frozen=True, slots=True)
 class WorkflowRegistration:
     """Detached-checkpoint adapter contract and capability metadata.
 
     ``prepare`` and invocation ``snapshot`` transfer detached checkpoints;
     ``open``, ``settle_canceled``, ``settle_failed`` and
-    ``read_scheduling_keys`` treat them as read-only, and ``open``
+    scheduling readers treat them as read-only, and ``open``
     materializes fresh invocation-owned state.
 
     ``settle_failed``, when present, finishes a session that has already run
@@ -78,7 +81,12 @@ class WorkflowRegistration:
     projecting to ``FAILED`` with the given disposition; otherwise, or if it
     raises, the generic failure stands with the callback failure appended.
 
-    ``read_scheduling_keys``, when present, is called with the current
+    Supply a direct ``read_scheduling_keys`` or an ``open_scheduling_reader``
+    factory. The scheduler opens one fresh reader per distinct factory
+    object each pass, outside all locks. A factory exception gives no keys
+    for that session and the next session retries.
+
+    The reader, when present, is called with the current
     checkpoint on the scheduler thread, outside every dispatcher lock, on
     every scheduler pass for every queued pending session of its kind; a pass
     follows each dispatcher state change of any session. It must therefore be
@@ -99,7 +107,22 @@ class WorkflowRegistration:
         Callable[[object, Disposition, FailureDetail | None], OperationResult]
         | None
     ) = None
-    read_scheduling_keys: Callable[[object], frozenset[Hashable]] | None = None
+    read_scheduling_keys: SchedulingKeyReader | None = None
+    open_scheduling_reader: Callable[[], SchedulingKeyReader] | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.read_scheduling_keys is not None
+            and self.open_scheduling_reader is not None
+        ):
+            raise ValueError("supply only one scheduling reader or factory")
+
+    @property
+    def has_scheduling_reader(self) -> bool:
+        return (
+            self.read_scheduling_keys is not None
+            or self.open_scheduling_reader is not None
+        )
 
 
 Registry = Mapping[str, WorkflowRegistration]

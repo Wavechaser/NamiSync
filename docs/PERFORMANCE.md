@@ -82,6 +82,29 @@ once as a diagnostic with the same History source. Fresh and warm reads took
 Peak pending state was 256 events and 109,568 bytes.
 [Record and reproduction](../evidence/EV-0074/history/README.md).
 
+### Scheduling passes — 2026-12-28
+
+Use the real Inventory registration with synthetic jobs sharing one
+resource and a no-op lease. On F: NTFS the NVMe returned no spinning
+keys. The [driver and samples](../evidence/EV-0074/queue/samples.json)
+compare `760375a7` with just the four O3 product files overlaid.
+The other Segment O changes are outside this path. Each fresh process
+drained all four sizes. All 24 drains preserved FIFO and exact results.
+
+| Tasks | Before ms, median (range) | After ms, median (range) | Median disk reads before → after |
+| ---: | ---: | ---: | ---: |
+| 8 | 9.02 (8.90–11.33) | 4.56 (4.41–4.91) | 29 → 8 |
+| 32 | 101.11 (99.42–102.89) | 19.40 (18.56–20.66) | 472 → 36 |
+| 64 | 400.34 (390.86–401.79) | 41.37 (41.33–43.18) | 1,997 → 74 |
+| 128 | 1,553.36 (1,534.21–1,562.61) | 92.65 (91.36–93.18) | 8,055 → 149 |
+
+At 128 tasks, disk reads ranged from 8,051–8,064 before and 147–149
+after. Each lookup also read the volume name and identity. Median reader
+calls rose from 8,055 to 9,394 as passes rose from 129 to 149.
+This measures lookup savings on one mount. Real contention and moved
+mounts can behave differently. Run the [validator](../evidence/EV-0074/queue/validate.py)
+with the samples path and O3 commit from the repository root.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

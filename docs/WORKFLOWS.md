@@ -71,8 +71,8 @@ state alone.
 
 ### Physical-disk scheduling keys
 
-`workflows/disk_scheduling.py` owns the scheduling-key reader that every
-production registration supplies to dispatcher. Browse uses both comparison
+`workflows/disk_scheduling.py` owns `DiskSchedulingReader`. Every production
+registration supplies this factory to dispatcher. Browse uses both comparison
 paths or the one Storage path.
 From the current checkpoint it takes the roots the next start touches: a plan's
 source and target paths, an execution's reviewed plan roots (read without
@@ -90,17 +90,27 @@ match, which costs only speed. The letter listing comes from core disk
 topology, which inventory's resolver shares; inventory keeps its own lookup
 because it needs every matching mount, to find duplicate identities and
 revalidate an explicit choice.
-For each root it reads the volume's disks afresh through
+The reader gets the volume's disks through
 [core disk topology](CORE.md) and answers one plain `("disk", number)` key per
 disk that counts as spinning; non-spinning disks add nothing.
 
-Roots are resolved from these paths at each read, not from a volume name
+Within one [scheduling pass](DISPATCHER.md#admission-and-volume-scheduling)
+Inventory and integrity requests with identical selected mount strings and
+`VolumeId` share the first complete observation at that mount. This includes
+a successful read that returns no spinning keys. A mismatch, missing volume,
+fallback to another mount, unreadable extents or unknown bus or seek penalty
+leaves the next request to read independently. Unknown properties still count
+as spinning. Other checkpoint types resolve their paths independently.
+Each pass starts fresh, including on Resume. Standalone calls to
+`read_disk_scheduling_keys` also start fresh.
+
+Roots are resolved from these paths at scheduling time, not from a volume name
 captured at admission: no checkpoint has a place for one, and adding it would
 change checkpoint shapes for no safety gain, since a stale key costs only
 speed. Only a root on a local volume gets keys, by core's local-volume rule:
 UNC, mapped network and `subst` roots, unassigned letters, a root whose volume
 or extents cannot be read, and an unknown checkpoint add no keys. Reading never
-refuses. Keys are never stored, recorded or published.
+refuses. Keys are never persisted, recorded or published.
 
 Limits, each costing speed only: junction and symlink roots resolve lexically,
 so a link into a spinning disk gets the link volume's keys. Whether the letter

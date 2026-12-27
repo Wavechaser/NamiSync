@@ -31,7 +31,7 @@ from namisync.dispatcher import (
     PreparedSession,
     WorkflowRegistration,
 )
-from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
+from namisync.workflows.disk_scheduling import DiskSchedulingReader, read_disk_scheduling_keys
 from namisync.workflows.inventory import (
     IntegrityWorkflowRequest,
     InventoryWorkflowRequest,
@@ -252,6 +252,62 @@ def test_paths_are_resolved_at_read_time_and_volumes_read_once(
     assert keys == frozenset({("disk", 0)})
     assert [root.lower() for root in topology.volume_calls] == ["j:\\a", "j:\\b"]
     assert topology.fact_calls == [_volume("j")]
+
+
+def test_pass_shares_matching_selected_mounts_and_rechecks_next_pass(monkeypatch) -> None:
+    # The same VolumeId is present on two different local disks.
+    topology = FakeTopology({"J": (HDD,), "F": (NVME,)})
+    topology.install(monkeypatch)
+    reader = DiskSchedulingReader()
+    for letter, keys in (("J", {("disk", 0)}), ("F", frozenset())):
+        checkpoints = _checkpoints(f"{letter}:\\", "C:\\")
+        for kind in ("inventory", "verify", "paused rebaseline"):
+            assert reader(checkpoints[kind]) == keys
+    assert topology.volume_calls == topology.observe_calls == ["J:\\", "F:\\"]
+    assert topology.fact_calls == [_volume("j"), _volume("f")]
+
+    topology.disks["J"] = (NVME,)
+    assert DiskSchedulingReader()(InventoryWorkflowRequest("new", _binding("J:\\"))) == frozenset()
+    assert topology.fact_calls[-1] == _volume("j")
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_pass_resolves_fallback_mounts_independently(monkeypatch, recorded: bool) -> None:
+    other = VolumeId("FEEDF00D", "NTFS")
+    topology = FakeTopology({"F": (NVME,), "M": (HDD,)}, drives=("F:\\", "M:\\"))
+    topology.install(monkeypatch)
+    mounts = ("F:\\", "M:\\") if recorded else ("F:\\",)
+    moved = LocationBinding(other, "", "F:\\", mounts, False)
+    reader = DiskSchedulingReader()
+    assert reader(InventoryWorkflowRequest("local", _binding("F:\\"))) == frozenset()
+    assert reader(InventoryWorkflowRequest("missing", moved)) == frozenset()
+    topology.identities["M"] = other
+    for name in ("first", "second"):
+        assert reader(InventoryWorkflowRequest(name, moved)) == {("disk", 0)}
+    assert topology.enumerations == (1 if recorded else 3)
+    assert topology.observe_calls == ["F:\\"] + ["F:\\", "M:\\"] * 3
+    assert topology.fact_calls == [_volume("f"), _volume("m"), _volume("m")]
+
+
+@pytest.mark.parametrize(
+    "first, expected",
+    [
+        (OSError("unreadable"), frozenset()),
+        ((), frozenset()),
+        ((NVME, UNKNOWN), {("disk", 6)}),
+        ((DiskFact(1, BUS_SATA, None),), {("disk", 1)}),
+        ((DiskFact(2, disk_topology.BUS_TYPE_UNKNOWN, False),), {("disk", 2)}),
+    ],
+)
+def test_pass_retries_incomplete_observations(monkeypatch, first, expected) -> None:
+    topology = FakeTopology({"J": first})
+    topology.install(monkeypatch)
+    reader = DiskSchedulingReader()
+    assert reader(InventoryWorkflowRequest("first", _binding("J:\\"))) == expected
+    topology.disks["J"] = (HDD,)
+    for name in ("second", "third"):
+        assert reader(InventoryWorkflowRequest(name, _binding("J:\\"))) == {("disk", 0)}
+    assert topology.fact_calls == [_volume("j")] * 2
 
 
 def test_spinning_rule_comes_from_core(monkeypatch: pytest.MonkeyPatch) -> None:
