@@ -43,6 +43,10 @@ _ADVISORY, _LIMIT = REVIEW_FACT_ROW_LIMITS
 type Observation = FileRecord | DirRecord | UnsupportedRecord
 
 
+class ComparisonLocationUnavailable(ValueError):
+    """One of the two folders could not be admitted for comparison."""
+
+
 @dataclass(frozen=True, slots=True)
 class _RecordedFile:
     row_id: str

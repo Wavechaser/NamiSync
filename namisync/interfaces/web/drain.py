@@ -67,6 +67,8 @@ from namisync.workflows.views import (
 from namisync.workflows.execution_review import RETAINED_EXECUTION_READ_LIMIT
 from namisync.workflows.inventory import LocationCandidate, RememberedLocations
 from namisync.workflows import (
+    ComparisonLocationUnavailable,
+    DatabaseLocationError,
     StorageLocationUnavailable,
     RecoveryRefused,
     RecoveryUncertain,
@@ -110,6 +112,10 @@ class InventoryCommandCapacityError(RuntimeError):
     """Inventory Refresh has no retained original-result capacity."""
 
 
+class TaskDatabaseOverlapError(RuntimeError):
+    """A task start was refused because a folder contains a live database."""
+
+
 _START_FAILURE_OBSERVATION_CONFLICT = "observation_conflict"
 _START_FAILURE_TASK_UNAVAILABLE = "task_unavailable"
 _START_FAILURE_ADMISSION_BUSY = "admission_busy"
@@ -121,6 +127,8 @@ _START_FAILURE_INTERRUPTED = "interrupted"
 _START_FAILURE_GENERIC = "start_failed"
 _START_FAILURES = MappingProxyType(
     {
+        "database_overlap": (TaskDatabaseOverlapError, "Folder contains a NamiSync database"),
+        "comparison_unavailable": (ComparisonLocationUnavailable, "Comparison folder unavailable"),
         "storage_unavailable": (StorageLocationUnavailable, "Storage location unavailable"),
         "save_refused": (RecoveryRefused, "task change was not saved"),
         "save_uncertain": (RecoveryUncertain, "task change could not be confirmed"),
@@ -161,6 +169,10 @@ _START_FAILURES = MappingProxyType(
 )
 
 def _classify_start_failure(error: BaseException) -> str:
+    if isinstance(error, DatabaseLocationError):
+        return "database_overlap"
+    if isinstance(error, ComparisonLocationUnavailable):
+        return "comparison_unavailable"
     if isinstance(error, StorageLocationUnavailable):
         return "storage_unavailable"
     if isinstance(error, RecoveryRefused):

@@ -21,6 +21,7 @@ export const FULL_RAIL_REFUSALS = new Set(["task_capacity", "task_slot_reserved"
 
 // Fixed bridge refusals before session admission carry their own guidance.
 export const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance",
+  "database_overlap", "comparison_database_overlap", "comparison_unavailable",
   "save_refused", "save_uncertain",
   "ledger_restoring", "ledger_restored", "inventory_capacity", ...FULL_RAIL_REFUSALS]);
 

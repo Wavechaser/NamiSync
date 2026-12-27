@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -74,7 +75,7 @@ from namisync.interfaces.web.drain import (
 from namisync.interfaces.web.slots import FolderSlotTable, SlotUnavailableError
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.modules.executor import NativeFileSystem, execute
-from namisync.workflows import PLAN_KIND, LocationCandidate
+from namisync.workflows import PLAN_KIND, LocationCandidate, VolumeId
 from namisync.workflows.views import (
     SessionEventView,
     SessionRecordView,
@@ -97,6 +98,7 @@ from tests.interfaces.web._public_view_witnesses import (
     PublicViewWitness,
     iter_public_view_witnesses,
 )
+from tests.interfaces.web._drain_fixtures import _recovery_desktop, _release_terminal, _wait_terminal_snapshot
 from _bridge_result_support import dispatch_result
 from _frontend_test_support import _node_executable, run_node_probe
 
@@ -147,6 +149,9 @@ ERRORS = {
         "NamiSync could not start a plan for those folders. Review both folders "
         "and try again."
     ),
+    "database_overlap": "A selected folder contains a NamiSync database. Choose a folder that excludes it.",
+    "comparison_database_overlap": "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory.",
+    "comparison_unavailable": "A comparison folder is unavailable or has changed. Check both folders and try again.",
     "task_unavailable": "That desktop task is no longer available.",
     "task_capacity": (
         "All 128 task slots are in use, including the one kept for replacing a task. "
@@ -1773,6 +1778,73 @@ def test_maintenance_refusal_survives_real_task_registry_start(
     assert service._lifecycle._start_receipts == {}
     assert not service._lifecycle.begin_idle_maintenance()
     service._lifecycle.end_idle_maintenance()
+
+
+def test_known_start_refusals_keep_the_shell_or_previous_comparison(tmp_path, monkeypatch):
+    a, b, data = tmp_path / "A", tmp_path / "B", tmp_path / "app"
+    a.mkdir()
+    b.mkdir()
+    slots = FolderSlotTable()
+
+    def start(command, **fields):
+        payload = dict(task_id=task, command_id=uuid4().hex, **fields)
+        return dispatcher.dispatch(_request(command=command, payload=payload))
+
+    def slot(path, purpose):
+        return slots.store(LocationCandidate.literal(str(path)), purpose=purpose)[0]
+
+    def compare(left, *, record=True):
+        return start("start_comparison", session_id=session, a=str(left), b=str(b), record=record)
+
+    def refused(response, code):
+        assert response == _failure(REQUEST_ID, code, ERRORS[code])
+        assert service._dispatcher.list() == ()
+
+    def desktop(registry):
+        return _bridge_dispatcher(document=_Document(), commands=production_command_specs(
+            picker=lambda: None, slots=slots, registry=registry, cosmetics=object(),
+            shell_ready=lambda _: None, readiness_echo=lambda *_: False,
+        ))
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        dispatcher = desktop(registry)
+        task = registry.create_task_shell(uuid4().hex).task_id
+        session = None
+        for source, target in ((a, data), (data, b)):
+            refused(start("start_plan", source_id=slot(source, "source"), target_id=slot(target, "target"),
+                          options=_setup_options_payload()), "database_overlap")
+        refused(start("start_inventory", root_id=slot(data, "inventory")), "database_overlap")
+        refused(compare(data), "comparison_database_overlap")
+        refused(compare(a / "missing", record=False), "comparison_unavailable")
+        with monkeypatch.context() as patch:
+            # The volume was probed, but the folder is gone by Inventory admission.
+            volume = service._runtime._resource_resolver(str(a))
+            patch.setattr(service._runtime, "_resource_resolver", lambda _: volume)
+            refused(compare(a / "missing"), "comparison_unavailable")
+            patch.setattr(service._runtime, "_resource_resolver", lambda _: VolumeId("changed", "NTFS"))
+            refused(compare(a), "comparison_unavailable")
+
+            def unexpected(path):
+                raise ValueError(path)
+
+            patch.setattr(service._runtime, "_resource_resolver", unexpected)
+            refused(compare(a), "internal_error")
+        assert not store.read()
+        run = compare(data, record=False)["result"]
+        session = run["session_id"]
+        assert _wait_terminal_snapshot(registry, task, session)["session_state"] == "completed"
+        _release_terminal(registry, task, session)
+        summary = registry.read_comparison(task, "summary")
+        refused(compare(data), "comparison_database_overlap")
+        b.rename(tmp_path / "moved")
+        refused(compare(data, record=False), "comparison_unavailable")
+        assert registry.read_comparison(task, "summary") == summary
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        dispatcher = desktop(registry)
+        saved = store.read()
+        refused(compare(data, record=False), "comparison_unavailable")
+        assert store.read() == saved and registry.list_tasks().tasks[0].restore_state == "ready"
 
 
 def test_database_maintenance_refusal_reaches_the_bridge_as_its_fixed_error(

@@ -369,7 +369,7 @@ function success(request) {
   const identity = (++wireId).toString(16).padStart(32, "0");
   let result;
   if (request.command === "create_task") result = { task_id: `task-${identity}` };
-  else if (request.command === "start_plan") {
+  else if (request.command === "start_plan" || request.command === "start_comparison") {
     result = { task_id: request.payload.task_id, request_id: identity, session_id: identity };
   } else if (request.command === "close_task") {
     result = { ...request.payload, disposition: "closed" };
@@ -931,6 +931,9 @@ for (const code of ["internal_error", "response_too_large"]) {
 for (const [code, message] of [
   ["maintenance_pending", "NamiSync is finishing maintenance. Try again in a moment."],
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
+  ["database_overlap", "A selected folder contains a NamiSync database. Choose a folder that excludes it."],
+  ["comparison_database_overlap", "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory."],
+  ["comparison_unavailable", "A comparison folder is unavailable or has changed. Check both folders and try again."],
   ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
   ["ledger_restored", "The ledger was replaced after this folder was chosen. Choose the folder again."],
   ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
@@ -947,8 +950,11 @@ for (const [code, message] of [
   const requests = asyncRequests.length;
   const observations = asyncObservations.length;
   const updates = [];
-  await assert.rejects(asyncBridge.startPlan(taskId, sourceId, targetId, options,
-    (handle) => updates.push(handle)), { name: "BridgeCommandError", code, message });
+  const onDelayed = (handle) => updates.push(handle);
+  const work = code.startsWith("comparison_")
+    ? asyncBridge.startComparison(taskId, null, "C:\\A", "C:\\B", true, onDelayed)
+    : asyncBridge.startPlan(taskId, sourceId, targetId, options, onDelayed);
+  await assert.rejects(work, { name: "BridgeCommandError", code, message });
   assert.equal(asyncRequests.length, requests + 1);
   assert.equal(asyncObservations.length, observations);
   assert.equal(updates.at(-1).state, "settled");

@@ -1774,31 +1774,26 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0522"></a>
 
-- MODERATE - OPEN (2026-12-27). Database overlap refusal conflation. Create
-  an inventory of a folder that contains NamiSync's own data. The page says
-  "Outcome unknown" and asks the user to close and reopen NamiSync, though
-  the start was refused before any work. Cause: `_classify_start_failure`
-  in `drain.py` has no case for `DatabaseLocationError`, so it becomes the
-  generic start failure and reaches the page as `internal_error`. The page
-  must treat that as uncertain. The refusal itself is correct. Reproduced
-  for Inventory at `6d4fa39b` and, before Segment D, at `9ed1aedb`.
-  At `9e4c2dd7` the bridge returned the same error starting a Sync plan
-  with the database under either source or target. No session started.
-  [BUG-0520](#bug-0520) loses its reason in the same classifier.
+- MODERATE - FIXED (2026-12-27). Database overlap refusal conflation.
+  Inventory and Sync Plan reported an unknown outcome and asked the user to
+  reopen NamiSync when a selected folder contained a live database. No
+  session started. Cause: `_classify_start_failure` in `drain.py` discarded
+  `DatabaseLocationError`. The registry now preserves that refusal and the
+  bridge tells the user to choose a different folder. Verified Inventory,
+  both Sync roots and [recorded comparisons](#bug-0520) through the bridge.
+  Unexpected errors retain their original recovery rules.
 
 <a id="bug-0520"></a>
 
-- MODERATE - OPEN (2026-12-27). Comparison refusal reason loss. With
-  recording on, a folder that contains NamiSync's own data is refused with
-  "Couldn't start the comparison. Check both folders and try again."
-  The folders are fine and recording off works. When a folder is gone,
-  Rescan or a reopened comparison says only "This task could not be
-  started again." Cause: `_classify_start_failure` in `drain.py` turns
-  both errors into the generic start failure, and `start_comparison`
-  adds no refusal of its own. Storage keeps its reason through
-  `StorageLocationUnavailable`. No scan starts and the earlier result
-  stays. A user profile or system drive should trigger the first case
-  (inferred, tested on a fixture). Compare [BUG-0522](#bug-0522).
+- MODERATE - FIXED (2026-12-27). Comparison refusal reason loss.
+  Compare asked users to retry valid folders when recording would include
+  a live database. A missing folder gave a generic refusal on Rescan or
+  restart. Cause: comparison preparation lost the folder admission reason,
+  and the registry discarded the [database refusal](#bug-0522). The workflow
+  now identifies unavailable or changed folders. The bridge preserves both
+  causes and offers turning off recording only for database overlap.
+  Verified first starts, Rescan with the previous result intact, saved
+  Setup after restart and a successful recording-off comparison.
 
 <a id="bug-0496"></a>
 

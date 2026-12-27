@@ -734,6 +734,28 @@ cases.set("plan-target-space", async () => {
   assert.equal(original.review.review, review);
 });
 
+cases.set("comparison-refusals", async () => {
+  const saved = {...summary(), task_kind:"comparison", restore_state:"ready", prior_session_id:"7".repeat(32)};
+  const completed = {...comparing, session_state:"completed", session_released:true};
+  for (const state of [null, completed, saved]) {
+    const h = await loadScenario(state ? {snapshot:comparisonForm(), initialSummary:state} : {});
+    if (!state) {
+      h.callbacks.onMode("browse");
+      h.callbacks.editBrowse("a", "C:\\A");
+      h.callbacks.editBrowse("b", "C:\\B");
+      h.callbacks.editBrowse("record", true);
+    }
+    const form = h.model;
+    for (const code of ["comparison_database_overlap", "comparison_unavailable"]) {
+      h.startComparison = async () => { throw Object.assign(new Error("private"), {code}); };
+      await h.callbacks.compare(state === completed);
+      assert.equal(h.model, form);
+      assert.equal(form.attempt, null);
+      assert.equal(wording(state ? h.setup.startNotice : form.browse.actionMessage), ERROR_MESSAGES[code]);
+    }
+  }
+});
+
 cases.set("comparison-lost", async () => {
   const h = await loadScenario();
   const submitted = [];
@@ -2584,6 +2606,7 @@ const completedPlan = (taskId) => ({ ...summary(taskId), session_id: "1".repeat(
 
 for (const [kind, code] of [
   ["inventory", "admission_busy"], ["sync-plan", "admission_busy"],
+  ["inventory", "database_overlap"], ["sync-plan", "database_overlap"],
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
   ["inventory", "ledger_restoring"], ["sync-plan", "ledger_restored"],

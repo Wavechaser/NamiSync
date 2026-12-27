@@ -651,6 +651,9 @@ service shutdown retryable.
 | `picker_unavailable` | The folder picker could not open. Try again. |
 | `command_conflict` | This action no longer matches its first attempt. Start the action again. |
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
+| `database_overlap` | A selected folder contains a NamiSync database. Choose a folder that excludes it. |
+| `comparison_database_overlap` | A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory. |
+| `comparison_unavailable` | A comparison folder is unavailable or has changed. Check both folders and try again. |
 | `task_unavailable` | That desktop task is no longer available. |
 | `task_capacity` | All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again. |
 | `save_refused` | The task change could not be saved. Try again. |
@@ -667,8 +670,14 @@ service shutdown retryable.
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
 | `internal_error` | NamiSync could not complete the desktop action. |
 
-Explicit admission and payload refusals are definitive. Of the
-`TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
+Explicit admission and payload refusals are definitive. A live database
+under either Sync root or the Inventory root gives `database_overlap`.
+For Compare this check applies only with recording on and gives
+`comparison_database_overlap`. Failed folder admission or a volume change
+during comparison setup gives `comparison_unavailable`, including on
+Rescan and restart. These errors carry no paths or exception text.
+
+Of the `TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
 `task_slot_reserved` refuses a create or Plan again when 127 are in use, and
 `task_capacity` refuses those and `replace_task` when all 128 are. For a create or
 Plan again the page words that one "Close two finished tasks". `internal_error` after

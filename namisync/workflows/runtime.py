@@ -180,7 +180,7 @@ from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_
 from .storage import STORAGE_KIND, StorageCheckpoint, StorageInvocation, StorageLocationUnavailable, StorageRequest, StorageSnapshot
 from .comparison import (
     COMPARISON_KIND, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
-    ComparisonInvocation, ComparisonRequest, ComparisonSnapshot, review_adoption,
+    ComparisonInvocation, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot, review_adoption,
 )
 from .inventory import (
     IntegrityDependencies,
@@ -2727,24 +2727,28 @@ class LocalWorkflowRuntime:
             raise TypeError("comparison requires ComparisonRequest")
         try:
             volumes = (self._resource_resolver(request.a), self._resource_resolver(request.b))
-        except (OSError, ValueError) as error:
-            raise ValueError("Choose two available folders.") from error
+        except (OSError, PathValidationError) as error:
+            raise ComparisonLocationUnavailable("Choose two available folders.") from error
         resources = tuple(sorted(("volume", _volume_resource_key(v)) for v in set(volumes)))
         checkpoint = ComparisonCheckpoint(request, volumes)
         if request.record:
-            bindings = tuple(
-                bind_inventory_request(
-                    InventoryRequest(request.request_id, root_path=path),
-                    ledger_path=self.ledger_path, backend=self._scanner_backend,
-                    resolver=self._mounted_volume_resolver, database=self._database,
-                ).binding
-                for path in (request.a, request.b)
+            require_utf8_text(
+                request.request_id, "request id", minimum_bytes=1, maximum_bytes=MAX_REQUEST_ID_UTF8_BYTES,
             )
-            if tuple(b.volume_id for b in bindings) != volumes:
-                raise ValueError("A folder changed while starting the comparison.")
+            # Use Inventory's admission result before request binding turns a
+            # refused literal path into an undifferentiated ValueError.
+            bindings: list[LocationBinding] = []
+            for path, volume in zip((request.a, request.b), volumes):
+                result = self.admit_location_candidate(LocationCandidate.literal(path))
+                if result.state is not LocationCandidateState.RESOLVED:
+                    raise ComparisonLocationUnavailable("Choose two available folders.")
+                assert result.binding is not None
+                if result.binding.volume_id != volume:
+                    raise ComparisonLocationUnavailable("A folder changed while starting the comparison.")
+                bindings.append(result.binding)
             self._validate_database_roots((request.a, request.b))
             self._ensure_database_contracts()
-            checkpoint = ComparisonCheckpoint(request, volumes, bindings, self._ledger_instance_id())
+            checkpoint = ComparisonCheckpoint(request, volumes, tuple(bindings), self._ledger_instance_id())
         return WorkflowPreparation(checkpoint, resources)
 
     def open_comparison(self, checkpoint: object) -> ComparisonInvocation:

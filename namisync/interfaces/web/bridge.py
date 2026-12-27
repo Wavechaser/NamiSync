@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from namisync.dispatcher import retire_exception_graph
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
-from namisync.workflows import RecoveryRefused, RecoveryUncertain, RememberedLocationReplaced
+from namisync.workflows import ComparisonLocationUnavailable, RecoveryRefused, RecoveryUncertain, RememberedLocationReplaced
 from namisync.workflows.views import (
     OperationResultView, SessionRecordView, validate_operation_result_view,
     validate_session_record_view,
@@ -113,6 +113,9 @@ _ERROR_MESSAGES = {
         "NamiSync could not start a plan for those folders. Review both folders "
         "and try again."
     ),
+    "database_overlap": "A selected folder contains a NamiSync database. Choose a folder that excludes it.",
+    "comparison_database_overlap": "A folder contains a NamiSync database. Choose another folder or turn off Record in Inventory.",
+    "comparison_unavailable": "A comparison folder is unavailable or has changed. Check both folders and try again.",
     "task_unavailable": "That desktop task is no longer available.",
     "task_capacity": (
         f"All {TASK_EFFECT_CAPACITY} task slots are in use, including the one kept "
@@ -1014,7 +1017,7 @@ class BridgeDispatcher:
             PickerUnavailableError,
             PlanningRefusedError,
         )
-        from .drain import InventoryCommandCapacityError, ObservationConflictError
+        from .drain import InventoryCommandCapacityError, ObservationConflictError, TaskDatabaseOverlapError
         from .slots import SlotUnavailableError
 
         try:
@@ -1049,6 +1052,13 @@ class BridgeDispatcher:
         except PlanningRefusedError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "planning_refused")
+        except TaskDatabaseOverlapError as error:
+            retire_exception_graph(error)
+            code = "comparison_database_overlap" if name == "start_comparison" else "database_overlap"
+            return self._failure(request_id, name, code)
+        except ComparisonLocationUnavailable as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "comparison_unavailable")
         except TaskSlotReservedError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "task_slot_reserved")

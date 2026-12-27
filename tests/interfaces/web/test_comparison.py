@@ -650,6 +650,13 @@ def test_recorded_evidence_matches_fresh_observations_and_is_retained(tmp_path, 
         registry.close_task(run.task_id, run.session_id)
 
 
+def test_recorded_comparison_keeps_inventory_request_id_bound(tmp_path):
+    with _recovery_desktop(tmp_path) as (service, _, _):
+        request = comparison.ComparisonRequest("", str(tmp_path), str(tmp_path), True)
+        with pytest.raises(ValueError, match="request id"):
+            service._runtime.prepare_comparison(request)
+
+
 def test_recording_respects_restore_gate_and_off_still_compares(tmp_path, monkeypatch):
     a = tmp_path / "A"
     a.mkdir()
@@ -844,7 +851,7 @@ def test_full_rail_refuses_handoff_and_failed_replacement_keeps_snapshot(tmp_pat
         summary = registry.read_comparison(run.task_id, "summary")
         assert summary["differences"] == 1
         (a / "only").unlink()
-        with pytest.raises(RuntimeError, match="task start failed"):
+        with pytest.raises(comparison.ComparisonLocationUnavailable):
             _start(registry, a, b / "missing", run)
         assert registry.read_comparison(run.task_id, "summary") == summary
         for _ in range(TASK_EFFECT_CAPACITY - 2):

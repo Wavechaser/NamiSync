@@ -849,6 +849,7 @@ open draft it reads as it does in Setup, and the edits stay. On the task it read
 | --- | --- |
 | Retry's folders cannot be found or used | "A folder of this task couldn't be found or used. Select Edit setup to check its folders." The host does not say whether the drive is connected (BUG-0474), so neither does this. |
 | The ledger was replaced | "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again." |
+| A folder contains a NamiSync database | The [database overlap refusal](BRIDGE.md#fixed-errors) asks for a folder that leaves the database out. |
 | All 128 slots are in use | the `task_capacity` text, since closing one task is enough; with 127 in use a replacement may take the last |
 | Busy, maintenance or a restore | that refusal's own text |
 | A draft the user has left | "The edited setup could not be started. Select Edit setup to try again." |
@@ -1870,6 +1871,11 @@ rows share one Tab stop and support Up, Down, Home, End and Enter.
 Unavailable media have no active button. A network location gets an
 explanation that Storage needs a local folder or drive.
 Record in Inventory applies to the next Compare and stays with its draft.
+If recording is on and a folder contains a NamiSync database, suggest
+choosing another folder or turning off Record in Inventory.
+If a folder is unavailable or changed,
+ask the user to check both folders. Keep the previous result on a refused
+Rescan and the saved Setup on a refused restart.
 Comparison Rescan repeats the submitted paths and switch, independent of
 pending edits on Browse home. Storage Rescan starts at the focused folder.
 Starting either scan keeps the other card's draft. Back to comparison or

@@ -259,6 +259,9 @@ TABLE: dict[str, Entry] = {
         ("_run_sync",), "a refused root pair, worded for the sync roots",
     ),
     # workflows
+    "namisync.workflows.comparison.ComparisonLocationUnavailable": Unreachable(
+        "only Browse on the desktop starts a comparison"
+    ),
     "namisync.workflows.database_pair.DatabasePairInitializationError": Row(
         _FAILED, "could-not-start", None, "The databases could not be created",
         "Check that the database folders can be created and written, then run the "

@@ -242,8 +242,12 @@ the task closes, including retirement after replacement.
 ### Recording a comparison
 
 Record in Inventory defaults off. Submission freezes the choice. When
-enabled, bind both literal roots through Inventory, check database placement
-and capture the ledger instance. Under the recorder's shared claim, check
+enabled, bind both literal roots through Inventory's candidate admission,
+check database placement and capture the ledger instance. A failed folder
+probe, refused binding or volume change during setup raises
+`ComparisonLocationUnavailable`. Keep the separate database placement
+refusal for a live database under either folder.
+Under the recorder's shared claim, check
 that instance before reading either location. Before either walk, probe
 each known location for a 120,001st Inventory row. This advisory about
 earlier records never sets the live size flag or suppresses a live warning.
