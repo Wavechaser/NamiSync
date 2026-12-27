@@ -23,8 +23,9 @@ import { createTaskCommands } from "./task_commands.js";
 import { createSetupCommands } from "./setup_commands.js";
 import { createPresetsStore } from "./preset_commands.js";
 import { createSessionCommands } from "./session_commands.js";
-import { createReviewCommands } from "./review_commands.js";
+import { createReviewCommands, runShellAction } from "./review_commands.js";
 import { startBridge } from "./startup_commands.js";
+import { installPathMenus } from "./row_menu.js";
 
 const app = document.querySelector("#app");
 const status = document.querySelector("#host-status");
@@ -103,6 +104,7 @@ installAppearanceReceiver(
   },
 );
 
+installPathMenus(document, runShellAction);
 const tasks = new Map();
 const nav = createNavigation((from, to) => {
   // A draft's folder check ends with its page; what was sent is the task's.

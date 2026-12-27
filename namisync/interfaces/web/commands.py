@@ -45,6 +45,7 @@ from namisync.interfaces.web.readiness import (
 )
 from namisync.interfaces.web.slots import SlotUnavailableError
 from namisync.interfaces.web.volumes import VolumeQueries
+from .shell_actions import ShellRows
 from namisync.interfaces.service import (
     BulkControlView,
     CommandIdConflictError,
@@ -94,6 +95,7 @@ from namisync.workflows.views import (
 )
 from namisync.workflows import (
     HISTORY_ACTIVITY_KINDS,
+    ShellPath,
     DatabaseAdmissionError,
     ExecutionRefusalView,
     ForgetRefused,
@@ -314,6 +316,8 @@ class FolderSlotAuthority(Protocol):
 
 
 class TaskAuthority(Protocol):
+    def shell_paths(self, view, task_id, request_id, expected_revision, node_id) -> dict[str, ShellPath]: ...
+
     def create_task_shell(self, command_id: str) -> TaskShellView: ...
 
     def list_tasks(self) -> TaskListView: ...
@@ -1011,6 +1015,7 @@ def production_command_specs(
     shell_ready: Callable[[int], None],
     readiness_echo: Callable[[int, str], bool],
     appearance_acknowledged: Callable[[int], None] | None = None,
+    shell_action: Callable[[str, str], bool] | None = None,
 ) -> Mapping[str, CommandSpec]:
     """Bind the exact production rows to process-local dependencies."""
 
@@ -1048,7 +1053,8 @@ def production_command_specs(
             raise TypeError("readiness echo callback returned invalid data")
         return {"acknowledged": acknowledged}
 
-    volumes = VolumeQueries()
+    shell_rows = ShellRows()
+    volumes = VolumeQueries(shell_rows)
 
     def pick_folder(payload: object) -> object:
         if not isinstance(payload, _PickFolderPayload):
@@ -1083,7 +1089,7 @@ def production_command_specs(
             payload.purpose,
             LocationCandidate.literal(selected[0]),
             registry,
-            slots,
+            slots, shell_rows,
             allow_continuation=True,
         )
 
@@ -1092,7 +1098,7 @@ def production_command_specs(
             raise TypeError("admit_location received an unvalidated payload")
         if payload.candidate is not None:
             return _admit_location_choice(
-                payload.purpose, payload.candidate, registry, slots
+                payload.purpose, payload.candidate, registry, slots, shell_rows
             )
         assert payload.continuation_id is not None
         assert payload.mount_index is not None
@@ -1138,7 +1144,7 @@ def production_command_specs(
         ):
             return _changed_location_choice(payload.purpose, fresh)
         return _admit_location_choice(
-            payload.purpose, selected, registry, slots, admitted=fresh
+            payload.purpose, selected, registry, slots, shell_rows, admitted=fresh
         )
 
     def probe_recent_pairs(payload: object) -> object:
@@ -1195,7 +1201,7 @@ def production_command_specs(
                 "task_id": None,
                 "snapshot": _setup_snapshot_to_wire(snapshot),
                 "recents": _remembered_locations_to_wire(
-                    registry.remembered_locations()
+                    registry.remembered_locations(), shell_rows
                 ),
             }
         return {
@@ -1219,7 +1225,7 @@ def production_command_specs(
     def read_presets(payload: object) -> object:
         if payload is not None:
             raise TypeError("read_presets received an unvalidated payload")
-        return _presets_to_wire(registry.read_presets())
+        return _presets_to_wire(registry.read_presets(), shell_rows)
 
     def probe_presets(payload: object) -> object:
         if payload is not None:
@@ -1286,7 +1292,7 @@ def production_command_specs(
             # admission's own: only a resolved one, which names the saved
             # volume, becomes a folder slot, and never a continuation.
             wire = _admit_location_choice(
-                purpose, fresh.candidate, registry, slots, admitted=fresh,
+                purpose, fresh.candidate, registry, slots, shell_rows, admitted=fresh,
             )
             return wire if wire["display"] is not None else {**wire, "display": shown}
         return {
@@ -1419,7 +1425,14 @@ def production_command_specs(
                 raise
             if type(page) is not HistoryItemPageView:
                 raise RuntimeError("history service returned invalid data")
-            return "listed", page
+            return "listed", {
+                "run_token": page.run_token, "through_order": page.through_order,
+                "removed_item_count": page.removed_item_count, "next_after_order": page.next_after_order,
+                "has_more": page.has_more,
+                "items": [{"item_order": entry.item_order, "event_seq": entry.event_seq, "item": entry.item,
+                           "shell_id": shell_rows.remember({"item": ShellPath(entry.item.path, None)})}
+                          for entry in page.items],
+            }
 
         return _read_database(read, "page")
 
@@ -1462,6 +1475,10 @@ def production_command_specs(
                     {
                         "location_id": str(location.location_id),
                         "text": location.location_text,
+                        "shell_id": shell_rows.remember({"item": ShellPath(
+                            location.recorded_root or location.volume_relative_path,
+                            location.volume_id, location.mount_hint,
+                        )}),
                         "volume_label": location.volume_label,
                         "volume_serial": location.volume_id.serial,
                         "last_recorded_at": location.last_seen_at,
@@ -1667,7 +1684,7 @@ def production_command_specs(
         listings = registry.list_database_leftovers()
         if any(type(listing) is not DatabaseLeftoverListing for listing in listings):
             raise RuntimeError("ledger service returned invalid data")
-        return {"databases": [_leftovers_to_wire(listing) for listing in listings]}
+        return {"databases": [_leftovers_to_wire(listing, shell_rows) for listing in listings]}
 
     # The page's databases (M2-B3b). Each answers what it came to, or the code
     # of why it did nothing, which the page words; the guidance's own lines
@@ -2420,6 +2437,15 @@ def production_command_specs(
             "pick_folder": CommandSpec(
                 validate_payload=_validate_pick_folder,
                 handler=pick_folder,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.INTERACTIVE,
+                retry=CommandRetry.NONE,
+            ),
+            "shell_action": CommandSpec(
+                validate_payload=_validate_shell_action,
+                handler=lambda value: shell_rows.invoke(registry, shell_action, value),
                 access=CommandAccess.READ_ONLY,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
@@ -3237,6 +3263,30 @@ def _validate_readiness_echo(value: object) -> _ReadinessEchoPayload:
     return _ReadinessEchoPayload(challenge)
 
 
+def _validate_shell_action(value):
+    if type(value) is not dict or set(value) != {"action", "row", "side"}:
+        raise CommandPayloadError("invalid shell action")
+    action, row, side = value["action"], value["row"], value["side"]
+    if (action not in ("list", "check", "copy", "explore", "parent", "properties")
+            or type(row) is not dict or (action == "list" and side is not None)
+            or (action != "list" and side not in ("source", "target", "previous", "new", "a", "b", "item"))):
+        raise CommandPayloadError("invalid shell action")
+    if set(row) == {"key"}:
+        valid = type(row["key"]) is str and _OPAQUE_ID.fullmatch(row["key"])
+    elif set(row) == {"source", "target"}:
+        valid = all(type(key) is str and (_SLOT_ID.fullmatch(key) or _OPAQUE_ID.fullmatch(key))
+                    for key in row.values())
+    elif set(row) == {"view", "task_id", "request_id", "expected_revision", "node_id"}:
+        _validate_plan_detail({k: row[k] for k in ("task_id", "expected_revision", "node_id")})
+        valid = (row["view"] in ("plan", "inventory", "comparison", "storage")
+                 and type(row["request_id"]) is str and _OPAQUE_ID.fullmatch(row["request_id"]))
+    else:
+        valid = False
+    if not valid:
+        raise CommandPayloadError("invalid shell row")
+    return action, row.copy(), side
+
+
 def _validate_read_volumes(value: object) -> bool:
     if type(value) is not dict or set(value) != {"refresh"} or type(value["refresh"]) is not bool:
         raise CommandPayloadError("read_volumes payload is invalid")
@@ -3895,7 +3945,8 @@ def _backup_to_wire(backup) -> dict[str, object]:
     }
 
 
-def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
+def _leftovers_to_wire(listing: DatabaseLeftoverListing, shell_rows) -> dict[str, object]:
+    folder = ShellPath.local_folder(listing.folder)
     files = listing.files
     temporaries = () if files is None else files.temporaries
     backups = () if files is None else (
@@ -3910,12 +3961,14 @@ def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
         "name": listing.name,
         "temporary_count": len(temporaries),
         "temporaries": [
-            {"name": item.path.name, "kind": item.kind, "size": item.size, "deletion": item.deletion}
+            {"name": item.path.name, "kind": item.kind, "size": item.size, "deletion": item.deletion,
+             "shell_id": shell_rows.remember({"item": folder.child(item.path.name)})}
             for item in temporaries[:_LEFTOVER_LIMIT]
         ],
         "backup_count": len(backups),
         "backups": [
-            {**_backup_to_wire(backup), "deletion": getattr(backup, "deletion", None)}
+            {**_backup_to_wire(backup), "deletion": getattr(backup, "deletion", None),
+             "shell_id": shell_rows.remember({"item": folder.child(backup.path.name)})}
             for backup in backups[:_LEFTOVER_LIMIT]
         ],
     }
@@ -3980,13 +4033,21 @@ def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
     }
 
 
-def _presets_to_wire(value: PresetsView) -> dict[str, object]:
+def _presets_to_wire(value: PresetsView, shell_rows) -> dict[str, object]:
     if type(value) is not PresetsView:
         raise RuntimeError("presets service returned invalid data")
     value.__post_init__()
     return {
         "state": value.state,
-        "presets": [_preset_summary_to_wire(item) for item in value.presets],
+        "presets": [
+            {**_preset_summary_to_wire(item), "shell_id": shell_rows.remember(
+                {"item": ShellPath(item.root, item.volumes[0] if item.volumes else None)}
+                if item.kind == "inventory" else {
+                    "source": ShellPath(item.source, item.volumes[0] if item.volumes else None),
+                    "target": ShellPath(item.target, item.volumes[1] if item.volumes else None),
+                })}
+            for item in value.presets
+        ],
     }
 
 
@@ -4878,6 +4939,7 @@ def _admit_location_choice(
     candidate: LocationCandidate,
     registry: TaskAuthority,
     slots: FolderSlotAuthority,
+    shell_rows: ShellRows,
     *,
     admitted: LocationCandidateResult | None = None,
     allow_continuation: bool = False,
@@ -4915,6 +4977,9 @@ def _admit_location_choice(
         choice_id, stored_display = stored
         if stored_display != result.root_path:
             raise RuntimeError("folder slot authority changed location display")
+        if purpose in ("source", "target"):
+            binding = result.binding
+            shell_rows.remember({purpose: ShellPath(stored_display, binding.volume_id, binding.selected_mount)}, choice_id)
     elif result.state is LocationCandidateState.AMBIGUOUS and allow_continuation:
         display = candidate.path
 
@@ -5061,11 +5126,11 @@ def _setup_snapshot_to_wire(value: TaskSetupSnapshotView) -> dict[str, object]:
     }
 
 
-def _remembered_locations_to_wire(value: RememberedLocations) -> dict[str, object]:
+def _remembered_locations_to_wire(value: RememberedLocations, shell_rows) -> dict[str, object]:
     if type(value) is not RememberedLocations:
         raise RuntimeError("location service returned invalid recents")
 
-    def location(item):
+    def location(item, side="item"):
         if item.mount_hint is None:
             display = item.volume_relative_path or "Volume root"
         elif item.volume_relative_path:
@@ -5076,6 +5141,9 @@ def _remembered_locations_to_wire(value: RememberedLocations) -> dict[str, objec
             "location_id": str(item.location_id),
             "ledger_instance": value.ledger_instance,
             "display": display,
+            "shell_id": shell_rows.remember({side: ShellPath(
+                display if item.mount_hint else item.volume_relative_path, item.volume_id, item.mount_hint,
+            )}),
             "last_used_at": item.last_used_at.isoformat(),
         }
 
@@ -5085,8 +5153,8 @@ def _remembered_locations_to_wire(value: RememberedLocations) -> dict[str, objec
         "pairs": [
             {
                 "mapping_id": str(item.mapping_id),
-                "source": location(item.source),
-                "target": location(item.target),
+                "source": location(item.source, "source"),
+                "target": location(item.target, "target"),
                 "last_used_at": item.last_used_at.isoformat(),
             }
             for item in value.pairs

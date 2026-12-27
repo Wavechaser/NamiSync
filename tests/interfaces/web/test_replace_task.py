@@ -599,6 +599,12 @@ def test_reopened_held_check_keeps_execution_as_previous_run(durable):
         check = d.begin_integrity(execution, "verify")
         assert d.registry.control_all_tasks("pause").held == 1
     _reopen(d)
+    view = d.registry.open_inventory_view(check.task_id)
+    revision = view["view_revision"]
+    window = d.registry.get_inventory_window(check.task_id, expected_revision=revision, offset=0, limit=32)
+    row = window["rows"][0]
+    subject = d.registry.shell_paths("inventory", check.task_id, view["request_id"], revision, row["node_id"])
+    assert subject["item"].check() == ("present", str(d.target / row["display"]))
     assert d.registry.control_all_tasks("resume").resumed == 1
     assert d.ended(check) == "completed"
     assert d.store.read()[0].last_run == execution.request_id

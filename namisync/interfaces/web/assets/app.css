@@ -3425,6 +3425,35 @@ body {
   overflow: auto;
 }
 
+.nami-path-group {
+  display: grid;
+  border-block-start: 1px solid var(--color-neutral-border-subtle);
+  padding-block-start: var(--space-1);
+}
+
+.nami-path-group:first-child { border: none; }
+
+.nami-path-group > :is(strong, span) {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-caption);
+}
+
+.nami-path-group > span { color: var(--color-neutral-foreground-secondary); }
+
+.nami-path-notice {
+  position: fixed;
+  inset-block-end: var(--space-5);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-foreground);
+  border: 1px solid var(--color-neutral-border-subtle);
+  border-radius: var(--radius-small);
+  box-shadow: var(--elevation-8);
+}
+
 .nami-file-row__notes {
   color: var(--color-neutral-foreground-tertiary);
   font-size: var(--font-size-caption);

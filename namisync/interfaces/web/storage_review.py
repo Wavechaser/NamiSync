@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock, Thread
 
 from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
-from namisync.workflows import StorageSnapshot
+from namisync.workflows import ShellPath, StorageSnapshot
 from namisync.workflows.views import checked_path_key
 
 from .review_view import next_revision
@@ -169,6 +169,19 @@ class StorageReview:
         self.trash_node_id = trash
         self.focus, self.listing, self.rows = index, listing, rows
         self.column, self.direction = column, direction
+
+    def shell_paths(self, node_id):
+        index = int(node_id[5:], 16)
+        snapshot = self.snapshot
+        auth = snapshot.root.authority
+        folder = ShellPath(snapshot.path(self.focus), auth.expected_volume_id, auth.reviewed_anchor)
+        if index < len(snapshot.folders):
+            if snapshot.folders[index].parent != self.focus:
+                return {}
+            name = snapshot.folders[index].name
+        else:
+            name = self.listing.files[index - len(snapshot.folders)].name
+        return {"item": folder.child(name)}
 
     def summary(self):
         if self.focus is None:

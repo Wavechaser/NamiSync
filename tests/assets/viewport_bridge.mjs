@@ -25,6 +25,7 @@ export const viewportShell = {
 };
 
 const names = [
+  "shellAction",
   "acknowledgeShellReady",
   "acknowledgeInventory",
   "admitLocation",

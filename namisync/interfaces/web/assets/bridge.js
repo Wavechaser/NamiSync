@@ -20,6 +20,7 @@ const COMMAND_POLICY_JSON = `{
   "shell_ready": {"response_policy": "startup-5-seconds", "retry": "none", "phase": "bootstrap"},
   "readiness_echo": {"response_policy": "startup-5-seconds", "retry": "same-payload-once", "phase": "bootstrap"},
   "pick_folder": {"response_policy": "interactive", "retry": "none", "phase": "open"},
+  "shell_action": {"response_policy": "interactive", "retry": "none", "phase": "open"},
   "read_volumes": {"response_policy": "local-5-seconds", "retry": "none", "phase": "open"},
   "create_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "list_tasks": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
@@ -461,6 +462,23 @@ export function markBridgeOperational() {
   operationalReadiness = undefined;
   resolveOperationalReadiness = undefined;
   resolve?.();
+}
+
+export function shellAction(row, action, side = null) {
+  const sides = ["item", "source", "target", "previous", "new", "a", "b"];
+  const states = ["present", "missing", "parent", "offline", "unknown", "changed"];
+  return dispatchInteractive("shell_action", {row, action, side}, value => {
+    if (action === "list") return Array.isArray(value) && value.length <= 3
+      && new Set(value).size === value.length && value.every(key => sides.includes(key));
+    if (action === "check") return states.includes(value);
+    return ["done", "failed", "changed", "unknown", "missing", "offline"].includes(value);
+  });
+}
+
+function listedRow(row, validate) {
+  if (typeof row?.shell_id !== "string" || !ID_PATTERN.test(row.shell_id)) return false;
+  const {shell_id, ...rest} = row;
+  return validate(rest);
 }
 
 export async function pickFolder(purpose) {
@@ -1696,7 +1714,7 @@ function validateVolumes(rows) {
   const counter = (value) => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value)
     && BigInt(value) <= 18446744073709551615n;
   const letters = new Set();
-  return Array.isArray(rows) && rows.length <= 26 && rows.every((row) => {
+  return Array.isArray(rows) && rows.length <= 26 && rows.every((entry) => listedRow(entry, row => {
     if (typeof row?.letter !== "string" || !/^[A-Z]$/.test(row.letter) || letters.has(row.letter)) return false;
     letters.add(row.letter);
     if (["reading", "late", "unknown"].includes(row.state)) return isExactObject(row, ["letter", "state"]);
@@ -1707,7 +1725,7 @@ function validateVolumes(rows) {
       && (row.connection === null || isOneOf(row.connection, ["USB", "SAS", "SATA", "virtual", "NVMe"]))
       && ((row.free === null && row.total === null) || (row.state === "ready"
         && counter(row.free) && counter(row.total) && row.total !== "0" && BigInt(row.free) <= BigInt(row.total)));
-  });
+  }));
 }
 
 export function probeRecentPairs() {
@@ -1825,7 +1843,7 @@ function changePresets(command, payload, done, name, onDelayed) {
 
 function validatePresetsRead(value) {
   return isExactObject(value, ["state", "presets"])
-    && validatePresetListing(value, validatePresetSummary);
+    && validatePresetListing(value, row => listedRow(row, validatePresetSummary));
 }
 
 function validatePresetProbe(value) {
@@ -2299,7 +2317,7 @@ function validateHistoryItemPage(value, runToken, afterOrder, throughOrder, remo
       || value.next_after_order > value.through_order
       || value.has_more !== (value.next_after_order < value.through_order)
       || (value.has_more && value.items.length !== HISTORY_ITEM_PAGE_SIZE)) return false;
-  return value.items.every((entry, index) => isExactObject(entry, ["item_order", "event_seq", "item"])
+  return value.items.every((entry, index) => listedRow(entry, item => isExactObject(item, ["item_order", "event_seq", "item"]))
     && entry.item_order === afterOrder + index + 1 && isNonnegativeInteger(entry.event_seq)
     && (entry.item?.item_type === "operation"
       ? validateOperationItemView(entry.item) : validateIntegrityOutcomeView(entry.item, true)));
@@ -2555,7 +2573,7 @@ function validateLocationPage(value, after) {
       || value.locations.length > LOCATION_PAGE_SIZE) return false;
   let last = after === null ? 0n : BigInt(after);
   for (const location of value.locations) {
-    if (!isExactObject(location, ["location_id", "text", "volume_label", "volume_serial", "last_recorded_at"])
+    if (!listedRow(location, row => isExactObject(row, ["location_id", "text", "volume_label", "volume_serial", "last_recorded_at"]))
         || !isLocationId(location.location_id) || BigInt(location.location_id) <= last
         // An unmounted location's path carries its volume's name after it.
         || !isHistoryText(location.text, 33000) || !isHistoryText(location.volume_serial, 1024)
@@ -2614,10 +2632,10 @@ function validateDatabaseLeftovers(value) {
         && rows.length === Math.min(count, LEFTOVER_LIMIT) && (database.state === "listed" || count === 0);
       return bounded(database.temporaries, database.temporary_count)
         && bounded(database.backups, database.backup_count)
-        && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size", "deletion"])
+        && database.temporaries.every((file) => listedRow(file, row => isExactObject(row, ["name", "kind", "size", "deletion"]))
           && (file.deletion === null || isDeletionToken(file.deletion))
           && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
-        && database.backups.every((file) => isBackup(file, ["deletion"])
+        && database.backups.every((file) => listedRow(file, row => isBackup(row, ["deletion"]))
           && (file.deletion === null || (file.version === null && !file.archive && isDeletionToken(file.deletion))));
     });
 }
@@ -3212,7 +3230,7 @@ function validateRecents(value) {
 }
 
 function validateRecentLocation(value) {
-  return isExactObject(value, ["location_id", "ledger_instance", "display", "last_used_at"])
+  return listedRow(value, row => isExactObject(row, ["location_id", "ledger_instance", "display", "last_used_at"]))
     && isLocationId(value.location_id) && isLedgerInstance(value.ledger_instance) && isValidUnicode(value.display)
     && isUtcTimestamp(value.last_used_at);
 }

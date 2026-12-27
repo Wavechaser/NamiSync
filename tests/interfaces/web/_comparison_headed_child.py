@@ -36,6 +36,17 @@ _STEPS = (
       await until(() => rows().length === 5);
       return layout();
     """, "comparison-default"),
+    ("paths", """
+      const first = find(".nami-comparison .nami-tree-row");
+      first.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
+      const menu = find(".nami-comparison .nami-row-menu");
+      const immediate = !menu.hidden;
+      await until(() => menu.querySelector('[data-action="path-parent"]'));
+      await until(() => menu.querySelector('[data-action="path-properties"]'));
+      return {immediate, groups:[...menu.querySelectorAll(".nami-path-group")].map(group =>
+        [group.ariaLabel, ...[...group.querySelectorAll("button")].map(button => button.textContent)])};
+    """, None),
+    ("escape_paths", 'return {key:"Escape"};', None),
     ("folder_menu", """
       const pair = [...document.querySelectorAll(".nami-comparison .nami-tree-row")]
         .find(row => row.textContent.startsWith("pair"));
@@ -81,6 +92,17 @@ _STEPS = (
       return {...layout(), details:find(".nami-plan-review__detail-body").textContent,
         forced:matchMedia("(forced-colors: active)").matches};
     """, "comparison-minimum"),
+    ("keyboard_menu", """
+      const tree = find('.nami-comparison [role="tree"]');
+      tree.focus();
+      tree.dispatchEvent(new KeyboardEvent("keydown", {key:"F10", shiftKey:true, bubbles:true, cancelable:true}));
+      const menu = find(".nami-comparison .nami-row-menu");
+      await until(() => menu.querySelectorAll('[data-action="path-properties"]').length === 2);
+      const box = menu.getBoundingClientRect();
+      return {fits:box.width > 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        focus:menu.contains(document.activeElement)};
+    """, "path-menu"),
+    ("escape_keyboard", 'return {key:"Escape"};', None),
     ("preview", 'return press("Adopt checksums");', None),
     ("review", """
       await until(() => find("#adoption-confirmation")?.open);

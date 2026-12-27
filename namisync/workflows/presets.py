@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-from namisync.core.models import MAX_VOLUME_TEXT_UTF16_UNITS
+from namisync.core.models import MAX_VOLUME_TEXT_UTF16_UNITS, VolumeId
 from namisync.core.planning import FILTER_PATTERN_LIMIT, canonical_json_bytes
 from namisync.core.scalars import require_utf16_text
 from namisync.db.presets import (
@@ -86,6 +86,7 @@ class PresetView:
     source_serial: str | None = None
     target_serial: str | None = None
     root_serial: str | None = None
+    volumes: tuple[VolumeId, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.name) is not str or self.kind not in {"sync", "inventory"}:
@@ -226,7 +227,7 @@ def preset_view(preset: Preset) -> PresetView:
     if type(preset) is InventoryPreset:
         return PresetView(
             preset.name, "inventory", key, root=preset.root.relative_path,
-            root_serial=preset.root.volume_id.serial,
+            root_serial=preset.root.volume_id.serial, volumes=(preset.root.volume_id,),
         )
     return PresetView(
         preset.name,
@@ -234,6 +235,7 @@ def preset_view(preset: Preset) -> PresetView:
         key,
         source=preset.source.relative_path,
         target=preset.target.relative_path,
+        volumes=(preset.source.volume_id, preset.target.volume_id),
         source_serial=preset.source.volume_id.serial,
         target_serial=preset.target.volume_id.serial,
         # The projection apply_preset puts in Setup, so both read the same values.

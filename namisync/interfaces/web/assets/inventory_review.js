@@ -512,7 +512,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
               run: () => callbacks.onVisibility(review, "restore", nodeId) });
           }
         }
-        rowMenu.open(event, rowElement, rows, actions, isCurrent);
+        rowMenu.open(event, rowElement, rows, actions, isCurrent, {
+          view:"inventory", task_id:owner.id, request_id:publication, expected_revision:viewRevision, node_id:nodeId,
+        });
       },
       toggle: (nodeId, expanded) => {
         if (current !== null && !blocked()) callbacks.onViewChange(current, {

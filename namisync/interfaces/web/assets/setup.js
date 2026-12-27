@@ -180,7 +180,7 @@ function createLocationRow(purpose, handlers) {
   function renderRecents(values, editable) {
     locations = values;
     recentTrigger.disabled = !editable || values.length === 0;
-    const signature = values.map((location) => `${location.location_id}\u0000${location.display}`).join("\u0001");
+    const signature = values.map((location) => `${location.shell_id}\u0000${location.location_id}\u0000${location.display}`).join("\u0001");
     if (signature !== recentSignature) {
       setOpen(false, false, true);
       recentSignature = signature;
@@ -189,6 +189,7 @@ function createLocationRow(purpose, handlers) {
         const option = createButton("", "nami-combobox__option nami-setup__recent");
         option.setAttribute("role", "option");
         option.dataset.locationId = location.location_id;
+        option.dataset.shellId = location.shell_id;
         option.tabIndex = -1;
         renderFilesystemText(option, location.display);
         option.addEventListener("pointerenter", () => {
@@ -573,6 +574,8 @@ export function createSetupPanel(callbacks) {
   // Builds a new pair row's cells, or updates a kept row's in place, so its
   // select button and focus survive renders.
   function decorateRecentPair(row, { pair, states, editable }, kept) {
+    row.dataset.shellSource = pair.source.shell_id;
+    row.dataset.shellTarget = pair.target.shell_id;
     if (!kept) {
       const paths = document.createElement("div");
       const select = createButton("", "nami-button nami-setup__pair-select");
@@ -662,6 +665,8 @@ export function createSetupPanel(callbacks) {
 
   // Unkeyed, so every render builds each row afresh, as the native body did.
   function decorateBatchRow(item, value) {
+    item.dataset.shellSource = value.source.location?.choice_id;
+    item.dataset.shellTarget = value.target.location?.choice_id;
     const folders = document.createElement("div");
     const settings = document.createElement("div");
     const statusCell = document.createElement("div");
@@ -710,6 +715,7 @@ export function createSetupPanel(callbacks) {
       && value.stage === "preparing");
     remove.disabled = !removable;
     remove.hidden = !removable;
+    if (!removable) item.tabIndex = 0;
     remove.ariaLabel = value.state === "queued" ? "Remove queued pair" : "Remove pending folder pair";
     remove.addEventListener("click", () => handlers.onRemoveBatchRow(value));
     folders.append(sourcePath, targetPath);

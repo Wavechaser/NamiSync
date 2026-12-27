@@ -4,7 +4,7 @@ import {
   getPlanDetail, getPlanOperationAnchor, getPlanWindow, mutatePlanSelection, mutatePlanScope,
   mutatePlanHighlight, mutatePlanHighlightedSelection, OutcomeUnavailableError, openPlanView,
   openInventoryView, revealPlanMove, setInventorySelection, setInventoryHighlightedSelection,
-  mutateInventoryHighlight, updatePlanView, updateInventoryView,
+  mutateInventoryHighlight, updatePlanView, updateInventoryView, shellAction,
 } from "./bridge.js";
 import { planningEnded, planReviewRefusal } from "./task_status.js";
 import {
@@ -16,6 +16,15 @@ import {
 import { lease as leaseOf, slot } from "./read_token.js";
 import { cause } from "./causes.js";
 import { checkableOutcome, fixedOutcome } from "./task_commands.js";
+
+export async function runShellAction(row, action, side) {
+  try {
+    return await shellAction(row, action, side);
+  } catch {
+    // A lost reply must never repeat a clipboard write or a shell handoff.
+    return action === "list" ? [] : "unknown";
+  }
+}
 
 export function createReviewCommands({
   tasks, nav, renderTasks, currentTask, taskPageShown, userGesture, observeOriginalExecution,

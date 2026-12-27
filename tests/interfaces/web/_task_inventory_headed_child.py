@@ -869,7 +869,7 @@ _PAGE = r"""
   await stage('context-keyboard-escape');
   await stage('context-menu');
   await until(() => !contextPopup.hidden, 'context-menu');
-  const ownMissingActions = [...contextPopup.children].map(item => item.textContent).join('|') === 'Show details|Refresh selected|Acknowledge missing';
+  const ownMissingActions = [...contextPopup.querySelectorAll(':scope > button')].map(item => item.textContent).join('|') === 'Show details|Refresh selected|Acknowledge missing';
   await stage('context-acknowledge');
   await until(() => !missing() && !review.querySelector('[data-action="inventory-refresh"]').disabled, 'context-acknowledged-hidden');
   await activateFolder('context-restore-folder-settled');

@@ -17,8 +17,9 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D7 are complete.
-D8–D9, G25 and release remain proposed.
+Segment D is open. D1–D7 are complete. The user accepted D8 and D9
+in order and asked to keep D open after D9 for integrated review and
+possible follow-up work. G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1101,13 +1102,41 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   passed. The ordinary suite passed 12,011 cases with six skips. After
   the forced-colors correction, 302 affected cases and all 29 installed
   private journeys passed. All 13 import contracts passed.
-- **M2-D8 Shell actions across pages** (proposed, after A6b). Start with Plan
-  and Inventory. Settle the [side and missing-item rules](#shell-actions-detail)
-  first. Test bounded server-owned identities, both sides, a changed drive
-  letter, missing paths, clipboard and real native dialogs. Never launch a
-  file. Cover all existing path rows here. Later views include the actions
-  when they land.
-- **M2-D9 Reopen Browse tasks** (proposed, after D1–D8). Use C2 and C10.
+- **M2-D8 Shell actions across pages** (active, accepted 2026-12-27).
+  A6b and D7 are complete. Start with Plan and Inventory, including
+  execution and reopened views, then Compare and Storage. Apply the
+  [row policy](DESKTOP_UI.md#path-actions) to existing path rows.
+  Include History items, Locations, recent folders and pairs,
+  admitted batch pairs, presets, drives and database file listings.
+  The user defined these as rows about a filesystem object or pair.
+  Exclude input fields, navigation, run summaries and synthetic totals.
+  Group actions by side in one column and open menus without disk waits.
+  Per user, copy History's recorded item path without adding a resolver
+  or changing its format. Retain the overview's existing drive identity.
+  Later views include these actions when they land.
+  - **Owners.** Review projections supply original spelling and volume
+    evidence. The desktop registry and command readers identify a row.
+    Workflows check its local path. The host alone invokes Windows.
+    Bridge validates requests and replies. Page commands and row menus
+    own gestures, feedback and stale replies. Keep Sync, adoption, ledger
+    formats, selection and double-click behavior unchanged.
+  - **Population and commit.** Ship the path check, STA shell adapter,
+    bridge, review projections and page gestures together. Include drive
+    information, recorded History item paths and preset projections,
+    folder slots and the flat page serializers. Cover workflow
+    and web tests, asset and command maps, Node probes and installed
+    witnesses. Update FEATURES, INTERFACES, BRIDGE, DESKTOP_UI, DEFENSE,
+    TESTS, README and CHANGELOG. The archived proposal at `a1a3be01`
+    grants no authority to add History location ids or change Sync.
+  - **Gate.** Challenge refused and stale ids, including a reused Storage
+    index, a pruned History page, both sides of copies and moves, offline Copy, a reassigned
+    letter, missing parents and disappearance after menu display. Test
+    clipboard and real native dialogs on isolated fixtures. Check keyboard
+    and pointer access, both widths and forced colors. Run focused workflow,
+    desktop, browser and installed journeys, ordinary suite, import contracts
+    and independent diff and integrated reviews. No file launch, browser
+    path authority or filesystem mutation. Apply AGENTS stops throughout.
+- **M2-D9 Reopen Browse tasks** (active, accepted 2026-12-27, after D8). Use C2 and C10.
   Restore only paths and the comparison switch. Test both cards
   through exit, restart, tab selection, explicit Scan, moving between cards
   and Send to Sync. Check shell actions across views. No automatic scan,
@@ -1389,9 +1418,6 @@ the replacement rules with comparisons. On restart keep only the paths and
 recording switch. Offer an explicit scan. Never carry a selection or approval
 forward. The [ledger boundary](#segment-d--look-before-syncing) still applies.
 
-The remaining [shell actions](#shell-actions-detail) belong to D8.
-Check the item on disk and report a vanished item as missing.
-
 ### Specified Ride-Alongs
 
 [Ride-Alongs And Later](#ride-alongs-and-later) owns their order.
@@ -1570,40 +1596,6 @@ Check the item on disk and report a vanished item as missing.
 
 [Storage review](DESKTOP_UI.md#storage-review) owns the completed
 icicle and table. A progressive chart remains a later option.
-
-### Shell Actions Detail
-
-Copy Path, Open in Explorer and Properties are planned for rows on every
-page. Properties reports size on disk separately from Storage's logical size.
-
-- **Plumbing.** A bridge command carries a server-owned node id, the server
-  resolves it to a path and a host callable acts, as the folder picker does. The
-  browser never supplies path text. Copy Path uses the host clipboard, Open in
-  Explorer `SHOpenFolderAndSelectItems`, Properties `SHObjectProperties` on a
-  COM-initialized (STA) host thread. Never `ShellExecute` "open" on a file: that
-  would launch it. Each command needs BRIDGE ingress bounds and a DEFENSE note
-  for the new external effect.
-- **Plan and comparison sides.** The user's direction (2026-11-15): Plan prefers
-  the target side, copies and updates point naturally at the source, and
-  click-through is nice to have. The proposal is never to choose a side
-  implicitly. The row menu labels each action, "Source: Open in Explorer" and
-  "Target: Open in Explorer", and offers one only when that side's path exists
-  now. A planned copy has no target file yet, so it gets "Target: Open folder"
-  if the parent exists. Move rows label the previous and new paths the same way.
-  The comparison table labels its A and B actions alike.
-- **Double-click.** Plan and the comparison table have no double-click shell
-  default. One-sided views (Inventory, Disk usage) may, because the side is
-  unambiguous. In Disk usage, double-clicking a folder focuses it, and opening
-  it in Explorer lives in the context menu (user, 2026-11-22).
-- **Changed drive letters** (user, 2026-11-20). Open in Explorer and Properties
-  first compare the drive's current volume identity with the scanned root's. On
-  a mismatch they use the volume's current letter if it can be found, and
-  otherwise say the drive is not connected. This is a check, not Edit setup's
-  full resolution. Copy Path keeps the cached text, which works offline.
-- **Missing items** get no Open or Properties (user). "Open containing folder"
-  appears when the parent exists, and Copy Path stays (proposed refinement).
-- **Mutation boundary.** What the user changes in Explorer or Properties is the
-  user's own action. NamiSync adds no delete, move or cleanup path.
 
 ### Non-Goals
 

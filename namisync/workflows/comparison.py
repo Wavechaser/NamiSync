@@ -28,6 +28,7 @@ from namisync.db.recorder import LedgerRecorder
 from namisync.db.repositories import InventoryPresence, InventorySnapshot, LedgerRepository
 from namisync.modules.planner import metadata_equal
 from namisync.modules.scanner import WalkingScanner
+from namisync.workflows.shell_paths import ShellPath
 from namisync.workflows.inventory import (
     InventoryDependencies, LocationBinding, VolumeResolutionState, _register_and_scan, resolve_binding,
 )
@@ -88,6 +89,7 @@ class ComparisonSnapshot:
     large: bool
     unread: bool
     recording: ComparisonCheckpoint | None = None
+    roots: tuple[ShellPath, ...] = ()
 
     def order(self, column: str, descending: bool) -> tuple[list[int], list[int]]:
         """Return source positions and their ranks in sibling-sorted preorder."""
@@ -282,7 +284,8 @@ def merge_comparison(
         rows.append(ComparisonRow(_side(left, a_status, a_record), _side(right, b_status, b_record),
                                   status[i], counts[i], checksums))
     return ComparisonSnapshot(tree, tuple(rows), granularity, admission.large,
-                              bool(unread[0] or unread[1] or collisions), recording)
+                              bool(unread[0] or unread[1] or collisions), recording,
+                              tuple(ShellPath.scanned(s.root, s.volume_id, s.volume_evidence) for s in (a, b)))
 
 
 @dataclass(frozen=True, slots=True)

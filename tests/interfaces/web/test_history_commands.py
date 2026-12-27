@@ -157,10 +157,10 @@ def _seeded(tmp_path: Path) -> tuple[Path, Path]:
     return ledger, history
 
 
-def _dispatcher(registry) -> BridgeDispatcher:
+def _dispatcher(registry, shell_action=None) -> BridgeDispatcher:
     specs = production_command_specs(
         picker=lambda: None,
-        slots=FolderSlotTable(),
+        slots=FolderSlotTable(), shell_action=shell_action,
         registry=registry,
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -307,12 +307,17 @@ def test_prune_or_restore_between_pages_ends_the_traversal(tmp_path):
         backup = backup_database(history, history=True, claim=claims.history, now=NOW)
     with NamiSyncService(ledger, history) as service:
         service._runtime.clock = FakeClock(NOW + timedelta(days=40))
-        dispatcher = _dispatcher(TaskRegistry(service))
+        calls = []
+        dispatcher = _dispatcher(TaskRegistry(service), lambda *args: calls.append(args) or True)
         first = _items(dispatcher, WHOLE)["page"]
         assert first["through_order"] == 35
         result = service.commit_prune(service.review_prune().token)
         assert result.history.state == "recorded" and result.compacted
         assert _items(dispatcher, WHOLE, 32, 35)["state"] == "run-changed"
+        recorded = {"side": "item", "row": {"key": first["items"][0]["shell_id"]}}
+        assert _call(dispatcher, "shell_action", dict(recorded, action="explore")) == "unknown"
+        assert _call(dispatcher, "shell_action", dict(recorded, action="copy")) == "done"
+        assert calls == [("copy", "f1.txt")]
         fresh = _items(dispatcher, WHOLE)["page"]
         assert (fresh["through_order"], fresh["removed_item_count"]) == (34, 1)
         assert len(_items(dispatcher, WHOLE, 32, 34, 1)["page"]["items"]) == 2

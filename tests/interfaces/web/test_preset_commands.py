@@ -117,6 +117,8 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
         listing = _invoke(specs, "read_presets", {})
         serial = service.read_presets().presets[0].source_serial
         assert serial
+        for item in listing["presets"]:
+            assert len(item.pop("shell_id")) == 32
         mirror, archive = (item["folders_key"] for item in listing["presets"])
         assert mirror != archive
         assert listing == {

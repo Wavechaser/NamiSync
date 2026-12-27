@@ -329,6 +329,10 @@ The appearance, bridge, shell, generic presentation, task lifecycle, frozen
 Setup, Plan review, execution, Inventory review, integrity controls and the
 History page are active.
 
+[Path actions](DESKTOP_UI.md#path-actions) let you copy a recorded path,
+show an item in Explorer or inspect Windows Properties. A changed drive
+letter requires a matching volume. History items keep only Copy.
+
 - **Desktop Presentation Foundation Realignment**. `visible_sequence.py` owns literal case-folded display search, caller-decided filter counts, collapse, exact 1..256 windows, server-derived accessibility metadata and visible-ancestor anchoring, with no domain policy, duplicate tree or retained projections; `data_table.js` renders only those windows ([PRESENTATION](PRESENTATION.md), [DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation)). Filesystem labels pass the injective layout-control sink ([DEFENSE §4](DEFENSE.md#4-desktop-and-webview-boundary)); filenames stay raw and exact in workflow, wire and search, and ids stay opaque. Empty guidance and sessionless Setup fabricate no session or product row.
 - **Task Rail**. The newest-first rail creates, selects, reconstructs and closes task pages. Labels, selection, reviews and results stay with the open application. Saved tasks reopen in rail order. Busy close requests cooperative cancellation and closes only after settlement and release. There is no force-close or purge path. Open tasks are never silently evicted. Capacity guidance asks the user to close a task or wait ([DESKTOP_UI](DESKTOP_UI.md#shell-layout-and-settings)).
 - **Single-Page Task Shell**. Each task keeps its Setup, status, progress, review and log controls on one page without fabricating a paired scope for standalone inventory work. Tasks and reviews are process-live in M1. Retained runs show on the separate History page.

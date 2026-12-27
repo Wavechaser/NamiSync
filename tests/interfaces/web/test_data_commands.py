@@ -332,15 +332,15 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
     found = {"databases": [
         {**empty, "role": "ledger", "state": "listed", "folder": str(tmp_path), "name": "ledger.db",
          "temporary_count": 1,
-         "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2, "deletion": ANY}]},
+         "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2, "shell_id": ANY, "deletion": ANY}]},
         {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
          "backup_count": 3, "backups": [
              {"name": "history.db.backup-g10-20261121T010203456789Z", "archive": False, "version": None,
-              "at": "2026-11-21T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
+              "at": "2026-11-21T01:02:03.456789+00:00", "size": 1, "shell_id": ANY, "deletion": ANY},
              {"name": "history.db.backup-20261126T010203456789Z", "archive": False, "version": None,
-              "at": "2026-11-26T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
+              "at": "2026-11-26T01:02:03.456789+00:00", "size": 1, "shell_id": ANY, "deletion": ANY},
              {"name": "history.db.backup-v8-20261125T010203456789Z", "archive": False, "version": 8,
-              "at": "2026-11-25T01:02:03.456789+00:00", "size": 3, "deletion": None}]},
+              "at": "2026-11-25T01:02:03.456789+00:00", "size": 3, "shell_id": ANY, "deletion": None}]},
     ]}
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
@@ -422,6 +422,7 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
         reviewed = _call(dispatcher, "review_restore", {"role": "ledger", "backup": name})
         [listed] = _call(dispatcher, "list_database_leftovers", {})["databases"][0]["backups"]
         assert listed.pop("deletion")
+        assert len(listed.pop("shell_id")) == 32
         assert reviewed == {"state": "reviewed", "review": {**listed, "history_problem": None}}
         _location(ledger, "After")
 

@@ -248,6 +248,7 @@ async function loadScenario({
     export const setInventoryHighlightedSelection = () => Promise.reject(new Error("unused inventory selection"));
     export const openInventoryView = (...args) => harness.openInventoryView(...args);
     export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
+    export const shellAction = () => { throw new Error("unexpected shell action"); };
     export const getInventoryWindow = (...args) => harness.getInventoryWindow(...args);
     export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
     export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory read"));
@@ -378,6 +379,7 @@ async function loadScenario({
   `;
   const modules = await assetModules(process.argv[2], {
     "bridge.js": bridgeSource, "panels.js": panelSource, "rail.js": railSource,
+    "row_menu.js": "export function installPathMenus() {}",
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "close_finished.js": 'export const createCloseFinishedConfirmation = () => { throw new Error("unused close dialog"); };',

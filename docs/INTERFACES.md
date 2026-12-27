@@ -1660,6 +1660,17 @@ desktop (`DesktopGuidance`, `desktop_history`).
   the Database page, to check the databases and then restore a backup made before
   the damage.
 
+### Path actions
+
+Resolve the [row](DESKTOP_UI.md#path-actions) on the host. Use the
+recorded spelling for clipboard text. For Explorer and Properties check
+the recorded volume first, then look for a unique local drive letter
+with that identity if it moved. Do disk checks outside the UI thread
+and task locks. On the Windows STA use the clipboard, select an item with
+`SHOpenFolderAndSelectItems` and request `SHObjectProperties` for
+Properties. Open a verified containing directory as a folder. Never use a
+file association to open an item. See [DEFENSE](DEFENSE.md#4-desktop-and-webview-boundary).
+
 ### Folder comparison
 
 The [comparison workflow](WORKFLOWS.md#folder-comparison) starts in a

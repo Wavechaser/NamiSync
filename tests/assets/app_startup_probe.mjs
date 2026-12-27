@@ -163,6 +163,7 @@ globalThis.startupCall = (name, args) => globalThis.startupHarness[name](...args
 const assetRoot = dirname(process.argv[2]);
 const modules = await assetModules(assetRoot, {
   "bridge.js": bridgeDouble("globalThis.startupCall", assetRoot),
+  "row_menu.js": "export function installPathMenus() {}",
   "readiness.js": "export const installReadinessReceiver = () => globalThis.startupHarness.readiness;",
   "appearance.js": `
     export const installAppearanceReceiver = (_webview, _root, onApplied) => {

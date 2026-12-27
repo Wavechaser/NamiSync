@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from namisync.core import disk_topology as topology
+from namisync.core.models import VolumeId
 
 
 # Windows DRIVE_* and STORAGE_BUS_TYPE values, independent of scheduling.
@@ -22,6 +23,7 @@ class VolumeOverview:
     free: int | None
     total: int | None
     state: str
+    volume_id: VolumeId | None = None
 
 
 def volume_roots() -> tuple[str, ...]:
@@ -47,5 +49,5 @@ def read_volume(root: str) -> VolumeOverview:
     if info.not_ready:
         state = "no-disc" if info.drive_type in (2, 5) else "not-ready"
     return VolumeOverview(
-        info.label, info.filesystem, medium, connection, info.free, info.total, state,
+        info.label, info.filesystem, medium, connection, info.free, info.total, state, info.volume_id,
     )

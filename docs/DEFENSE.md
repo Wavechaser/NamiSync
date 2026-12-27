@@ -803,6 +803,15 @@ editable draft. Sync must admit them and produce its own review. A
 metadata match makes no claim about file content or stored checksums.
 Unreadable coverage cannot justify a claim of absence.
 
+[Path actions](DESKTOP_UI.md#path-actions) have two external effects.
+An explicit Copy replaces clipboard text. Explorer and Properties hand a
+checked local item to Windows, where the user controls any further changes.
+The browser may identify only a server-owned row and a fixed action and
+side. Recheck the volume and path before a handoff. A disconnected volume,
+ambiguous match, redirected path or absent identity cannot authorize a
+native open. Recorded text alone can be copied. Never invoke a file's
+default verb or replay an uncertain handoff.
+
 The current containment obligations are still strict:
 
 - off-origin or non-package content never receives dispatch authority;

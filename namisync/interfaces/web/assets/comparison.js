@@ -404,11 +404,16 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
         filters?.close();
         const available = storage ? [] : [{id:"details", label:"Details", run:() => showDetails(id)}];
         if (currentRow(id)?.is_container) available.unshift({id:"open", label:"Open folder", run:() => navigate(id)});
-        if (!available.length) return;
+        if (["omitted", "remainder"].includes(currentRow(id)?.kind)) return;
         if (!adopt.hidden && !adopt.disabled && currentRow(id)?.is_container) {
           available.push({id:"adopt", label:"Adopt checksums in folder", run:() => review(id)});
         }
-        menu.open(event, node, rows, available, () => visit === owner && node.isConnected && !owner.busy);
+        const view = owner.view;
+        menu.open(event, node, rows, available,
+          () => visit === owner && owner.view === view && node.isConnected && !owner.busy, {
+            view:kind, task_id:owner.task.id, request_id:owner.task.snapshot.requestId,
+            expected_revision:view.view_revision, node_id:id,
+          });
       },
     }, 24, list, 24);
   }

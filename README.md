@@ -388,6 +388,11 @@ path in a separate Storage task.
 Folder totals come from the scan. File sizes come from directory listings
 and may lag writes. Storage leaves Inventory, History and recents unchanged.
 
+Right-click a file, folder or pair, or press Shift+F10, for
+[path actions](docs/DESKTOP_UI.md#path-actions). Copy works offline.
+Explorer and Properties check the volume and item first. History items
+offer the recorded path for copying.
+
 ### M2 Segment C
 
 [Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) is complete.

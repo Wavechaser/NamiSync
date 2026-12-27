@@ -20,6 +20,7 @@ import struct
 from ctypes import wintypes
 from dataclasses import dataclass
 
+from .models import VolumeId
 from .root_authority import current_volume_anchor, native_volume_information
 from .scalars import require_utf16_path
 
@@ -89,6 +90,7 @@ class DriveInfo:
     free: int | None
     total: int | None
     not_ready: bool
+    volume_id: VolumeId | None = None
 
 
 def drive_info(root: str) -> DriveInfo:
@@ -96,13 +98,15 @@ def drive_info(root: str) -> DriveInfo:
     if _WINDOWS is None:
         raise OSError("drive information exists only on Windows")
     kind = _WINDOWS.drive_type(root)
-    label = filesystem = None
+    label = filesystem = volume = None
     not_ready = False
     try:
         info = native_volume_information(root)
         label = info.evidence.label
         if info.volume_id.fs_type != "UNKNOWN":
             filesystem = info.volume_id.fs_type
+            if kind in (2, 3, 5, 6):
+                volume = info.volume_id
     except OSError as error:
         not_ready = error.errno == 21
     except ValueError:
@@ -112,8 +116,8 @@ def drive_info(root: str) -> DriveInfo:
     if not _WINDOWS.space(root, ctypes.byref(free), ctypes.byref(total), None):
         not_ready |= ctypes.get_last_error() == 21
     elif 0 < total.value and free.value <= total.value and not not_ready:
-        return DriveInfo(kind, label, filesystem, free.value, total.value, False)
-    return DriveInfo(kind, label, filesystem, None, None, not_ready)
+        return DriveInfo(kind, label, filesystem, free.value, total.value, False, volume)
+    return DriveInfo(kind, label, filesystem, None, None, not_ready, volume)
 
 
 def counts_as_spinning(fact: DiskFact) -> bool:

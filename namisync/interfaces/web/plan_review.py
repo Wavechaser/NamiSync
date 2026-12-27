@@ -432,6 +432,27 @@ class PlanReviewState:
             return "selected"
         return "unselected" if selected == 0 else "mixed"
 
+    def shell_paths(self, node_id):
+        node = self.projection.node_for_id(node_id)
+        index = self.current_sequence.visible_index_by_source_position[node.position]
+        if not 0 < index < len(self.current_sequence.visible_positions) or node.path is None:
+            return {}
+        source, target = self.projection.roots
+        if node.scan_warning is not None:
+            root = source if node.path_origin == "source" else target
+            return {node.path_origin: root.child(node.path)}
+        if node.row_kind.startswith("prior-"):
+            if not node.move_peer_id:
+                return {"previous": target.child(node.path)}
+            node = self.projection.node_for_id(node.move_peer_id)
+        paths = {}
+        if node.source_path is not None or node.row_kind in ("folder", "operation-group"):
+            paths["source"] = source.child(node.source_path or node.path)
+        if node.prior_path is not None:
+            paths["previous"] = target.child(node.prior_path)
+        paths["new" if node.prior_path is not None else "target"] = target.child(node.path)
+        return paths
+
     def detail(self, *, expected_revision: int, node_id: str) -> dict[str, object]:
         with self._lock:
             response: dict[str, object] = {
@@ -448,7 +469,7 @@ class PlanReviewState:
                 "path": node.path, "prior_path": node.prior_path,
                 "move_destination_path": node.move_destination_path,
                 "path_origin": node.path_origin,
-                "source_path": node.source_path,
+                "source_path": node.source_path if node.operation_id is not None else None,
                 "notice": node.notice,
             }
             return response

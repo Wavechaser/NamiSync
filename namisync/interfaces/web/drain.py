@@ -1593,6 +1593,43 @@ class TaskRegistry:
         self._require_recorded_comparison(task_id, request_id)
         return asdict(self._lifecycle.commit_task_adoption(task_id, request_id, token, direction))
 
+    def shell_paths(self, view, task_id, request_id, expected_revision, node_id):
+        """Capture the addressed row. No filesystem probes under a task lock."""
+        task = self._setup_task(task_id)
+        with task.condition:
+            if task.retiring or task.transition or (task.closing and not task.session_released):
+                return {}
+            if view in ("plan", "inventory"):
+                owner = self._plan_views if view == "plan" else self._inventory_views
+                review = owner.get(task_id)
+                if not review or review.request_id != request_id or review.view_revision != expected_revision:
+                    return {}
+                return review.shell_paths(node_id)
+            self._require_browse_locked(task, view)
+            if task.request_id != request_id:
+                return {}
+            if view == "comparison":
+                comparison = task.comparison
+                if not comparison or comparison.revision != expected_revision:
+                    return {}
+                node = comparison.snapshot.tree.node_for_id(node_id)
+                index = comparison.visible.visible_index_by_source_position[node.position]
+                if not comparison.focus.depth < index < len(comparison.visible.visible_positions):
+                    return {}
+                row = comparison.snapshot.rows[node.position]
+                return {side: root.child(value.path if value else node.rel_path)
+                        for side, root, value in zip(("a", "b"), comparison.snapshot.roots, (row.a, row.b))}
+            storage = task.storage
+            # A listing in progress can be waiting on a disk.
+            if not storage or not storage.lock.acquire(blocking=False):
+                return {}
+            try:
+                if storage.revision != expected_revision or storage.focus is None:
+                    return {}
+                return storage.shell_paths(node_id)
+            finally:
+                storage.lock.release()
+
     def read_storage(self, task_id: str, action: str, **gesture) -> dict[str, object]:
         task = self._setup_task(task_id)
         with task.condition:

@@ -121,6 +121,8 @@ const inventory = { name: "Archive 🌊", kind: "inventory", source: null, targe
 const listing = (count) => Array.from({ length: count }, (_, index) => ({ ...sync, name: `Preset ${index}` }));
 
 // read_presets: the listing, read again once after a lost reply.
+sync.shell_id = "1".repeat(32);
+inventory.shell_id = "2".repeat(32);
 let sent = await accepts(() => bridge.readPresets(), [{ state: "ready", presets: [sync, inventory] }]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["read_presets", {}]]);
 await accepts(() => bridge.readPresets(), [{ state: "ready", presets: [{ ...sync, flags: {
@@ -243,6 +245,8 @@ for (const [label, reply] of Object.entries(invalidProbes)) {
 }
 
 // apply_preset: fresh choices, a slot only when resolved, and never a continuation.
+delete sync.shell_id;
+delete inventory.shell_id;
 const resolved = (purpose, digit) => ({ purpose, state: "resolved", choice_id: slot(digit),
   continuation_id: null, display: `E:\\${purpose}`, location_id: "4", candidates: ["E:\\"], detail: null });
 const changed = { purpose: "target", state: "changed", choice_id: null, continuation_id: null,

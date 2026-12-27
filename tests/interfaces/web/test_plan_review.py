@@ -103,14 +103,18 @@ def test_recall_filter_overlaps_actions_retains_directory_and_excludes_prior_cou
                         for path in ("Old", r"Old\nested", "New"))
     value = plan((moved,))
     request = PlanRequest("b" * 32, value.source_root.path, value.target_root.path)
+    source_folder = DirRecord("NEW", normalize_relative_path("NEW"), 1, MetadataSnapshot(0, None), None)
     artifact = PlanArtifact(request,
-        SimpleNamespace(files=(), directories=(), unsupported=(), warnings=()),
+        SimpleNamespace(files=(), directories=(source_folder,), unsupported=(), warnings=()),
         SimpleNamespace(files=(FileRecord(r"Old\nested\leaf", normalize_relative_path(r"Old\nested\leaf"), 7, 1, None, 1, marked),),
                         directories=directories, unsupported=(), warnings=()), value, Verdict(True, (), SimpleNamespace()))
     projection = build_plan_projection(request.request_id, artifact)
+    folder = next(node for node in projection.nodes if node.path == "New")
     prior = [node for node in projection.nodes if node.row_kind in {"prior-operation", "prior-folder"}]
     assert prior and all(node.recall for node in prior)
     state = PlanReviewState("task-" + "1" * 32, request.request_id, projection, 0, "source", "target")
+    assert state.shell_paths(folder.node_id)["source"] == projection.roots[0].child("NEW")
+    assert state.detail(expected_revision=0, node_id=folder.node_id)["detail"]["source_path"] is None
     original = state.summary()
     expected_count = sum(node.recall for node in projection.nodes if not node.row_kind.startswith("prior-"))
     assert original["filter_counts"]["recall"] == expected_count
@@ -124,6 +128,20 @@ def test_recall_filter_overlaps_actions_retains_directory_and_excludes_prior_cou
         assert state.summary()["recall"] == original["recall"]
         assert state.summary()["matched_item_count"] == 1, "overlapping recall/context rows do not inflate All population"
     assert original["recall"]["target"]["file_count"] == 1
+
+
+def test_move_shell_groups_use_the_same_three_spellings_from_both_rows():
+    moved = operation(OperationKind.MOVE, source_path=r"new\Mixed.txt", target_path=r"New\Mixed.txt",
+                      prior_target_path=r"Old\mixed.txt", source=file_stat(), target=file_stat())
+    state = _file_fact_state([moved])
+    canonical = state.projection.operation_node_id_by_id[str(moved.op_id)]
+    prior = next(node for node in state.projection.nodes if node.row_kind == "prior-operation")
+    source, target = state.projection.roots
+    for node_id in (canonical, prior.node_id):
+        assert state.shell_paths(node_id) == {
+            "source": source.child(r"new\Mixed.txt"), "previous": target.child(r"Old\mixed.txt"),
+            "new": target.child(r"New\Mixed.txt"),
+        }
 
 
 def test_plan_detail_keeps_original_paths_and_refuses_stale_or_root_reads() -> None:

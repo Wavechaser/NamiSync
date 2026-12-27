@@ -297,6 +297,16 @@ class InventoryReviewState:
             collapsed_node_ids=next_collapsed)
         return self.summary(disposition="current" if disposition == "applied" else disposition)
 
+    def shell_paths(self, node_id):
+        node = self.projection.node_for_id(node_id)
+        index = self._view.visible.visible_index_by_source_position[node.position]
+        if not 0 < index < len(self._view.visible.visible_positions) or self.projection.root is None:
+            return {}
+        name = node.row.rel_path if node.row is not None else node.rel_path
+        if node.warning is not None:
+            name = node.warning.rel_path or ""
+        return {"item": self.projection.root.child(name)}
+
     def row_anchor(self, *, expected_revision: int, row_id: str) -> dict[str, object]:
         result = {"disposition": "current", "view_revision": self.view_revision,
                   "node_id": None, "index": None}

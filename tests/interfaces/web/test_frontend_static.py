@@ -398,6 +398,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./session_commands.js",
             "./review_commands.js",
             "./startup_commands.js",
+            "./row_menu.js",
         ],
         "appearance.js": [],
         "about.js": ["./legal_content.js", "./render.js"],

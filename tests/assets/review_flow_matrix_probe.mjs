@@ -184,6 +184,7 @@ const modules = await assetModules(assetRoot, {
   // Only the later review and table cases still need internal read triggers.
   ...await reviewProbeAssets(assetRoot, "readPlan, readInventory", "readPlanDetail, refreshInventoryOverlay"),
   "bridge.js": bridgeDouble("globalThis.flowBridge", assetRoot),
+  "row_menu.js": "export function installPathMenus() {}",
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => Promise.resolve('ready') });",
   "view_selector.js": `export const createViewSelector = (name, change) => {
     if (name === "Task function") globalThis.probe.pane = change;

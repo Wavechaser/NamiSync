@@ -39,6 +39,7 @@ export const taskShellBridgeSource = `
   export const setInventoryHighlightedSelection = () => Promise.reject(new Error("unused inventory selection"));
   export const openInventoryView = () => Promise.reject(new Error("unused inventory read"));
   export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
+  export const shellAction = () => { throw new Error("unexpected shell action"); };
   export const getInventoryWindow = () => Promise.reject(new Error("unused inventory read"));
   export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
   export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory anchor"));

@@ -19,6 +19,7 @@ function capacity(bytes) {
 }
 
 function decorateRow(row, drive, kept, scan, editable) {
+  row.dataset.shellId = drive.shell_id;
   const name = kept ? row.children[0].children[0] : button("", "nami-button nami-button--clear");
   name.disabled = !editable || drive.state === "no-disc" || drive.state === "not-ready";
   if (!kept) {

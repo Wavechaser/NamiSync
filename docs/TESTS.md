@@ -271,6 +271,12 @@ decision after a saved pause. Compare the restored rail with files, ledger
 and History before and after an explicit action. The installed journeys
 above cover the corresponding desktop gestures.
 
+The [path action witness](../tests/interfaces/web/test_native_shell.py)
+opens and dismisses a real fixture Properties window on a private desktop.
+The automated clipboard check uses a Unicode data object. Desktops within
+a window station share the clipboard, so an actual write needs a separate
+station or the user's agreement. Explorer handoffs use test doubles.
+
 Reserve the input desktop for `-m native_desktop` (real activation, native
 dialogs and the shared picker scenario). The complete headed command also runs
 material, startup, transport and host checks outside those targeted selections:

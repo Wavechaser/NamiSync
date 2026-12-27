@@ -935,6 +935,10 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
       const [button] = actions;
       if (button !== tabStop) button.tabIndex = -1;
       if (!button.disabled) enabled.push(button);
+      else if (element.dataset.shellId || element.dataset.shellSource) {
+        // A disabled primary action still leaves a keyboard path to Copy.
+        enabled.push(element);
+      }
     }
   }
 

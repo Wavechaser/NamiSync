@@ -428,7 +428,7 @@ assert.deepEqual(
 // A remembered id crosses only with the ledger it was read from, both ways.
 const ledgerInstance = "0123456789abcdef".repeat(2);
 const recentSource = {
-  location_id: "2", ledger_instance: ledgerInstance, display: "C:\\Recent", last_used_at: "2026-09-11T00:00:00+00:00",
+  shell_id: "a".repeat(32), location_id: "2", ledger_instance: ledgerInstance, display: "C:\\Recent", last_used_at: "2026-09-11T00:00:00+00:00",
 };
 const recentsRead = (source) => ({
   task_id: null, snapshot: defaultSetup, recents: { sources: [source], targets: [], pairs: [] },
@@ -773,10 +773,10 @@ for (const invalid of [
   }
 }
 
-const volume = { letter: "C", label: "Work", filesystem: "NTFS", state: "ready",
+const volume = { shell_id: "a".repeat(32), letter: "C", label: "Work", filesystem: "NTFS", state: "ready",
   medium: "SSD", connection: "NVMe", free: "9007199254740994", total: "18446744073709551615" };
-testWindow.queueResults("read_volumes", [volume, { letter: "N", state: "late" }]);
-assert.deepEqual(await bridge.readVolumes(true), [volume, { letter: "N", state: "late" }]);
+testWindow.queueResults("read_volumes", [volume, { shell_id: "a".repeat(32), letter: "N", state: "late" }]);
+assert.deepEqual(await bridge.readVolumes(true), [volume, { shell_id: "a".repeat(32), letter: "N", state: "late" }]);
 for (const invalid of [[volume, volume], [{ ...volume, letter: "CC" }], [{ ...volume, filesystem: undefined }],
   [{ ...volume, free: 4 }], [{ ...volume, label: "a".repeat(261) }], [{ ...volume, total: "5" }],
   [{ ...volume, total: "18446744073709551616" }], [{ ...volume, state: "reading" }]]) {

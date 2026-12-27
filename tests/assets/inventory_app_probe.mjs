@@ -252,6 +252,7 @@ const modules = await assetModules(process.argv[2], {
     refreshInventoryOverlay, refreshExecutionWindow
   `),
   "bridge.js": bridgeDouble("globalThis.inventoryCall"),
+  "row_menu.js": "export function installPathMenus() {}",
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter() {} });",
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ open() {}, refresh() {} });",

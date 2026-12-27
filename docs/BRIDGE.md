@@ -730,6 +730,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `readiness_echo` | `{challenge:HexId}` | `{acknowledged:boolean}` | BOOTSTRAP with exact post-open replay; 5 s; one identical-payload retry after false/uncertainty |
 | `pick_folder` | `{purpose:"source"\|"target"\|"inventory"}` | `null` or `LocationChoice` | interactive; no deadline or automatic retry |
 | `pick_folder` | `{purpose:"browse"}` | `null` or inert path text | interactive; no deadline or automatic retry |
+| `shell_action` | `{row:ShellRow,action,side}` | [path actions](#path-actions) | interactive, no automatic retry |
 | `read_volumes` | `{refresh:boolean}` | array of up to 26 `VolumeRow` values | direct read, 5 s, no automatic retry |
 | `read_setup` | `{task_id:null\|TaskId}` | `{task_id:null\|TaskId,snapshot:SetupSnapshot,recents:null\|RecentLocations}` | 5 s; one identical-payload retry |
 | `edit_setup` | `{task_id:TaskId}` | `{task_id:TaskId,task_kind:"sync-plan"\|"inventory",source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | 5 s feedback; no deadline or automatic retry |
@@ -1351,6 +1352,33 @@ and is unaffected. The browser cannot promote display to path authority.
 Workflow admission reprobes candidates at a real start; the slot does not
 preserve mount authority.
 
+### Path actions
+
+`shell_action` accepts only the following `ShellRow` shapes under the
+complete request bound.
+
+- `{view,task_id:TaskId,request_id:HexId,expected_revision:SafeInt,node_id:NodeId}`
+  for plan, inventory, comparison or storage. The registry checks the
+  current publication and visible row. File indexes expire on leaving
+  their Storage folder.
+- `{key:HexId}` identifies a listed row by its `shell_id`. For recent
+  pairs use `{source:HexId,target:HexId}` from the member rows. Queued
+  pairs use their two purpose-bound choice ids in the same fields.
+  The host keeps at most 2,048 flat row references, enough for two full
+  database file listings. Evicted rows need a fresh listing. A retained
+  reference names the recorded paths even after a subsequent listing,
+  prune or drive change. It grants no Setup or mutation authority.
+
+With `action:"list"` and null side, return zero to three distinct sides
+from item, source, target, previous, new, a and b. This reads only memory.
+For one such side `check` answers present, parent (missing item with an
+available parent), missing, unknown, offline or changed. The menu opens
+before these checks. Copy needs no check. Each of `copy`, `explore`,
+`parent` and `properties` returns done or failed, or changed, unknown,
+missing or offline if the requested handoff is unavailable. Recheck the
+row and local path before a Windows handoff. These actions never mutate
+application state and have no command receipt. Do not repeat a lost reply.
+
 ### Browse values
 
 The Browse picker returns null on cancel or nonempty Unicode text up to
@@ -1435,8 +1463,8 @@ and revision. A refresh lists current letters and starts independent
 page observes the current list, initially empty. The response never waits
 for a drive. The browser validates all rows before publishing any.
 
-Each `VolumeRow` has a unique `letter` (one uppercase A–Z) and `state`.
-`reading`, `late` and `unknown` carry only those two fields. States
+Each `VolumeRow` has `shell_id:HexId`, a unique `letter` (one uppercase A–Z) and `state`.
+`reading`, `late` and `unknown` carry only those three fields. States
 `ready`, `no-disc` and `not-ready` also carry exactly these fields.
 
 - `label` and `filesystem` are each null or nonempty Unicode without NUL,
@@ -1520,7 +1548,7 @@ returns defaults and recent sources,
 targets and pairs; a task id returns one exact snapshot and null recents.
 `RecentLocations` has exactly `sources`, `targets`, and `pairs` arrays, each
 with at most five entries. Each recent location has exactly `location_id`,
-`ledger_instance`, `display`, `last_used_at`; each pair has exactly
+`ledger_instance`, `display`, `shell_id:HexId` and `last_used_at`. Each pair has exactly
 `mapping_id`, `source`, `target`, `last_used_at`. Timestamps use UTC encoding;
 no persisted drive hint crosses the bridge as a current mount.
 
@@ -1589,7 +1617,8 @@ Presets (M2-B13a, [DATABASE](DATABASE.md#presets-store)) are named by
 ingress; the store admits 1 to 64 characters and answers any other name with
 the `name-invalid` refusal. Names match ignoring case. `PresetsState` is
 `ready`, `damaged` or `newer-version`; only `ready` lists presets.
-`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,source_serial,target_serial,root_serial,flags,folders_key}`.
+`PresetSummary` is `{name,kind:"sync"|"inventory",source,target,root,source_serial,target_serial,root_serial,flags,folders_key}`.
+Only the `read_presets` listing adds `shell_id:HexId` to each summary.
 Each location has a saved volume-relative path (`""` for a volume root) and
 saved serial (1–260 UTF-16 units), both null for absent roles.
 `PresetAvailability` is exactly `{name,folders_key,source_state,target_state,root_state,source_label,target_label,root_label}`.
@@ -1749,7 +1778,7 @@ recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and
 never as a choice, slot or id. `HistoryItemPage` is exactly
-`{run_token,through_order,removed_item_count,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
+`{run_token,through_order,removed_item_count,next_after_order,has_more,items:[{item_order,event_seq,item,shell_id:HexId}]}`
 with dense positions among held items. A History never made lists no
 runs and knows no run; a missing one beside files that may hold its records is
 unreadable (`admission-refused`).
@@ -1860,7 +1889,7 @@ one separating space and the serial, or just the serial. A leading `path:`,
 `volume:` or `vol:` restricts the field, ignoring whitespace after the colon.
 An omitted or empty search term matches all. A changed query starts with a
 null cursor. `next_after` is the last id of a page that has more matches, otherwise null. A
-`LedgerLocation` is exactly `{location_id,text,volume_label,volume_serial,last_recorded_at}`,
+`LedgerLocation` is exactly `{location_id,text,volume_label,volume_serial,last_recorded_at,shell_id:HexId}`,
 `text` and the volume fields display only. `LocationCounts` is exactly
 `{rows,verified,unverified,modified,mismatched,missing,acknowledged,mappings}`;
 the four verification states add up to `rows`. `PurgeReview` is exactly
@@ -1880,7 +1909,7 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion}],backup_count,backups:[{name,version,archive,at,size,deletion}]}`,
+`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion,shell_id:HexId}],backup_count,backups:[{name,version,archive,at,size,deletion,shell_id:HexId}]}`,
 `name` the database's own file name and `backups` its maintenance backups, reset archives and update backups.
 Maintenance backups come first in [rotation order](DATABASE.md#data-protection).
 Archives follow, then update backups. Each of these groups is newest first.

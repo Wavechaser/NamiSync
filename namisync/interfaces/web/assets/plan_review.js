@@ -644,7 +644,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           collapseNodeId: row.node_id, collapsed: row.expanded,
         }) });
     }
-    rowMenu.open(event, rowElement, body, actions, isCurrent);
+    rowMenu.open(event, rowElement, body, actions, isCurrent, {
+      view:"plan", task_id:owner.id, request_id:review.summary.request_id,
+      expected_revision:viewRevision, node_id:nodeId,
+    });
   }
 
   function renderExecution(execution, terminalState, snapshot = null) {

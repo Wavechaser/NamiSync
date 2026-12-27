@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Inspect files and folders from a row (2026-12-27)
+
+Copy a recorded path, show an item in Explorer or open Windows Properties.
+Paired rows group actions by side. Missing files can lead to their
+containing folder. History items offer Copy only.
+
 #### Explore folder sizes in the Storage icicle (2026-12-27)
 
 Click a folder block to open it. The chart and table share highlights,

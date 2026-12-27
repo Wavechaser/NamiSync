@@ -42,6 +42,7 @@ from namisync.core.integrity import (
     VerifierContext,
 )
 from namisync.core.models import ScanResult, VolumeEvidence, VolumeId
+from .shell_paths import ShellPath
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS
 from namisync.core.pathing import (
     PathValidationError,
@@ -2932,7 +2933,9 @@ class LocalWorkflowRuntime:
         ledger_instance, location_id, rows = found
         from .inventory_projection import build_inventory_projection
         return InventoryPublication(
-            build_inventory_projection(location_id, rows), plan.target_root.path, None,
+            build_inventory_projection(location_id, rows, root=ShellPath.scanned(
+                plan.target_root, plan.target_volume_id, plan.target_volume_evidence,
+            )), plan.target_root.path, None,
             ledger_instance,
         )
 

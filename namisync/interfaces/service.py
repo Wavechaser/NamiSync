@@ -60,6 +60,7 @@ from namisync.workflows import (
     InventoryRequest,
     InventoryDetails,
     InventoryProjection,
+    ShellPath,
     InventoryPublication,
     build_inventory_projection,
     LocationCandidate,
@@ -3340,7 +3341,10 @@ class NamiSyncService:
             raise TaskUnavailableError("inventory details are unavailable")
         rows = self._runtime.list_inventory(details.location_id)
         self._runtime.require_ledger_instance(details.ledger_instance)
-        return build_inventory_projection(details.location_id, rows, details.warnings), details
+        resolved = details.resolution
+        root = ShellPath(resolved.root_path or resolved.binding.volume_relative_path,
+                         resolved.binding.volume_id, resolved.selected_mount)
+        return build_inventory_projection(details.location_id, rows, details.warnings, root=root), details
 
     def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication:
         with self._lock:
@@ -3348,7 +3352,9 @@ class NamiSyncService:
         self._runtime.require_ledger_instance(ledger_instance)
         rows = self._runtime.list_inventory(location)
         self._runtime.require_ledger_instance(ledger_instance)
-        return InventoryPublication(build_inventory_projection(location, rows), None, None, ledger_instance)
+        folder = self._task_setup(task_id)[0].folders[-1]
+        root = ShellPath(folder.relative_path, folder.volume_id)
+        return InventoryPublication(build_inventory_projection(location, rows, root=root), None, None, ledger_instance)
 
     def get_task_execution_inventory(
         self, task_id: str, request_id: str, session_id: str,

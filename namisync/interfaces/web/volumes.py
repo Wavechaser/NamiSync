@@ -4,7 +4,7 @@ from dataclasses import asdict
 from threading import Lock, Thread
 from time import monotonic
 
-from namisync.workflows import VolumeOverview, read_volume, volume_roots
+from namisync.workflows import ShellPath, VolumeOverview, read_volume, volume_roots
 
 
 class _Read(Thread):
@@ -14,6 +14,8 @@ class _Read(Thread):
         self.deadline = monotonic() + 3
         self.result: VolumeOverview | None = None
         self.removed = False
+        self.shell_id = None
+        self.shell_volume = None
 
     def run(self) -> None:
         try:
@@ -28,6 +30,7 @@ class _Read(Thread):
         if self.result is None:
             return {"letter": letter, "state": "unknown"}
         value = asdict(self.result)
+        del value["volume_id"]
         for key in ("free", "total"):
             if value[key] is not None:
                 value[key] = str(value[key])
@@ -37,7 +40,8 @@ class _Read(Thread):
 class VolumeQueries:
     """Never join a drive worker. Refresh also retains temporarily unmapped reads."""
 
-    def __init__(self) -> None:
+    def __init__(self, shell_rows) -> None:
+        self._shell_rows = shell_rows
         self._lock = Lock()
         self._reads: dict[str, _Read] = {}
         self._roots: tuple[str, ...] = ()
@@ -55,4 +59,14 @@ class VolumeQueries:
                     worker = _Read(root)
                     worker.start()
                     self._reads[root] = worker
-            return [self._reads[root].row() for root in self._roots]
+            result = []
+            for root in self._roots:
+                worker = self._reads[root]
+                row = worker.row()
+                volume = worker.result.volume_id if row["state"] == "ready" else None
+                if worker.shell_id is None or worker.shell_volume != volume:
+                    worker.shell_id = self._shell_rows.remember({"item": ShellPath(root, volume)})
+                    worker.shell_volume = volume
+                row["shell_id"] = worker.shell_id
+                result.append(row)
+            return result

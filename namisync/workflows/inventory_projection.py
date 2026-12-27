@@ -14,6 +14,7 @@ from namisync.core.scalars import MAX_SIGNED_64, require_signed_64
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
 
 from .node_tree import NodeTreeKind, NodeTreeMember, build_node_tree
+from .shell_paths import ShellPath
 from .plan_projection import CompactUnsignedIntegers, PlanSortColumn, SortDirection
 from .sibling_order import canonical_siblings, preorder_positions, sorted_siblings
 
@@ -75,6 +76,7 @@ class InventoryProjection:
     node_id_by_row_id: Mapping[str, str]
     warning_count: int
     recall_item_count: int = 0
+    root: ShellPath | None = None
 
     def __post_init__(self) -> None:
         require_signed_64(self.location_id, "inventory projection location id")
@@ -178,6 +180,7 @@ def build_inventory_projection(
     location_id: int,
     rows: Iterable[InventorySnapshot],
     warnings: Iterable[ScanWarning] = (),
+    *, root: ShellPath | None = None,
 ) -> InventoryProjection:
     """Build all facts before publication; source populations are charged apart."""
     require_signed_64(location_id, "inventory projection location id")
@@ -247,7 +250,7 @@ def build_inventory_projection(
     return InventoryProjection(
         location_id, tuple(nodes), {node.node_id: node.position for node in nodes},
         {node.rel_path_key: node.position for node in nodes if node.warning is None},
-        node_ids_by_row, len(retained_warnings), sum(node.recall for node in nodes),
+        node_ids_by_row, len(retained_warnings), sum(node.recall for node in nodes), root,
     )
 
 

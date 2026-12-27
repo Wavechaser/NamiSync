@@ -1419,7 +1419,10 @@ def run_desktop(
             finally:
                 start_auto_prune()
 
+        from .native_shell import perform_shell_action
+
         commands = _production_commands(
+            shell_action=lambda action, path: perform_shell_action(window, action, path),
             picker=picker,
             slots=slots,
             registry=registry,
@@ -1959,10 +1962,12 @@ def _production_commands(
     readiness_echo: Callable[[int, str], bool] | None = None,
     appearance_acknowledged: Callable[[int], None] | None = None,
     task_settled: Callable[[], None] | None = None,
+    shell_action=None,
 ):
     from .commands import production_command_specs
 
     commands = production_command_specs(
+        shell_action=shell_action,
         picker=picker,
         slots=slots,
         registry=registry,

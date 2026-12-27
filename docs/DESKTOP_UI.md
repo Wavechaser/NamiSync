@@ -990,12 +990,14 @@ changed.
 
 #### Recent pairs and batches
 
-History runs, Locations, Presets and Recent pairs share one keyboard model
-for row actions. Tab enters at the last focused action still available,
-otherwise the first enabled one. Up and Down move focus without wrapping.
-Home and End go to the first and last enabled rows on the page. Travel
-skips disabled rows and empty slots. Enter or Space activates the focused
-button. Tab and Shift+Tab leave the rows. The separate preset editor keeps
+History runs, Locations, Presets, drives and Recent pairs share one keyboard
+model for row actions. Tab enters at the last focused action still available,
+otherwise the first available one. Up and Down move focus without wrapping.
+Home and End go to the first and last available rows on the page. Skip
+empty slots and rows with no actions. When the main button is disabled,
+focus the row itself if it still has [path actions](#path-actions).
+Enter or Space activates a focused button. Tab and Shift+Tab leave the
+rows. The separate preset editor keeps
 its normal controls and text editing keys.
 
 Every table is an instance of the shared data table (`data_table.js`), never
@@ -1087,6 +1089,29 @@ preparation. Outstanding task creation and unreconciled start outcomes
 block Close and new form starts. Adopted tasks name their origin blocker.
 Check remains on the origin.
 Popovers, global trays and a dedicated Batch page remain unimplemented alternatives.
+
+### Path actions
+
+Right-click a path row or use the Menu key or Shift+F10. Keep the
+existing row actions and navigation. Double-clicking a Storage folder
+still enters it. No double-click launches a file.
+
+- Group actions under side headings in one column. Use Source and Target in Plan, A and
+  B in Compare, and distinguish previous and new target paths on moves.
+  Keep each side's spelling. Never guess a path from a shortened name.
+- **Copy path** copies the recorded path, even offline. **Open in Explorer**
+  shows the item in its folder. **Properties** opens the Windows dialog,
+  where size on disk can differ from Storage's listing size.
+- Open the menu immediately. Show Copy while each side checks availability
+  independently. Recheck before a Windows handoff. Report a vanished
+  item as missing. Keep Copy and offer **Open containing folder** only
+  when that folder exists. If a drive moved, use its current letter for
+  Windows actions. Say when the drive is disconnected.
+- Use these actions on file, folder, drive and pair rows, including
+  presets, recents, queued pairs, Locations and listed database files.
+  Presets keep volume-relative paths. History items offer just their
+  recorded path. A run summary or a field containing path text is outside
+  this gesture.
 
 ### Review viewport, focus and navigation
 

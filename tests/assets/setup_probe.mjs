@@ -865,7 +865,8 @@ async function browse() {
   assert.deepEqual(pending.map(item => item.refresh), [true, true]);
   const drive = { letter: "C", label: "Photos", state: "ready", free: "4", total: "100", medium: "SSD" };
   pending[1].resolve([drive, { ...drive, letter: "D", free: "20", medium: "HDD" },
-    { letter: "E", state: "no-disc" }, { letter: "F", state: "not-ready" }]);
+    { letter: "E", state: "no-disc", shell_id: "e".repeat(32) },
+    { letter: "F", state: "not-ready", shell_id: "f".repeat(32) }]);
   await flush();
   pending[0].resolve([]);
   await flush();
@@ -880,6 +881,9 @@ async function browse() {
   rows()[0].querySelector("button").click();
   assert.deepEqual(scans, ["C:\\"]);
   assert.ok(rows()[2].querySelector("button").disabled);
+  rows()[0].dispatch("keydown", {key:"End", target:rows()[0].querySelector("button")});
+  assert.equal(document.activeElement, rows()[3]);
+  assert.equal(document.activeElement.dataset.shellId, "f".repeat(32));
   second.browse.storage = "C:\\photos";
   panel.render(second);
   assert.equal(scan.disabled, false);

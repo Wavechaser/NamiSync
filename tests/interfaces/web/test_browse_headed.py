@@ -88,6 +88,11 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
         assert result["send"] and result["fits"] and result["height"] >= 72 and not result["checkboxes"], result
         assert any("Case and metadata differ" in row for row in result["rows"])
         assert "A recorded" in result["status"] and "B recorded" in result["status"]
+    assert report["paths"] == {"immediate": True, "groups": [
+        ["A", "Copy path", "Open in Explorer", "Properties"],
+        ["B", "Copy path", "Open containing folder"],
+    ]}
+    assert report["keyboard_menu"] == {"fits": True, "focus": True}
     assert "Only in A, 1 item" in report["default"]["rows"][0]
     assert "alone" in report["folder"]["path"] and "child" in report["folder"]["rows"][0]
     assert report["minimum"]["forced"] and "File.txt" in report["minimum"]["details"]

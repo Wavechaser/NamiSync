@@ -619,6 +619,7 @@ export function createDataPage(createCommands, confirmations) {
   const parts = new WeakMap();
 
   function decorateLocation(row, location, kept) {
+    row.dataset.shellId = location.shell_id;
     if (!kept) {
       const place = cell("nami-data__place-cell");
       const select = button("", "nami-button nami-history__open");
@@ -924,6 +925,8 @@ export function createDataPage(createCommands, confirmations) {
   }
 
   function withDelete(item, role, file) {
+    item.dataset.shellId = file.shell_id;
+    if (!file.deletion && file.kind) item.tabIndex = 0;
     if (file.deletion) {
       const name = visibleFilesystemText(file.name);
       const remove = file.kind ? iconButton("delete", `Delete temporary file ${name}`)

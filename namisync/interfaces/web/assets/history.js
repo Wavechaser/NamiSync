@@ -428,6 +428,8 @@ export function createHistoryPage(createCommands) {
   }
 
   function decorateItem(row, entry, kept) {
+    row.dataset.shellId = entry.shell_id;
+    row.tabIndex = 0;
     if (!kept) {
       const order = cell("nami-history__order");
       const path = cell("nami-history__path");

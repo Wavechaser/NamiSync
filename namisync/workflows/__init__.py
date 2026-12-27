@@ -19,6 +19,7 @@ from namisync.core.planning import (
     SyncOptions,
 )
 from namisync.workflows.recall import RecallSummary
+from namisync.workflows.shell_paths import ShellPath
 from namisync.workflows.storage import (
     STORAGE_KIND, StorageFile, StorageFolder, StorageListing, StorageLocationUnavailable, StorageRequest, StorageSnapshot,
 )
@@ -272,6 +273,7 @@ __all__ = [
     "VolumeResolutionRequired",
     "VolumeResolutionState",
     "VolumeId",
+    "ShellPath",
     "VolumeOverview",
     "read_volume",
     "volume_roots",

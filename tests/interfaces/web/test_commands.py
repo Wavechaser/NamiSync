@@ -1443,6 +1443,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
         "shell_ready",
         "readiness_echo",
         "appearance_acknowledged",
+        "shell_action",
     )
     assert all(
         parameter.kind is inspect.Parameter.KEYWORD_ONLY
@@ -2077,6 +2078,37 @@ def test_browse_picks_only_text_and_never_admits_a_folder() -> None:
         _invoke(invalid["pick_folder"], {"purpose": "browse"})
 
 
+def test_drive_menu_never_opens_a_different_card_under_the_same_letter(monkeypatch):
+    from namisync.workflows import shell_paths
+
+    commands, _, _ = _commands()
+    old = VolumeId("12345678", "exFAT")
+    new = VolumeId("87654321", "exFAT")
+    monkeypatch.setattr(volumes, "volume_roots", lambda: ("S:\\",))
+    monkeypatch.setattr(volumes, "read_volume", lambda _:
+                        volumes.VolumeOverview("SD", "exFAT", "removable", None, 3, 10, "ready", old))
+    row, = _invoke(commands["read_volumes"], {"refresh": True})
+    deadline = time.monotonic() + 5
+    while row["state"] == "reading" and time.monotonic() < deadline:
+        time.sleep(0.01)
+        row, = _invoke(commands["read_volumes"], {"refresh": False})
+    assert row["state"] == "ready"
+    assert _invoke(commands["read_volumes"], {"refresh": False}) == [row]
+    seen = []
+    monkeypatch.setattr(shell_paths, "logical_drive_roots", lambda: ("S:\\",))
+
+    def check(authority):
+        seen.append(authority.expected_volume_id)
+        if authority.expected_volume_id != new:
+            raise OSError("volume changed")
+
+    monkeypatch.setattr(shell_paths, "volume_name", lambda _: "local")
+    monkeypatch.setattr(shell_paths, "admit_root", check)
+    request = {"row": {"key": row["shell_id"]}, "action": "explore", "side": "item"}
+    assert _invoke(commands["shell_action"], request) == "offline"
+    assert seen and set(seen) == {old}
+
+
 @pytest.mark.parametrize("remapped", [False, True])
 def test_volume_snapshot_retains_one_blocked_query_through_refresh(monkeypatch, remapped):
     commands, slots, registry = _commands()
@@ -2101,7 +2133,10 @@ def test_volume_snapshot_retains_one_blocked_query_through_refresh(monkeypatch, 
     monkeypatch.setattr(volumes, "monotonic", lambda: clock)
 
     def snapshot(refresh=False):
-        return _invoke(commands["read_volumes"], {"refresh": refresh})
+        rows = _invoke(commands["read_volumes"], {"refresh": refresh})
+        for row in rows:
+            assert len(row.pop("shell_id")) == 32
+        return rows
 
     def ready(index):
         deadline = time.monotonic() + 5

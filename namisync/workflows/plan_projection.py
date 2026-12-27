@@ -16,6 +16,7 @@ from namisync.core.preflight import RefusalCode
 from namisync.core.scalars import MAX_SIGNED_64
 
 from .models import PlanArtifact
+from .shell_paths import ShellPath
 from .queued import CommittedPlan
 from .recall import RecallSummary, recall_paths, scan_recall_summary
 from .node_tree import (
@@ -148,6 +149,7 @@ class PlanProjection:
     source_recall: RecallSummary = RecallSummary()
     target_recall: RecallSummary = RecallSummary()
     insufficient_space: bool = False
+    roots: tuple[ShellPath, ...] = ()
 
     def __post_init__(self) -> None:
         nodes = tuple(self.nodes)
@@ -294,6 +296,8 @@ def build_plan_projection(
     if type(artifact) not in (PlanArtifact, CommittedPlan):
         raise TypeError("artifact must be an exact PlanArtifact")
     plan = artifact.plan
+    roots = (ShellPath.scanned(plan.source_root, plan.source_volume_id, plan.source_volume_evidence),
+             ShellPath.scanned(plan.target_root, plan.target_volume_id, plan.target_volume_evidence))
     operations = {str(item.op_id): item for item in plan.operations}
     decision = (
         derive_execution_selection(plan, user_deselected=user_deselected)
@@ -333,7 +337,7 @@ def build_plan_projection(
         # The saved input has no scan notices, prior-directory groups or verdict.
         del target_tree, target_draft_by_tree_position
         return _materialize_projection(
-            request_id, drafts, selected, operation_draft_by_id,
+            request_id, drafts, selected, operation_draft_by_id, roots=roots,
             source_recall=RecallSummary(), target_recall=RecallSummary(),
             preflight_ready=False, preflight_refusal_count=0, insufficient_space=False, warning_count=0,
             checkpoint=checkpoint,
@@ -413,6 +417,11 @@ def build_plan_projection(
             drafts[target_draft].move_peer_id = drafts[prior_draft].node_id
             drafts[prior_draft].move_peer_id = drafts[target_draft].node_id
         del prior_operation_draft_by_id
+    # Folder nodes come from the target tree. A source folder can differ in case.
+    for directory in cancelable(artifact.source_scan.directories, checkpoint):
+        position = target_paths.get(directory.rel_path_key)
+        if position is not None and drafts[position].row_kind in ("folder", "operation-group"):
+            drafts[position].source_path = directory.rel_path
     source_recall_paths = recall_paths(artifact.source_scan)
     target_recall_paths = recall_paths(artifact.target_scan)
     for draft in drafts:
@@ -460,7 +469,7 @@ def build_plan_projection(
         request_id,
         drafts,
         selected,
-        operation_draft_by_id,
+        operation_draft_by_id, roots=roots,
         source_recall=scan_recall_summary(artifact.source_scan),
         target_recall=scan_recall_summary(artifact.target_scan),
         preflight_ready=artifact.verdict.ok,
@@ -651,7 +660,7 @@ def apply_plan_projection_selection(
         projection.preflight_refusal_count,
         projection.warning_count,
         projection.source_recall, projection.target_recall,
-        projection.insufficient_space,
+        projection.insufficient_space, projection.roots,
     )
 
 
@@ -1085,6 +1094,7 @@ def _materialize_projection(
     selected: frozenset[str],
     operation_draft_by_id: Mapping[str, int],
     *,
+    roots: tuple[ShellPath, ...],
     preflight_ready: bool,
     preflight_refusal_count: int,
     insufficient_space: bool,
@@ -1156,7 +1166,7 @@ def _materialize_projection(
         preflight_refusal_count,
         warning_count,
         source_recall, target_recall,
-        insufficient_space,
+        insufficient_space, roots,
     )
 
 

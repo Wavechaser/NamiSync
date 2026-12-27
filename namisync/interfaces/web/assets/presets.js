@@ -488,6 +488,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, onChoiceChanged, s
   const editable = () => context !== null && context.visible && context.editable;
 
   function decoratePreset(row, { preset, locations, selectable }, kept) {
+    row.dataset.shellId = preset.shell_id;
     if (!kept) {
       const nameCell = document.createElement("div");
       const select = document.createElement("button");
@@ -616,6 +617,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, onChoiceChanged, s
   // An edit row: the name (or, while open, its new name or the delete
   // question), the folders, and Rename and Delete (or Save and Cancel).
   function decorateEditRow(row, { preset, locations, mode, enabled, movable }, kept) {
+    row.dataset.shellId = preset.shell_id;
     if (!kept) {
       const nameCell = document.createElement("div");
       const name = document.createElement("span");
