@@ -142,6 +142,18 @@ def test_plan_reads_states_from_the_register_structure() -> None:
     assert rows["S4"].labels == ["Inherited from M2-A13"]
 
 
+@pytest.mark.parametrize(("status", "after"), [
+    ("proposed, after G14 and G23", ["G14", "G23"]),
+    ("proposed, after D10, rides along", ["D10"]),
+    ("proposed, after S10–S12, B9a and C1", ["S10", "S11", "S12", "B9a", "C1"]),
+    ("complete, 2026-12-20", []),
+])
+def test_plan_reads_every_predecessor(status: str, after: list[str]) -> None:
+    _, top, _ = plan.parse(f"### Segment G — Polish\n\n- **M2-G30 Row** ({status}).\n".splitlines())
+
+    assert top[0].after == after
+
+
 def test_plan_page_board_now_strip_panel_and_full_text(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     (root / "docs").mkdir(parents=True)
@@ -199,6 +211,44 @@ def test_plan_groups_rows_under_sub_headings_and_folds_finished_groups(tmp_path:
     page = plan.build(root, tmp_path / "plan.html")[0].read_text(encoding="utf-8")
     assert '<details class="fold grp"><summary>Foundation <span>S1–S2 · 2 done</span>' in page
     assert '<div class="grp"><h4>Further</h4>' in page
+
+
+def test_plan_next_covers_every_open_segment_before_the_release(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "M2_PLAN.md").write_text("""### Segment D — Look
+
+- **M2-D1 Compare** (complete, 2026-12-26).
+
+### Segment G — Polish
+
+- **M2-G1 Icons** (complete, 2026-12-21).
+- **M2-G2 Drop** (proposed, after D1).
+- **M2-G3 Checksums** (proposed, after G1 and G2).
+
+### Segment O — Optimization
+
+- **M2-O1 Indexes** (proposed).
+- **M2-O2 Summaries** (proposed).
+- **M2-O3 Disks** (proposed).
+- **M2-O4 Reopening** (proposed, after S1).
+- **M2-O5 Locks** (proposed).
+
+### Segment S — Simplify
+
+- **M2-S1 Fixtures** (proposed).
+
+### Release
+
+- **M2-R1 Release** (proposed).
+""", encoding="utf-8")
+
+    page = plan.build(tmp_path, tmp_path / "plan.html")[0].read_text(encoding="utf-8")
+
+    # G3 waits for G2 although its first predecessor is complete.
+    box = page.split("<h4>Next</h4>", 1)[1].split("</div>", 1)[0]
+    assert re.findall(r'data-row="(\w+)"', box) == ["G2", "O1", "O2", "O3", "S1"]
+    # Columns keep the plan's own order.
+    assert re.findall(r'<section class="seg [^"]*"><header><h3><span>(\w)</span>', page) == list("DGOSR")
 
 
 def test_plan_reports_rows_that_break_the_status_rule(tmp_path: Path) -> None:

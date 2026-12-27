@@ -31,6 +31,8 @@ DONE_LABELS = ("Delivered", "Closed")
 # The register's three states; any other opening word shows as unclear and warns.
 STATES = {"complete": "Complete", "active": "Active", "proposed": "Proposed"}
 NAMES = STATES | {"unclear": "Unclear"}
+# Rows "Next" lists from each open segment.
+NEXT_ROWS = 3
 
 
 @dataclass
@@ -83,13 +85,13 @@ class Row:
 
     @property
     def after(self) -> list[str]:
-        m = re.search(r"after ([A-Z])(\d+)([a-z]?)(?:\s*[–-]\s*[A-Z]?(\d+))?", self.status)
-        if not m:
-            return []
-        seg, first, suffix, last = m.group(1), int(m.group(2)), m.group(3), m.group(4)
-        if last:
-            return [f"{seg}{n}" for n in range(first, int(last) + 1)]
-        return [f"{seg}{first}{suffix}"]
+        one = r"[A-Z]\d+[a-z]?(?:\s*[–-]\s*[A-Z]?\d+)?"
+        m = re.search(rf"after ({one}(?:(?:,? and |, ){one})*)", self.status)
+        rows = []
+        for seg, first, suffix, last in re.findall(
+                r"([A-Z])(\d+)([a-z]?)(?:\s*[–-]\s*[A-Z]?(\d+))?", m.group(1) if m else ""):
+            rows += [f"{seg}{n}" for n in range(int(first), int(last) + 1)] if last else [f"{seg}{first}{suffix}"]
+        return rows
 
     @property
     def rides(self) -> bool:
@@ -341,10 +343,13 @@ def build(root: Path, out: Path) -> tuple[Path, int, list[str]]:
             f'{f"<p class=aim>{inline(s["aim"])}</p>" if s["aim"] else ""}{bar}{listing}</section>')
 
     # Now: what is running, what comes next, what is paused, what finished recently.
-    active_seg = next((s["key"] for s in segments if seg_state[s["key"]] == "open"), None)
+    # Several segments can be open at once; the release waits for all of them.
+    open_segs = [s["key"] for s in segments if seg_state[s["key"]] == "open"]
+    open_segs = [k for k in open_segs if k != "R"] or open_segs
     running = [r for r in every if r.state in ("active", "unclear") and not r.children]
-    ready = [r for r in every if r.state == "proposed" and r.segment == active_seg and not r.children
-             and all(a in by_id and by_id[a].state != "proposed" for a in r.after)][:4]
+    ready = [r for k in open_segs for r in [
+        r for r in every if r.state == "proposed" and r.segment == k and not r.children
+        and all(a in by_id and by_id[a].state != "proposed" for a in r.after)][:NEXT_ROWS]]
     recent = sorted((r for r in every if r.state in done and r.date and not r.children),
                     key=lambda r: (r.date, r.line), reverse=True)[:6]
     held = [s for s in segments if seg_state[s["key"]] == "paused"]
@@ -360,7 +365,7 @@ def build(root: Path, out: Path) -> tuple[Path, int, list[str]]:
     now = (
         '<div class="now">'
         f'<div><h4>In progress</h4>{"".join(mini(r) for r in running) or "<p class=none>No row is active.</p>"}</div>'
-        f'<div><h4>Next{f" in {active_seg}" if active_seg else ""}</h4>{"".join(mini(r) for r in ready) or "<p class=none>No proposed row is ready.</p>"}</div>'
+        f'<div><h4>Next{f" in {open_segs[0]}" if len(open_segs) == 1 else ""}</h4>{"".join(mini(r) for r in ready) or "<p class=none>No proposed row is ready.</p>"}</div>'
         f'<div><h4>Paused</h4>{"".join(held_text(s) for s in held) or "<p class=none>No segment is paused.</p>"}</div>'
         f'<div><h4>Recently finished</h4>{"".join(mini(r) for r in recent)}</div>'
         "</div>")
