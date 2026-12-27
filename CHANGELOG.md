@@ -34,6 +34,8 @@ O8 proposes implementation. No deadline changed.
 
 The [benchmark page](docs/BUGS.md#bug-0523) now identifies its empty
 pair list when closing. The desktop keeps its normal confirmation rules.
+The [full renewal](evidence/EV-0076/README.md) passed all five History
+and five installed bridge runs.
 
 #### Share disk observations during queue scheduling (2026-12-28)
 

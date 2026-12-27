@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-[O1–O5](#segment-o--optimization) are accepted. S32–S40 and O6–O8 are proposed.
+[O1–O3 and O5](#segment-o--optimization) are complete. S32–S40 and O6–O8 are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1060,8 +1060,8 @@ Made existing desktop work easier to find and inspect.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
-- **Entry.** C and D are closed. O6–O8 remain proposals.
-  Start product work with O1. Only O4 waits for S38. Refresh the
+- **Entry.** C and D are closed. O4 is accepted and waits for S38.
+  O6–O8 remain proposals. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
@@ -1097,44 +1097,20 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   with serial evidence over three consecutive runs. Preserve worker and
   child isolation, durability, serial CI and segment close, explicit serial
   gates and headed and release checks.
-- **M2-O1 Faster review indexes** (active, accepted 2026-12-28).
-  Pack and iterate the shared immutable integer buffers in bulk. Start
-  with [Compare](PERFORMANCE.md#comparison-view--2026-12-26) and check
-  Plan and Inventory on their large fixtures. Preserve exact integer and
-  range checks, byte order, width boundaries, indexing and slicing. Check
-  byte sequences as individual values even at wider widths. Compare open,
-  search, filter and sort with identical order, anchors, visible windows
-  and selection. Recheck sibling Setup reads during a rail refresh before
-  considering any separate lock change. Keep the [scale gates](PRESENTATION.md#focused-scale-acceptance).
-  Limit the product commit to `CompactUnsignedIntegers` in
-  `workflows/plan_projection.py`. Test its public sequence contract there
-  in the workflow tests and exercise visible sequences and the three
-  review consumers. Compare the six gestures on 150,000 rows and check
-  large Plan and Inventory views. No registry or cold projection changes.
-- **M2-O2 Faster History summaries** (active, accepted 2026-12-28).
-  Avoid visiting a finalized run's events solely to count duplicates and
-  rejections already recorded on that run. Check both the run list and
-  individual details in `HistoryRepository`. Keep classification, physical
-  watermark checks and incomplete-run counts intact. Compare SQLite work
-  and whole reads on mixed pages, including degraded and pruned runs,
-  with identical summaries, links and cursors. Renew the affected
-  [History measurements](PERFORMANCE.md#history-methods-and-observations).
-  One query change in `db/history.py` across both reads. Check History,
-  filters, pruning, CLI and bridge consumers, including a work-count
-  witness in database tests. No schema, writer or classification changes.
-- **M2-O3 Share disk observations within a scheduling pass** (active, accepted 2026-12-28).
-  Start with queued Inventory tasks on the same mounted volume. Review
-  the [dispatcher reader contract](DISPATCHER.md#admission-and-volume-scheduling)
-  with the [workflow owner](WORKFLOWS.md#physical-disk-scheduling-keys).
-  Share only successful equivalent observations within one pass. Resolve
-  misses and fallback mounts independently. Keep disk knowledge outside
-  dispatcher, reads outside its locks and custody independent. Count native
-  reads separately from callbacks and compare queue drain through 128 tasks.
-  Check FIFO, disjoint starts, changed mounts, duplicate identities, controls
-  during reads and fresh readings on later passes and Resume.
-  One change across dispatcher registration and scheduling, workflow
-  disk reader and service composition. Check those owners' tests and the
-  ordinary suite. No cache beyond the pass or change to core disk policy.
+- **M2-O1 Faster review indexes** (complete, 2026-12-28, `602271c4`).
+  Bulk packing and iteration preserve [compact view indexes](PRESENTATION.md#current-plan-projection-implementation).
+  [Compare, Plan and Inventory matched](PERFORMANCE.md#review-indexes--2026-12-28).
+  Sibling Setup can still wait behind a rail refresh. Locking did not change.
+- **M2-O2 Faster History summaries** (complete, 2026-12-28, `67bae72f`).
+  Both [summary reads](HISTORY.md#bounded-readback) skip finalized
+  receipt recounts. [Mixed reads matched](PERFORMANCE.md#history-summaries--2026-12-28).
+  `52e3f3d3` repaired benchmark exit. The [full timing renewal](../evidence/EV-0076/README.md)
+  passed with unchanged limits.
+- **M2-O3 Share disk observations within a scheduling pass** (complete, 2026-12-28, `411964fe`).
+  [Inventory and integrity](WORKFLOWS.md#physical-disk-scheduling-keys)
+  share complete selected-mount observations for one pass. Misses and
+  fallback mounts stay independent. All [24 drains](PERFORMANCE.md#scheduling-passes--2026-12-28)
+  preserved FIFO and results.
 - **M2-O4 Reassess large saved Sync reconstruction** (active, accepted 2026-12-28, waiting for S38).
   Repeat the [90,000-copy comparison](PERFORMANCE.md#opening-saved-work)
   after [consolidation](#fourth-pass--consolidation-below-the-desktop).
@@ -1145,7 +1121,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   eight seconds exploratory. Any follow-up must preserve old inputs, bounds,
   checksum and commitment checks, exact ordered recovery and the
   [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
-- **M2-O5 Decide how to pause when History is locked** (complete, 2026-12-28).
+- **M2-O5 Decide how to pause when History is locked** (complete, 2026-12-28, `f984759d`).
   [Fourteen trials](PERFORMANCE.md#locked-history-at-session-end--2026-12-28)
   showed the cost of waiting for History and of saving before a late
   commit. The user chose recovery first at confirmed Windows session

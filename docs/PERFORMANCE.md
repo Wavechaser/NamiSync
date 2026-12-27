@@ -1806,6 +1806,19 @@ and maximum over 200 samples each were 20.91 and 24.52 ms, 19.54 and
 23.79 ms respectively. The shared fixture does not measure navigation
 between related runs.
 
+### BR-G-42 renewal for History summaries — 2026-12-28
+
+The [first collection](../evidence/EV-0075/README.md) could not close
+the installed benchmark window. After [BUG-0523](BUGS.md#bug-0523),
+the [full renewal](../evidence/EV-0076/README.md) passed both cases at
+`52e3f3d3` on the reference machine, build 26300, CPython 3.15.2,
+SQLite 3.53.4 and WebView2 159.0.4402.78. Five fresh children per case
+ran without retries. History summaries peaked at 1.260 s. Over 200
+samples each, item and event page p95/maximum were 20.82/23.17 ms
+and 19.49/22.50 ms. Worst child p95 and overall maximum were 46/59 ms
+for 3,100 reliable and terminal publications and 46/78 ms for 30,000
+progress publications. All 20 sessions completed without gaps.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

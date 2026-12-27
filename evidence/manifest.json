@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 76,
+  "next_id": 77,
   "records": [
     {
       "id": "EV-0001",
@@ -2614,6 +2614,29 @@
           "path": "validation.json",
           "bytes": 1632,
           "sha256": "63a1f6269659c6f3c27ce57a3f85464f708b60718242c57326a50371b3101478"
+        }
+      ]
+    },
+    {
+      "id": "EV-0076",
+      "title": "O2 clean History and installed bridge timing renewal",
+      "date": "2026-12-28",
+      "origin": "build/segment-o/frozen/build/confirmed at 52e3f3d3",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 1502,
+          "sha256": "abcc108d5e01429679db3ac5c1a8d754ef1944c8b24f1e2d5390c6690e6cea83"
+        },
+        {
+          "path": "samples.json.gz",
+          "bytes": 188031,
+          "sha256": "ffac5f69b078f104797108bd1d87d8183aafe4ede6048898d4c78b937e145884"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2467,
+          "sha256": "76a27c0caf45b9ea4d61e1cbce32c5d308b2910ea18a79d607e645c3855d2f92"
         }
       ]
     }
