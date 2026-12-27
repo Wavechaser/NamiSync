@@ -17,9 +17,10 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D8 are complete. The user accepted D8 and D9
-in order and asked to keep D open after D9 for integrated review and
-possible follow-up work. G25 and release remain proposed.
+D1–D9 are complete. Segment D stays open at the user's request for
+integrated review, possible optimizations and bug fixes. The shared
+[switch contrast issue](BUGS.md#bug-0513) is for later review.
+G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1017,7 +1018,7 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
 - **Aim.** Compare folders, inspect storage and optionally adopt checksums
   without planning a sync.
 - **Entry.** A7, A8 and B9's Setup prefill are complete. D may overlap C.
-  D9 checks [Browse recovery](#for-segment-d) against C2 and desktop exit.
+  D9 uses [desktop recovery](INTERFACES.md#reopening-saved-tasks) from C2.
 - **Exit.** Both cards, volume overview, comparison, checksum adoption,
   disk usage and shell actions work through the GUI. Reopening starts nothing.
 - **Non-goals.** Changing files or adopting checksums through Sync.
@@ -1113,33 +1114,15 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   import contracts and 29 installed journeys passed across the reruns.
   Properties and one clipboard copy used Windows. Explorer and drive
   reassignment used fixtures.
-- **M2-D9 Reopen Browse tasks** (active, accepted 2026-12-27, after D8). Use C2 and C10.
-  Restore only paths and the comparison switch. Test both cards
-  through exit, restart, tab selection, explicit Scan, moving between cards
-  and Send to Sync. Check shell actions across views. No automatic scan,
-  file content read, ledger update, recent entry or replay of an adoption
-  confirmation on restore.
-  - **Owners and boundaries.** C2 saves only the admitted card's literal
-    path or pair and the comparison Record choice as Browse inputs.
-    Keep order, attempt identity and replacement lineage. Store no scan
-    results, volume bindings, view state or approvals. Keep existing
-    recovery records and queue checksums readable. A restored card is
-    ready for an explicit new scan, or close-only after replacement.
-    Never resume a Browse session. No fresh location resolution,
-    recent lookup or History reconciliation for these records on reopen.
-  - **Population and commit.** Extend core and DB recovery and runtime
-    validation. Reuse lifecycle admission, release, replacement and Close
-    through task service, port and registry. Update bridge, rail, Setup
-    and task commands, fixtures and installed journeys together. Recheck
-    D8 ids against replacement. Update ARCHITECTURE, DATABASE, INTERFACES,
-    BRIDGE, DESKTOP_UI, FEATURES, TESTS, README and CHANGELOG.
-  - **Gate.** Challenge malformed or mixed input, old records, unavailable
-    paths, a refused save, repeated Close, degraded predecessors and a
-    lost reply. Check explicit cross-card replacements and Send to Sync
-    after restart, both Record settings and no automatic work. Verify
-    stale view and adoption ids fail. Run recovery, desktop and browser
-    tests, installed journeys, ordinary suite, import contracts and
-    independent diff and integrated reviews. Apply AGENTS stops.
+- **M2-D9 Reopen Browse tasks** (complete, 2026-12-27).
+  [Browse Setup](DESKTOP_UI.md#browse-setup) reopens the submitted
+  paths and comparison recording switch in `b71cc332`. Only an explicit
+  Compare or Scan starts new work. No previous results, approvals or
+  shell row identities survive. Keep the [ledger boundary](#segment-d--look-before-syncing)
+  and the existing task replacement and History rules. Independent
+  diff and integrated reviews passed. The ordinary suite passed 12,029
+  cases with six skips, all 30 installed private journeys passed and
+  all 13 import contracts held.
 
 ### Release
 
@@ -1407,14 +1390,6 @@ each recovery situation are in
 **Closing the app** (C5 and C10). See the [exit decision](DESKTOP_UI.md#closing-namisync),
 [dispatcher preparation](DISPATCHER.md#teardown) and
 [Windows session end](INTERFACES.md#closing-the-desktop).
-
-### For Segment D
-
-**Browse recovery** (D9). [Browse Setup](DESKTOP_UI.md#browse-setup)
-owns the two cards and [Storage scans](INTERFACES.md#storage-scans) share
-the replacement rules with comparisons. On restart keep only the paths and
-recording switch. Offer an explicit scan. Never carry a selection or approval
-forward. The [ledger boundary](#segment-d--look-before-syncing) still applies.
 
 ### Specified Ride-Alongs
 

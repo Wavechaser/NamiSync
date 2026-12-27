@@ -5,28 +5,30 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Storage D7 — 2026-12-27, against `ad970b6f`
+## M2 Browse D8–D9 — 2026-12-27, against `b71cc332`
 
-**Done** — [D7](M2_PLAN.md#segment-d--look-before-syncing) is complete.
-The [icicle](DESKTOP_UI.md#storage-review) shares the table's navigation.
-Tune its [two server limits](PRESENTATION.md#storage-icicle) together.
-The [Plan link](INTERFACES.md#storage-scans) scans the displayed target
-path in a separate task with fresh Storage admission.
+**Current state** — [D8 and D9](M2_PLAN.md#segment-d--look-before-syncing)
+are complete on `milestone2`. Segment D stays open at the user's request.
+[Path actions](DESKTOP_UI.md#path-actions) in `1aece1c3` group each
+side in one column and open without waiting for drives. History items
+offer recorded Copy only. [Browse recovery](INTERFACES.md#reopening-saved-tasks)
+in `b71cc332` restores the submitted card's paths and recording choice.
+Only a new Compare or Scan produces results.
 
-**Verified** — Independent diff and command reviews passed, including
-a shortfall Plan and a separate target scan. The ordinary suite had
-12,011 passes and six skips. All 13 import contracts passed. All 302
-affected checks and 29 installed private journeys passed after the final
-forced-colors fix. Storage covered deep clicks, a 261-folder listing,
-keyboard travel, both widths and forced-color meter contrast.
+**Verified** — Independent diff and integrated reviews passed for both
+checkpoints. The final ordinary suite passed 12,029 tests with six skips
+on 12 workers. All 30 installed private desktop journeys and 13 import
+contracts passed. The restart journey covered both cards, new directory
+contents and Send to Sync. The Properties dialog ran on a private desktop.
+One user-authorized clipboard write was checked against its own Unicode
+test path. Do not repeat it without new permission.
 
-**Next** — No later row authorized. D8 shell actions and D9 reopening
-remain separate.
+**Next** — Integrated review before any decision to close D. The user
+left [the shared toggle issue](BUGS.md#bug-0513) for later review.
+The separate D1 hardware investigation belongs to its originating thread.
 
-**In flight** — No D7 work, branches or pending reviews. The separate
-D1 hardware investigation belongs to its originating thread.
+**In flight** — None.
 
-**Not verified** — No physical disk exhaustion, native Mica contrast
-assessment or release gates. The shortfall used a sparse fixture.
-The optional local screenshots in `build/d7-preview/` show WebView2
-content with test trees and include simulated accents.
+**Not verified** — Explorer handoffs and drive replacement used test
+doubles. No physical card swap, Windows contrast-theme change, release
+gates or serial segment-close run.
