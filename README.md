@@ -371,9 +371,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment D
 
 [Browse](docs/DESKTOP_UI.md#browse-setup) joins Sync and Integrity in
-Setup. Reopening a Browse task restores its submitted paths and the
-comparison's recording switch. Select **Compare** or **Scan** to get
-fresh results. Storage shows drive space and device details without a folder scan.
+Setup. Saved tasks show their folders before selection. Reopening a
+Browse task restores its paths and the comparison's recording switch.
+Select **Compare** or **Scan** to get fresh results. Storage shows
+drive space and device details without a folder scan.
 [Compare folders](docs/DESKTOP_UI.md#comparison-review) highlights metadata
 differences. Send to Sync opens a new draft and leaves the comparison open.
 Record in Inventory defaults off. Turn it on to update both locations and
@@ -388,8 +389,9 @@ or press Enter on its table row to explore it. When Plan reports a space
 shortfall, **See what’s using target space** scans the displayed target
 path in a separate Storage task.
 Folder totals come from the scan. File sizes come from directory listings
-and may lag writes. A brief drive disconnect or folder swap during a scan
-can go undetected. Rescan if the location changed. Storage leaves
+and may lag writes. If a listing times out, **Retry** reads just that
+folder and keeps the totals. A brief drive disconnect or folder swap
+during a scan can go undetected. Rescan if the location changed. Storage leaves
 Inventory, History and recents unchanged.
 
 Right-click a file, folder or pair, or press Shift+F10, for

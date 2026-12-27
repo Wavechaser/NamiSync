@@ -5,29 +5,31 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment D finding validation — 2026-12-27, against `9e4c2dd7`
+## Segment D closure — 2026-12-27, against `f84a9421`
 
 **Current state** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
-remains open. Confirmed BUG-0517 through BUG-0522. All six stay open
-pending discussion. No product or test changes.
+is closed. D10 fixed BUG-0517 through BUG-0522, including database
+overlap on both Sync Plan roots. Editing a saved comparison clears
+outdated refusal guidance. A lost adoption reply leaves the outcome unknown.
+NamiSync does not repeat the write.
 
-**Verified** — Private fixtures exercised Storage listing failures and
-retries, adoption with maintenance, rollback and a lost commit result,
-and start refusals through the desktop bridge. Both Sync Plan roots
-reproduced [BUG-0522](BUGS.md#bug-0522). Desktop recovery and a Node
-render of five saved cards confirmed [BUG-0521](BUGS.md#bug-0521)
-across all four task kinds. Six focused Setup and comparison tests passed.
+**Verified** — Independent change reviews and integrated checks passed.
+Private desktop commands exercised six saved tasks, refusal and retry,
+and scoped adoption with stale, cross-task and reused tokens. Node
+probes covered edits after refusal and preservation of uncertainty.
+The final serial suite passed 12,049 tests with six skips, all 13 import
+contracts held and all 30 installed private desktop journeys passed.
+Close during restore and Setup needed a startup retry on the final run.
+The reason for the startup failures is unknown.
 
-**Next** — Discuss the proposed corrections in the Segment D ledger.
-Keep the prior review's unclassified cases in mind. Submitting an
-invalid replacement during a scan can cancel that scan before refusal.
-Both Browse cards give a generic refusal for paths pasted with quotes.
-The [shared toggle](BUGS.md#bug-0513) and [rail styling](BUGS.md#bug-0510)
-remain for later review. D1 hardware stays with its originating thread.
+**Next** — G25 and release remain proposed. See [Unowned](M2_PLAN.md#unowned)
+for unclassified Browse input observations. The [shared toggle](BUGS.md#bug-0513)
+and [rail styling](BUGS.md#bug-0510) remain for later review. D1 hardware
+stays with its originating thread. The earlier one-time clipboard test
+permission was used.
 
 **In flight** — None.
 
-**Not verified** — No new headed or installed runs, full suite, live
-drives or Sync execution. Checked pre-D code by inspection. The previous
-review ran the pre-D Inventory case. Listing delays and failures around
-the adoption commit were injected.
+**Not verified** — No release build, migration rehearsal or new physical
+drive checks in D10. Listing delays and faults around the checksum
+commit were simulated.

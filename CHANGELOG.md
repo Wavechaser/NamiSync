@@ -39,9 +39,16 @@ as Sync does. Share the scanner's mounted-root handling and keep checks
 below the root and on focused reads. [DEFENSE §2.1](docs/DEFENSE.md#21-supported-environment-and-trusted-computing-base)
 records how a temporary replacement can escape detection between checks.
 
-Validated six open [review findings](docs/M2_PLAN.md#segment-d--look-before-syncing).
-Missing folder paths also affect saved Sync tasks. Starting a Sync plan
-loses the same database overlap reason as Inventory.
+Fixed six [review findings](docs/M2_PLAN.md#segment-d--look-before-syncing).
+Saved tasks show their folders before selection. Storage explains why a
+listing failed and lets you retry without losing scan totals. Compare
+distinguishes unavailable folders from database overlap. Inventory and
+Sync Plan also identify database overlap.
+
+Checksum reviews explain why no files qualify and what to do next.
+Adoption reports maintenance and confirmed write failures separately.
+If a commit might have succeeded, the outcome stays unknown and
+NamiSync never repeats the write automatically.
 
 #### Reopen Browse tasks (2026-12-27)
 

@@ -16,13 +16,10 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-D1–D9 are complete. Segment D stays open at the user's request for
-integrated review, possible optimizations and bug fixes. Its
-[second review](#segment-d--look-before-syncing) led to D10, the final
-corrections before closure. The shared
-[switch contrast issue](BUGS.md#bug-0513) is for later review.
-G25 and release remain proposed.
+**Work order (2026-12-27).** Segments A, G, S, B, C and
+[D](#segment-d--look-before-syncing) are closed. G25 and release remain
+proposed. The [shared switch](BUGS.md#bug-0513) and
+[rail styling](BUGS.md#bug-0510) remain open for later review.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1021,8 +1018,9 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   without planning a sync.
 - **Entry.** A7, A8 and B9's Setup prefill are complete. D may overlap C.
   D9 uses [desktop recovery](INTERFACES.md#reopening-saved-tasks) from C2.
-- **Exit.** Both cards, volume overview, comparison, checksum adoption,
-  disk usage and shell actions work through the GUI. Reopening starts nothing.
+- **Exit** (2026-12-27, at `f84a9421`). Both Browse cards, volume overview,
+  comparison, checksum adoption, disk usage and shell actions work through
+  the GUI. Reopening starts nothing. D10 closed the final review.
 - **Non-goals.** Changing files or adopting checksums through Sync.
 - **Ledger boundary** (user, 2026-12-26). Comparisons with recording off,
   the volume overview and disk usage perform no ledger reads or writes
@@ -1030,8 +1028,8 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   still initializes the databases. D9's separate task recovery storage
   is unaffected.
 
-**Integrated review** (2026-12-27, base `8752afc9`). Segment D stays
-open by user request. Reviewed D1–D9 across commands, fresh processes
+**Integrated review** (2026-12-27, base `8752afc9`).
+Reviewed D1–D9 across commands, fresh processes
 and the installed GUI. [Restart cases](../tests/interfaces/web/test_mixed_recovery.py)
 in `07ba2f0e` cover exit with a pending checksum review, process death
 during review and interruption after recording A. Files, rail, ledger
@@ -1058,7 +1056,7 @@ It shares mounted-root handling with Sync and keeps descendant checks,
 focused reads and folder limits. Scanner, workflow and Storage interface
 tests passed, including refusal before publication. A read-only exFAT
 drive scan confirmed two root checks without directory identities.
-Independent diff and workflow reviews passed. Segment D remains open.
+Independent diff and workflow reviews passed.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
@@ -1086,35 +1084,16 @@ narrow reorganization within D on 2026-12-27.
 No common state across the two owners. Keep task admission, command
 recovery, shell checks and non-Browse controls unchanged.
 
-2026-12-27 second integrated review pause, at `6d4fa39b`. The review found no
-data loss, unauthorized write or false success. Validation at `9e4c2dd7`
-confirmed all six findings. The user accepted the corrections below and
-requested closure after review.
+2026-12-27 second integrated review pause at `6d4fa39b`. Validation
+confirmed six reports. The user accepted the D10 corrections. The two
+mechanisms also appeared in [B's ledger](#segment-b--see-and-act-on-what-happened)
+at B12d/B12e and B13. [BUG-0521](BUGS.md#bug-0521) was a separate omission
+from the task list.
 
-- **M2-D10 Final Browse corrections** (active, accepted 2026-12-27). Four commits
-  cover start refusals (0520/0522), adoption (0518/0519), Storage listings
-  (0517) and restored cards (0521). Each includes its affected workflow or
-  presentation owner, bridge, desktop and direct tests and documentation.
-  Keep the database guards, scope and one-use adoption, listing bounds,
-  task recovery format and lazy Setup reads. No changes to Sync effects,
-  other open issues or D1 hardware. Check the cases below through focused
-  tests, independent diff and integrated review, the serial ordinary suite,
-  import contracts and installed private desktop journeys before closure.
-
-| Mechanism | Instances and consequence | Owner and proposed correction | Acceptance |
+| Mechanism | Consequence | Owner and correction | Acceptance |
 | --- | --- | --- | --- |
-| A definite refusal reaches the page without its reason | [BUG-0518](BUGS.md#bug-0518) obscures adoption refusals. [BUG-0520](BUGS.md#bug-0520) loses comparison start reasons. [BUG-0522](BUGS.md#bug-0522), older than D, affects Inventory and Sync Plan. | Start classification preserves known folder and database refusals for Browse, Inventory and Sync Plan. Adoption distinguishes maintenance and known rollback from an uncertain commit. | Not applied. Show each cause across the real bridge. Preserve uncertainty on lost replies or possible commits and never replay adoption. |
-| Different causes of an empty result share one stated cause | [BUG-0517](BUGS.md#bug-0517): a readable folder is called missing. [BUG-0519](BUGS.md#bug-0519): matching files without usable checksums are called not matching. | Two owners, no shared state. The Storage listing reports why it failed and allows a retry. The adoption review reports why nothing is eligible, with the next step. | Not applied. Missing folder, unsupported name and timeout read differently. So do no match, no checksum and a newer scan. |
-
-The first mechanism matches B12d/B12e in
-[B's ledger](#segment-b--see-and-act-on-what-happened) (a typed refusal
-misdescribed by a broad handler), there on the command line. The second
-resembles its B13 line (a failure described by another cause). Under
-[SCOPE](procedures/SCOPE.md#mechanism-ledger) a match goes to the user as a
-proposed row. [BUG-0521](BUGS.md#bug-0521) is separate and display only.
-Check all four saved task kinds before selection. Use existing saved
-display text without resolving folders, fetching every Setup or exceeding
-the aggregate task-list bound.
+| A definite refusal reaches the page without its reason | An adoption refusal looks uncertain. A failed start offers the wrong remedy. | The workflow reports maintenance and failed writes ([BUG-0518](BUGS.md#bug-0518)). Start classification preserves comparison folder failures ([BUG-0520](BUGS.md#bug-0520)) and pre-existing Inventory and Sync database overlap ([BUG-0522](BUGS.md#bug-0522)). | Met. Bridge checks covered both Sync roots, restart and Rescan. Lost replies and possible commits stay uncertain. No adoption replay. |
+| Different causes of an empty result share one explanation | A readable folder appears missing. Matching files appear different. | Storage reports listing failures and permits retry ([BUG-0517](BUGS.md#bug-0517)). Adoption explains eligibility within the reviewed scope ([BUG-0519](BUGS.md#bug-0519)). | Met. Checked missing folders, unsupported names, deadlines and worker capacity. Reviews distinguish metadata, checksum and stale record cases. |
 
 - **M2-D1 Browse page and volume overview** (complete, 2026-12-26).
   [Browse Setup](DESKTOP_UI.md#browse-setup) and independent
@@ -1198,6 +1177,20 @@ the aggregate task-list bound.
   cases with six skips, all 30 installed private journeys passed and
   all 13 import contracts held.
 
+- **M2-D10 Final Browse corrections** (complete, 2026-12-27).
+  Restored [task cards](BRIDGE.md#implemented-command-map) show saved
+  folder labels for all four task kinds before selection (`4bbb89b4`).
+  [Storage](INTERFACES.md#storage-scans) explains failed listings
+  (`e878c75a`). Start refusals (`0da77b14`) and
+  [checksum adoption](WORKFLOWS.md#checksum-adoption) distinguish known
+  outcomes from uncertainty (`e59b41ff`). Independent diff and integrated
+  reviews passed after clearing stale comparison guidance on edit
+  (`82677083`). The final serial suite at `72145dff` passed 12,049
+  tests with six skips. All 13 import contracts held. All 30
+  installed private desktop journeys passed with release checks
+  independent of card labels (`f84a9421`). Close during restore and
+  Setup passed on a separate startup retry.
+
 ### Release
 
 - **M2-R1 Release** (proposed). M2 ships as a release. Includes migration of
@@ -1230,6 +1223,11 @@ the aggregate task-list bound.
 Deferred work that fits no row, under
 [SCOPE](procedures/SCOPE.md#deferred-work). Defects verified in the source are open
 entries in [BUGS](BUGS.md) instead.
+
+- **Browse input observations** (2026-12-27, unclassified). An invalid
+  replacement can cancel a scan before the replacement is refused.
+  Both Browse cards give a generic refusal for pasted paths with quotes.
+  No further change was assigned in D10.
 
 - **Keep selection edits across restart** (user, 2026-12-25, unowned).
   After restart, Plan again starts with default selections. If revisited, consider
@@ -1655,4 +1653,4 @@ icicle and table. A progressive chart remains a later option.
 - No duplicate finder, which belongs to ingest, and no network shares, which
   admission refuses.
 
-The proposed sequence is in [Segment D](#segment-d--look-before-syncing).
+[Segment D](#segment-d--look-before-syncing) records delivery.
