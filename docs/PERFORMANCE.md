@@ -208,6 +208,101 @@ A production proposal should keep that decision explicit, test the
 fallback and final guard, and preserve cancellation and handle release.
 No production behavior or acceptance threshold changed.
 
+### Storage without a root hold — 2026-12-27
+
+**Finding.** The user's start, end and failure checks were fastest
+on the folder-heavy trees. A temporary replacement with readable
+children could supply bytes to a result marked complete. The choice
+is whether to accept that exposure for a read-only census.
+
+**Precedent.** Sync and Compare use the [full scanner](SCANNER.md#walking-rules).
+It checks the root chain and volume before and after traversal. On
+a denied child listing, the production scanner recorded an enumeration
+warning, visited the next sibling and only then checked the root and
+volume again. It does not recheck the root on every child failure.
+[Storage](SCANNER.md#disk-usage-walk) also checks the selected directory
+identity where available and restricts access to local drives.
+
+**Method.** At `c3ed2aed`, one CPython 3.15.2 x64 process on local NTFS F:,
+Windows build 26300. Recreated six of the preceding experiment's eight
+tree shapes with fixed descendant directory timestamps, an idle
+cancellation callback and the same shared-host limitations. Scans read
+metadata only. SHA-256 prefixes `0815DAD39265A881` for the comparison and
+`ABAB1EDBBA297857` for controls. Specialize the production walk in the
+probe process. Keep checks below the root, limits, entry classification
+and aggregation. Focused listings remain independent.
+
+- **Current** runs the unchanged walk. **Held** uses the preceding
+  experiment's confirmed hold and checks the drive GUID at each child.
+  For this comparison Held also revalidates on child failure as below.
+- **Bracket** fully checks the root before listing it, after the walk
+  and immediately after a child directory guard or enumeration fails.
+  Failed revalidation aborts before the next sibling. An isolated entry
+  gap still marks incomplete coverage.
+- **Light** adds a comparison of the DOS drive target and a no-follow
+  check of the selected directory's identity before each child. This
+  probe covers ordinary drive-anchored NTFS folders only. It cannot
+  replace full mount and volume verification, check every component
+  above the selected folder or supply an identity on unsupported media.
+
+**Median milliseconds.** With variant setup outside the timer,
+time `_snapshot` including any handle acquisition and release. Warm
+the scanner, take a reference and warm each variant. Rotate the four
+starting positions forwards and then backwards. All 192 timed snapshots
+equaled their references. Use these paired results for comparisons.
+The preceding experiment used a separate run and timing boundary.
+
+| Tree | Current | Held | Bracket | Light |
+| --- | ---: | ---: | ---: | ---: |
+| One child, one file | 3.36 | 4.84 | 1.96 | 2.08 |
+| 256 children, one file each | 270.19 | 45.79 | 22.18 | 28.69 |
+| 12 branches, 16 levels, one file per leaf | 231.49 | 64.25 | 44.18 | 48.50 |
+| 2,048 direct files | 6.92 | 6.95 | 6.87 | 6.98 |
+| 64 children, 32 files each | 73.66 | 20.38 | 12.06 | 15.35 |
+| 256 children, root ten levels deeper | 650.28 | 57.20 | 28.00 | 34.18 |
+
+<details>
+<summary>Eight samples per variant in milliseconds, in table order</summary>
+
+| Tree | Current | Held | Bracket | Light |
+| --- | --- | --- | --- | --- |
+| one | 2.74, 3.571, 2.786, 3.76, 2.869, 3.888, 3.141, 3.575 | 3.992, 7.236, 3.882, 5.006, 5.897, 5.955, 4.669, 4.109 | 2.176, 1.971, 2.42, 1.842, 1.998, 1.927, 1.877, 1.945 | 3.162, 1.982, 2.128, 2.248, 1.973, 2.097, 2.053, 1.993 |
+| wide | 264.45, 306.788, 273.459, 335.945, 315.412, 258.957, 266.604, 266.923 | 50.368, 46.111, 45.475, 77.291, 44.04, 44.981, 47.397, 45.187 | 22.315, 21.551, 31.307, 21.23, 22.444, 23.843, 22.033, 22.042 | 27.846, 26.602, 31.687, 35.519, 26.942, 33.484, 29.528, 27.08 |
+| nested | 234.323, 225.134, 265.532, 229.638, 229.111, 249.59, 223.434, 233.333 | 64.843, 64.081, 61.698, 62.931, 70.606, 64.86, 64.411, 60.452 | 62.36, 41.926, 42.634, 44.481, 41.173, 48.73, 43.888, 53.079 | 48.948, 46.181, 47.358, 56.503, 48.503, 48.492, 47.138, 77.837 |
+| files | 10.407, 6.958, 6.802, 7.013, 6.88, 6.737, 7.403, 6.717 | 6.896, 11.783, 7.116, 6.757, 6.974, 6.952, 6.939, 6.898 | 6.894, 7.729, 6.837, 6.78, 6.851, 7.056, 8.102, 6.797 | 6.851, 7.043, 6.912, 7.952, 6.844, 6.848, 7.055, 7.413 |
+| mixed | 73.115, 96.57, 85.783, 70.359, 70.744, 72.976, 81.305, 74.204 | 18.926, 21.288, 19.84, 21.095, 21.262, 19.74, 20.93, 18.36 | 12.033, 25.819, 11.709, 11.64, 12.083, 12.885, 14.37, 11.17 | 14.974, 17.751, 15.732, 13.43, 22.96, 12.952, 12.853, 17.687 |
+| long | 650.801, 689.496, 650.63, 608.649, 658.798, 637.802, 649.923, 629.135 | 62.143, 58.182, 54.611, 56.227, 54.207, 68.544, 54.853, 72.648 | 30.257, 28.593, 27.799, 26.601, 28.289, 28.208, 26.935, 26.808 | 36.822, 33.37, 32.292, 33.52, 36.252, 32.165, 36.957, 34.849 |
+
+</details>
+
+**Replacement controls.** Two child folders held three bytes each.
+Between child listings, rename the selected folder and put a second tree
+with matching child names and eleven bytes per child at the same path.
+Restore the original before the final check.
+
+| Variant | Observation |
+| --- | --- |
+| Current | Detected the mismatch, skipped the second child and returned three bytes with incomplete coverage. |
+| Held | Windows denied the rename. The walk returned the original six bytes. |
+| Bracket | Both listings succeeded. The walk reported fourteen bytes with complete coverage. |
+| Light | Refused before listing the replacement child. |
+
+With the replacement left in place after the initial listing, Bracket
+read both replacement children and discarded the result at the end.
+A denied first child with a valid root allowed the second child to
+contribute three bytes with incomplete coverage. Combining the denial
+with a changed root refused the walk immediately. Replacement before
+startup, cancellation and the folder limit published nothing. A replaced
+ancestor below the root kept its nested folder out of the census.
+
+A folder replacement can redirect metadata reads before the final
+check. Its frequency in ordinary use is unknown. Administrative volume
+remapping falls outside the [supported environment](DEFENSE.md#21-supported-environment-and-trusted-computing-base).
+No drive was remapped. Neither no-hold variant implements the current
+[admission reuse rule](ARCHITECTURE.md#33-root-authority).
+Changing the timing of admission requires an explicit Storage policy
+decision. No production behavior or acceptance criteria changed.
+
 ### Size observations — 2026-12-27
 
 Same host and interpreter, F: NTFS with 4,096-byte clusters. Two disposable

@@ -1046,13 +1046,16 @@ suggest measuring root admission reuse before considering sort changes.
 No change to filesystem safety or validation. The separate D1 hardware
 investigation and shared styling issues stay outside this review.
 
-**Storage root investigation** (2026-12-27, base `014af8da`).
-[Disposable comparisons and fault controls](PERFORMANCE.md#storage-root-validation-experiment--2026-12-27)
-favor an invocation-local hold for folder-heavy walks. Implementation
-remains undecided. A hold can prevent renaming the selected folder or
-its parent and delay drive removal. Discuss this and refusal on failed
-held-root checks before changing the scanner. Keep focused reads and
-fallback admission independent. Segment D remains open.
+**Storage root investigations** (2026-12-27). Compared [confirmed
+holds](PERFORMANCE.md#storage-root-validation-experiment--2026-12-27)
+with the user's [no-hold approach](PERFORMANCE.md#storage-without-a-root-hold--2026-12-27).
+Start, end and failure checks were faster on folder-heavy trees. A
+temporary replacement could contribute to a complete result. Checking
+the drive target and root folder ID before each child caught that case
+on NTFS without blocking rename. Neither no-hold prototype preserves
+the full current root contract. Decide what drift is acceptable in the
+read-only census before implementation. Keep focused listings separate.
+Production behavior is unchanged and Segment D remains open.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.

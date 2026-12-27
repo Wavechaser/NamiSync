@@ -34,7 +34,9 @@ the two folders.
 
 Investigated Storage root checks on disposable trees. Recorded timing,
 fallback behavior and the effect of keeping a folder open during a scan.
-The production scanner is unchanged.
+Compared checks at scan boundaries and on child failure, including
+a temporary replacement between two successful listings. The production
+scanner is unchanged.
 
 #### Reopen Browse tasks (2026-12-27)
 
