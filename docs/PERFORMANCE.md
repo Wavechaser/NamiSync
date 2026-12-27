@@ -18,6 +18,104 @@ its runtime, observer, source or workload qualifications. Measurement output is
 kept or promoted under the
 [retention policy](procedures/CLOSEOUT.md#evidence-retention).
 
+## Disk usage study
+
+Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated
+bytes for a writer, NTFS and WOF compression, sparse, cloned or deduplicated,
+tiny resident, hard-linked and online-only files. Use disposable local fixtures
+and identify unavailable cases. Check whether stale metadata survives close.
+
+Walk F: twice in fresh processes, listing first and then adding per-file
+`lstat`. Use directory identities in both, skip reparse points and the system
+Windows directory, and retain aggregate observations only. Report population,
+errors, elapsed wall time and whole-process peak working set. Compare modeled
+directory retention and wide listings in separate processes. One sample per
+shape on a shared host with uncontrolled caches informs the choice of method
+and limits. No latency, memory or release threshold follows from these runs.
+
+### Walk and retention observations — 2026-12-27
+
+At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:
+(4,000,768,323,584 bytes). Diagnostic producer SHA-256 prefix
+`97AC0A5905A97FCD`. Time with `perf_counter` through aggregation, excluding
+startup. Read `GetProcessMemoryInfo` PeakWorkingSetSize including startup.
+Use an iterative depth-first stack of extended paths and parent indexes,
+`os.lstat` on directory pop, one seen set of directory inode numbers,
+`os.scandir` and non-following `DirEntry.stat` on each entry. In the second
+walk substitute `os.lstat` for the file size source. Accumulate direct counts
+and bytes, then fold the directory list backwards. No file contents, per-file
+retention, product admission, UI or custody in this comparison.
+
+| Source | Seconds | Peak bytes |
+| --- | ---: | ---: |
+| Listing | 7.8526 | 35,667,968 |
+| Per-file stat | 13.4094 | 35,946,496 |
+
+Each walk counted 42,689 directories including root and 448,587 files,
+2,218,325,143,693 logical bytes, at most 25,447 direct entries in a completed
+listing, 81 OS errors, 57 policy skips and one repeated directory identity.
+These are incomplete censuses. Matching aggregates cannot establish per-path
+agreement or explain a repeated identity. The second walk may benefit from
+cache warming.
+
+Model a directory-heavy population with slotted records (32-character name,
+parent index in groups of 20, identity, nanosecond time, direct count and
+bytes, recursive file and folder counts and bytes), identity set and one
+case-folded sort of indexes. Model wide folders with increasing size, unique
+32-character name and timestamp tuples. Sort all by folded name or stream
+through a 4,096-item min-heap and sort survivors by descending size.
+
+| In-memory shape | Seconds | Peak bytes |
+| --- | ---: | ---: |
+| 100,000 directories | 0.0693 | 81,645,568 |
+| 250,000 directories | 0.1781 | 173,887,488 |
+| 32,768 files | 0.0180 | 30,769,152 |
+| 100,000 files | 0.0372 | 53,260,288 |
+| Largest 4,096 of 1,200,000 files | 0.5303 | 20,684,800 |
+
+The heap retained sizes 1,196,904 through 1,200,999 by construction.
+Names start in lexical order. These shapes omit native enumeration, path
+depth, worst-case names, concurrent tasks and presentation overhead.
+The heap model starts empty. It excludes the peak during conversion from
+a full listing. The walk excluded entries exposing the reparse attribute,
+which would also exclude cloud files showing it. It used inode numbers as
+a proxy for production directory identity.
+
+### Size observations — 2026-12-27
+
+Same host and interpreter, F: NTFS with 4,096-byte clusters. Two disposable
+fixture runs as the current user (sandbox link creation denied on an earlier
+partial attempt). Final probe SHA-256 prefix `36D0A523A176788B` added a second
+link check and sparse readback. In order, take a new non-following listing
+stat, `os.lstat`, a new read handle's FileStandardInfo EOF and AllocationSize,
+then GetCompressedFileSizeW after closing that handle. Both EOF queries after
+the listing agreed. Values in bytes, common to both runs unless indicated.
+
+| Fixture state | Listing | EOF | AllocationSize | Compressed API |
+| --- | ---: | ---: | ---: | ---: |
+| Open unbuffered writer after 1 MiB | 0 then 1048576 across runs | 1048576 | 1048576 | 1048576 |
+| Append one byte and fsync, still open | 1048577 | 1048577 | 1056768 | 1048577 |
+| After close | 1048577 | 1048577 | 1052672 | 1048577 |
+| One byte | 1 | 1 | 8 | 1 |
+| Hard links A and B initially, each | 8192 | 8192 | 8192 | 8192 |
+| B after appending one byte via A and closing | 8192 | 8193 | 12288 | 8193 |
+| A after checking B | 8193 | 8193 | 12288 | 8193 |
+| NTFS compressed | 1048576 | 1048576 | 65536 | 65536 |
+| WOF XPRESS4K | 1048576 | 1048576 | 69632 | 69632 |
+| Sparse, last byte written, closed | 67108864 | 67108864 | 0 | 0 |
+| Sparse after readback and fsync, run two | 67108864 | 67108864 | 65536 | 65536 |
+
+Write repeated A bytes and append B. Verify links with `samestat` and link
+count two. B matched A on a later check in run two after intervening opens.
+This cannot show that relisting alone repairs stale sizes. Tiny file residency
+is inferred from retrieval pointers returning error 38 at VCN zero versus two
+extents for the closed writer. Use `compact /C` on separate 1 MiB files,
+adding `/EXE:XPRESS4K` for WOF. Confirm the NTFS compression flag and WOF
+external provider 2 respectively. Set sparse before seeking to byte 67,108,863
+and writing A. Run two verified that byte before flushing. Allocation can
+change after close too. The volume lacked block refcount support. Deduplication
+and online-only placeholders had no available fixtures.
+
 ## Desktop pause at session end
 
 The user set the [exit preparation budget](INTERFACES.md#closing-the-desktop)

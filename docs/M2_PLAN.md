@@ -17,7 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D4 are complete. D5–D9, G25 and release remain proposed.
+Segment D is open. D1–D5 are complete. D6 is active pending size and scale decisions.
+D7–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1076,18 +1077,30 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   evidence representation. Independent diff and integrated reviews passed,
   with 11,972 ordinary passes, six skips, 13 import contracts and 28 private
   desktop journeys in separate runs.
-- **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
-  [size probes](#size) and [scale comparison](#scale) on agreed fixtures
-  and an authorized volume. Record missing cases, time and peak memory in
-  PERFORMANCE. Propose both walls and the walk method. Reopen logical size
-  on surprising divergence. This row authorizes no product changes.
-- **M2-D6 Inspect folder and volume totals** (proposed, after D5). Also
-  requires D1 and settled size and scale decisions. Deliver a read-only
+- **M2-D5 Measure disk usage** (complete, 2026-12-27).
+  [Two authorized walks of F: and disposable fixture probes](PERFORMANCE.md#disk-usage-study)
+  found stale hard-link listings after close and reopened the size decision
+  for D6. No product changes. Block clones, deduplication and cloud files
+  were unavailable.
+- **M2-D6 Inspect folder and volume totals** (active, accepted 2026-12-27).
+  D1 and D5 are complete. Settle size and scale first. Deliver a read-only
   walk, aggregate tree and flat table. Test custody, cancellation, trash,
   temps, unreadable areas, the Windows exclusion and volume remainder.
   Exercise both walls, subtree sorting, drift, a replaced folder and
   vanished Back targets. Show an indeterminate space bar during a volume
   scan. No ledger, History run or recents.
+  - **D5 proposal.** Use a dedicated read-only scanner walk with listing
+    sizes, disclosing stale active writes and hard-link names. Preserve
+    cloud file metadata despite the probe's broader reparse exclusion.
+    Keep Cancel and Rescan. Count up to 100,000 directories including the root and
+    unreadable folders before retaining or queueing them. Refuse an excess
+    scan without a partial tree. This accommodates over twice the observed
+    directory population at less than half the modeled 250,000-folder peak.
+    Keep full listings through 32,768 direct entries (above the observed
+    25,447). Beyond that retain all snapshot folders and the largest 4,096
+    files, sixteen full windows, with omitted totals. Only a completed
+    enumeration can establish those totals and ranks. Exercise the transition
+    with unordered entries and ties.
 - **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
   to the left of the location and table card. Check shared hover, folder
   navigation, totals and remainder, keyboard access, narrow windows,
@@ -1632,7 +1645,7 @@ when `.synctrash` and displaced versions grow, and before a first sync.
 
 ### Decisions
 
-- Size is logical (end-of-file) size (user, 2026-11-15).
+- Logical (end-of-file) size (user, 2026-11-15) reopened at D5 over freshness.
 - A chart of folders sits beside a flat, one-level table of files and folders
   (user, 2026-11-15 and 2026-11-22).
 - A scan waits for volume custody and says so visibly (user, 2026-11-15).
@@ -1674,20 +1687,13 @@ and navigation history. Keep the split and proportions easy to adjust.
 
 ### Size
 
-- **No per-file opens.** `os.scandir` returns size, modification time and
-  attributes from the directory listing itself. The sync scanner's `lstat` per
-  entry on NTFS is for file identity, which a space walk needs only for
-  directories (loop defense): about 46,000 opens on `F:` instead of 468,000.
-  Whether this is a scanner mode or a separate walk is open; the sync scanner's
-  behavior does not change.
+- **Pending D6 decision.** Listing metadata avoids per-file opens but can
+  lag even after close. Per-file `lstat` costs more on F: and would change
+  the original no-open design. Neither option changes sync scanning.
 - **Accepted:** hard links count once per path, and online-only cloud files show
-  their full logical size with the cloud indicator. Properties gives the exact
-  size on disk.
-- **Probe before implementation.** Compare logical with allocated size, and
-  listing size with `lstat`, for a file being written, NTFS- and WOF-compressed
-  files, sparse files, block-cloned or deduplicated files, tiny files stored in
-  the MFT, hard links and online-only placeholders. Record the results in
-  PERFORMANCE. A surprising divergence reopens the logical-size decision.
+  their full logical size with the cloud indicator. Properties reports size
+  on disk separately.
+- [D5 size probes](PERFORMANCE.md#disk-usage-study) inform the walk.
 - **Volume summary.** A volume root shows used space beside the scanned total.
   The difference is one "Not scanned" entry (user, 2026-11-20) for what cannot
   be walked and what NamiSync chooses not to walk. Its details say it also
@@ -1715,8 +1721,7 @@ and navigation history. Keep the split and proportions easy to adjust.
   Windows folder, resolved with `GetWindowsDirectoryW`; its space falls into
   "Not scanned". It is skipped for its low utility. Everything else is walked,
   including Program Files and large `AppData` trees.
-- **Measure first:** walk time and peak memory on a large real volume,
-  listing-only against per-entry `lstat`, recorded in PERFORMANCE.
+- [D5 scale observations](PERFORMANCE.md#disk-usage-study) inform both limits.
 
 ### Chart
 

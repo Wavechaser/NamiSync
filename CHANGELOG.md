@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Measure disk usage before building Storage (2026-12-27)
+
+Compared two metadata walks of F: and modeled directory and file retention.
+The [size probes](docs/PERFORMANCE.md#disk-usage-study) found stale listing
+sizes even after a write through a different hard link had finished.
+
 #### Adopt checksums from a recorded comparison (2026-12-26 – 2026-12-27)
 
 Preview now looks up each reviewed row by primary key, avoiding a repeated
