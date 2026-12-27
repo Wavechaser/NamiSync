@@ -81,6 +81,31 @@ a full listing. The walk excluded entries exposing the reparse attribute,
 which would also exclude cloud files showing it. It used inode numbers as
 a proxy for production directory identity.
 
+### Storage scan and sort diagnostics — 2026-12-27
+
+At `9ae7a7fd`, CPython 3.15.2 x64, Windows build 26300. Three consecutive
+runs per case on a shared host, uncontrolled caches, no acceptance threshold.
+The timings below cover Python calls, excluding startup and fixture creation.
+
+- On F: under the repository's build directory, give each of 256 direct
+  subfolders one empty file. After admitting the selected folder, time
+  `walk_storage` and its nested root checks with `perf_counter_ns`.
+  All 257 folders listed in 329, 303 and 340 ms. The 258 calls to
+  `_storage_root_identity` per walk accounted for 88.8%, 90.0% and 90.0%
+  of wall time, including root admission. Probe SHA-256 prefix
+  `BAF1137F1F0D`. This is a nested local folder. A whole drive, a deep
+  tree or a directory full of files may give very different results.
+  Any reuse must still detect root replacement and enforce the
+  [root authority rules](ARCHITECTURE.md#33-root-authority).
+- Time `StorageReview._show` for descending size with all sizes equal.
+  Use names `photo_NNNNNN.jpeg` numbered by index times 811 modulo
+  population. For 32,768 files, median time was 63 ms. For 99,999
+  subfolders in limited mode it was 245 ms. Replacing the checked key
+  with `fold_validated_path` in the probe gave 48 and 149 ms and the
+  same order. Probe SHA-256 prefix `25A8788E8739`. The substitution ran
+  second. ASCII ties do not establish equivalence for other input or
+  justify skipping validation. No production scan or sort rules changed.
+
 ### Size observations — 2026-12-27
 
 Same host and interpreter, F: NTFS with 4,096-byte clusters. Two disposable

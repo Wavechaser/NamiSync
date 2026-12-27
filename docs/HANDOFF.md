@@ -5,30 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Browse D8–D9 — 2026-12-27, against `b71cc332`
+## M2 integrated Browse review — 2026-12-27, against `0543cf19`
 
-**Current state** — [D8 and D9](M2_PLAN.md#segment-d--look-before-syncing)
-are complete on `milestone2`. Segment D stays open at the user's request.
-[Path actions](DESKTOP_UI.md#path-actions) in `1aece1c3` group each
-side in one column and open without waiting for drives. History items
-offer recorded Copy only. [Browse recovery](INTERFACES.md#reopening-saved-tasks)
-in `b71cc332` restores the submitted card's paths and recording choice.
-Only a new Compare or Scan produces results.
+**Current state** — [D1–D9 review](M2_PLAN.md#segment-d--look-before-syncing)
+complete on `milestone2`. The user wants Segment D left open. Fixed
+[drive menus](BUGS.md#bug-0514), [replacement waits](BUGS.md#bug-0515)
+and [redundant Setup reads](BUGS.md#bug-0516). New process tests interrupt
+a recorded comparison and exercise stale actions after restart.
 
-**Verified** — Independent diff and integrated reviews passed for both
-checkpoints. The final ordinary suite passed 12,029 tests with six skips
-on 12 workers. All 30 installed private desktop journeys and 13 import
-contracts passed. The restart journey covered both cards, new directory
-contents and Send to Sync. The Properties dialog ran on a private desktop.
-One user-authorized clipboard write was checked against its own Unicode
-test path. Do not repeat it without new permission.
+**Verified** — Independent reviews passed. The serial run passed 12,032,
+skipped six and caught a test that prohibited programmatic row focus.
+The corrected focus checks passed. The full rerun on 12 workers passed
+12,033 with six skips. All 13 import contracts and 30 installed private
+desktop journeys passed.
 
-**Next** — Integrated review before any decision to close D. The user
-left [the shared toggle issue](BUGS.md#bug-0513) for later review.
-The separate D1 hardware investigation belongs to its originating thread.
+**Next** — Discuss [Storage diagnostics](PERFORMANCE.md#storage-scan-and-sort-diagnostics--2026-12-27)
+before changing root checks. Keep [the toggle](BUGS.md#bug-0513) and
+[rail styling](BUGS.md#bug-0510) for later review. The D1 hardware
+investigation belongs to its originating thread. The previous one-time
+clipboard permission was used in D8.
 
 **In flight** — None.
 
-**Not verified** — Explorer handoffs and drive replacement used test
-doubles. No physical card swap, Windows contrast-theme change, release
-gates or serial segment-close run.
+**Not verified** — No physical card swap, real Explorer handoff,
+clipboard write, Windows contrast-theme change, full serial rerun
+after the test correction or release gates.

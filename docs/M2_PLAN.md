@@ -1028,13 +1028,23 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   still initializes the databases. D9's separate task recovery storage
   is unaffected.
 
-**Integrated review** (accepted 2026-12-27, base `8752afc9`). Exercise D1–D9
-together through the desktop commands, installed GUI and fresh processes.
-Check the files, ledger, History and rail across interruption, stale actions,
-rescan and handoff to Sync. Fix confirmed D defects at their owners, assess
-simplification and performance, and bring wider findings back for discussion.
-Repeat the ordinary, import and installed gates. Keep D open. The separate
-hardware investigation and shared styling findings stay outside this pass.
+**Integrated review** (2026-12-27, base `8752afc9`). Segment D stays
+open by user request. Reviewed D1–D9 across commands, fresh processes
+and the installed GUI. [Restart cases](../tests/interfaces/web/test_mixed_recovery.py)
+in `07ba2f0e` cover exit with a pending checksum review, process death
+during review and interruption after recording A. Files, rail, ledger
+and History agreed across restart and explicit resubmission.
+Drive menu and polling fixes shipped in
+`eacbc9df`, replacement handling in `9ae7a7fd` and [Setup reuse](BUGS.md#bug-0516)
+in `0fa64e40`. Independent diff and integrated reviews passed.
+
+The serial run passed 12,032 with six skips. One stale keyboard check failed.
+The corrected check and focus probes passed in `0543cf19`. The full
+12-worker rerun passed 12,033 with six skips. All 13 import contracts and
+30 installed private journeys passed. [Storage diagnostics](PERFORMANCE.md#storage-scan-and-sort-diagnostics--2026-12-27)
+suggest measuring root admission reuse before considering sort changes.
+No change to filesystem safety or validation. The separate D1 hardware
+investigation and shared styling issues stay outside this review.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
