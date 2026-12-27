@@ -923,6 +923,15 @@ async function browse() {
   second.replaced = false;
   panel.render(second);
   assert.equal(compare.disabled, false);
+  for (const reason of ["replace_kept_audit", "replace_kept_close"]) {
+    second.restored = {offered:true, guidance:"Select Compare.", kept:cause(reason)};
+    panel.render(second);
+    assert.ok(panel.element.textContent.includes(wording(second.restored.kept)));
+    assert.ok(panel.element.querySelectorAll("button").find(button => button.textContent === "Back to comparison").hidden);
+  }
+  second.restored = {offered:false, guidance:"Select Close.", kept:null};
+  panel.render(second);
+  assert.ok(compare.disabled && scan.disabled);
   panel.suspend();
 }
 

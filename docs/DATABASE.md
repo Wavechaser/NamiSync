@@ -1844,6 +1844,13 @@ records. After a failed acknowledgement a fresh connection compares both
 possible outcomes. An inconclusive read leaves the decision unresolved.
 Neither History nor the ledger is a fallback copy of the rail.
 
+A [Browse task](INTERFACES.md#reopening-saved-tasks) carries a `browse`
+record with one Storage path or both comparison paths in submitted
+order. Only comparison may turn recording on. These rows contain no
+bound folders, options, ledger stamp, queue input or pending recovery
+attempt. The additive field is absent from every other task, preserving
+the bytes covered by queued input checksums.
+
 The task record can carry the originating task id for
 [related desktop runs](HISTORY.md#related-desktop-runs). Earlier records
 omit `family_id` and retain their existing encoding. An omitted origin

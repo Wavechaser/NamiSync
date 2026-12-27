@@ -20,7 +20,7 @@ import pytest
 import namisync.db.claims as claims_module
 import namisync.db.recovery as recovery_module
 from namisync.core.models import VolumeId
-from namisync.core.recovery import RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain
+from namisync.core.recovery import RecoveryBrowse, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain
 from namisync.db.recovery import DesktopRecovery, RecoveryRejected, saved_work_blocks
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.session import (
@@ -218,6 +218,33 @@ def opened_pause():
     queue = RecoveryQueue(3, NOW, "host", None, None, 1, held=True, started_at=NOW, opening=True)
     return RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
                         None, "verify", "2"*32, "3"*32, True, ledger_instance_id="4"*32, queue=queue)
+
+
+def test_browse_record_is_separate_from_bound_setup_and_old_queue_checksums(tmp_path, opened_pause):
+    browse = RecoveryBrowse((str(tmp_path), str(tmp_path / "B")), False)
+    task = RecoveryTask("task-" + "5"*32, (), None, "comparison", "6"*32, "7"*32, False, browse=browse)
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (opened_pause,), [b"legacy"])
+        store.commit((opened_pause,), (task, opened_pause))
+        assert store.read() == (task, opened_pause)
+        with closing(sqlite3.connect(store.path)) as conn:
+            assert b'"browse"' not in conn.execute("SELECT body FROM tasks WHERE position=1").fetchone()[0]
+        assert tuple(store.load(opened_pause)) == (b"legacy",)
+        for invalid in (
+            replace(task, folders=opened_pause.folders), replace(task, options="{}"),
+            replace(task, unresolved=True), replace(task, last_run=task.request_id),
+            replace(task, browse=replace(browse, record=1)),
+            replace(task, browse=RecoveryBrowse((), False)),
+            replace(task, browse=RecoveryBrowse(("",), False)),
+            replace(task, browse=RecoveryBrowse(("X\0Y",), False)),
+            replace(task, browse=RecoveryBrowse(("𐐀" * 16384,), False)),
+            replace(opened_pause, browse=browse),
+        ):
+            with pytest.raises(RecoveryRefused):
+                store.commit((task, opened_pause), (invalid,))
+        assert tuple(store.load(opened_pause)) == (b"legacy",)
 
 
 def test_sibling_can_commit_between_saved_input_frames(tmp_path, opened_pause):

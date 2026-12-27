@@ -249,6 +249,9 @@ process dies loading a saved execution, Resume verification on a reopened
 Sync task, closing the window during a restore, staying open then confirming
 exit with a scan and a held execution, Setup, the three-launch Presets journey, the keyboard
 tree, Browse Setup, comparison, Storage and the component gallery.
+The Browse restart journey reopens a recorded comparison and a Storage
+task after a file is added. It scans on demand, changes tabs and sends
+the fresh comparison to an editable Sync draft.
 The installed Storage journey checks both window sizes, forced colors,
 keyboard travel, double-click, sorting, handoff to Compare folder and
 snapshot replacement on isolated folders. It follows a four-level icicle

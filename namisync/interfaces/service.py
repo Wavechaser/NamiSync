@@ -29,6 +29,7 @@ from namisync.dispatcher import (
 )
 from namisync.workflows import (
     unmounted_location_text,
+    RecoveryBrowse,
     RecoveryFolder as _AdmittedFolder,
     RecoveryRefused,
     RecoveryUncertain,
@@ -289,6 +290,7 @@ class _TaskSetup:
     options: SetupOptionsView | None
     browse_id: str | None = None
     comparison_family: str | None = None
+    browse: RecoveryBrowse | None = None
 
 
 class _DeclinedTaskStart(Exception):
@@ -629,6 +631,15 @@ class NamiSyncService:
         tasks = []
         for saved in self._recovery.tasks:
             options = self._runtime.recovered_options(saved)
+            if saved.browse is not None:
+                restored = RestoredTask(saved, saved.kind, tuple(
+                    TaskSetupLocationView(path) for path in saved.browse.paths
+                ))
+                self._lifecycle.restore_task(restored, _TaskSetup(
+                    saved.kind, (), None, comparison_family=saved.history_family, browse=saved.browse,
+                ))
+                tasks.append(restored)
+                continue
             kind = INVENTORY_KIND if options is None else PLAN_KIND
             interrupted = False
             held = None
@@ -773,7 +784,7 @@ class NamiSyncService:
             try:
                 self._recovery.release(task_id, session_id, last_run, degraded, lost_inventory_audit)
             except (RecoveryRefused, RecoveryUncertain):
-                # Keep the visible result and leave this attempt unresolved on disk.
+                # Keep the visible result and the original admission on disk.
                 logging.getLogger("namisync").warning("task.release_save_failed")
 
     def validate_database_contracts(self) -> DatabaseContractView:
@@ -1611,19 +1622,19 @@ class NamiSyncService:
 
     def start_task_comparison(
         self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,
-        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+        retire: bool, command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartOutcome | TaskStartView:
-        return self._start_browse(task_id, session_id, COMPARISON_KIND, (a, b), record,
+        return self._start_browse(task_id, session_id, COMPARISON_KIND, (a, b), record, retire,
                                   command_id, signature, delivery_factory)
 
     def start_task_storage(
         self, task_id: str, session_id: str | None, path: str, *,
-        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+        retire: bool, command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartOutcome | TaskStartView:
-        return self._start_browse(task_id, session_id, STORAGE_KIND, (path,), False,
+        return self._start_browse(task_id, session_id, STORAGE_KIND, (path,), False, retire,
                                   command_id, signature, delivery_factory)
 
-    def _start_browse(self, task_id, session_id, kind, paths, record, command_id, signature, delivery_factory):
+    def _start_browse(self, task_id, session_id, kind, paths, record, retire, command_id, signature, delivery_factory):
         effect = "task-" + kind
 
         def claim():
@@ -1645,13 +1656,14 @@ class NamiSyncService:
                 return TaskStartOutcome(TaskStartView(claimed_task_id, receipt.request_id, str(session)),
                                         kind, folders, record=record)
 
-            return _TaskSubmission(kind, request, request.request_id, attach(), publish,
-                                   setup=_TaskSetup(kind, (), None, request.request_id, family))
+            setup = _TaskSetup(kind, (), None, request.request_id, family, RecoveryBrowse(paths, record))
+            return _TaskSubmission(kind, request, request.request_id, attach(), publish, setup=setup)
 
         return self._start_task_session(
             command_id, effect, signature, replay=True,
             task_id=task_id if session_id is None else None,
             claim=self._mapped_claim(claim), build=build, delivery_factory=delivery_factory,
+            replacement=None if session_id is None else (task_id, session_id, retire),
         )
 
     def get_task_storage(self, task_id: str, request_id: str) -> StorageSnapshot:
@@ -3873,7 +3885,7 @@ class NamiSyncService:
                 raise
             self._lifecycle.complete_admission_rollback(claim)
 
-        recovery = self._recovery if task_id is not None and kind not in BROWSE_KINDS else None
+        recovery = self._recovery if task_id is not None else None
         accepted: tuple[SessionId, StartReceipt] | None = None
 
         def retire() -> None:
@@ -3897,13 +3909,14 @@ class NamiSyncService:
                 decision = self._runtime.recovery_execution(request, plan_id, state.revision, admitted.options)
             saved = False
             try:
-                with self._runtime.recovery_admission(kind, request) as stamp:
+                with nullcontext() if kind in BROWSE_KINDS else self._runtime.recovery_admission(kind, request) as stamp:
                     queue, body = self._runtime.queue_input(record, decision)
                     recovery.admit(
                         task_id, str(session_id), kind, request_id, prior,
                         None if setup is None else setup.folders,
                         None if setup is None else self._runtime.recovery_options(setup.options),
                         replacement, family_id, stamp, decision, queue, body,
+                        browse=None if setup is None else setup.browse,
                     )
                     saved = True
             except BaseException as error:
@@ -3969,8 +3982,10 @@ class NamiSyncService:
             return rollback
 
         try:
-            family_id = setup.comparison_family if kind == COMPARISON_KIND and request.record else None
-            if recovery is not None:
+            family_id = None
+            if kind in BROWSE_KINDS:
+                family_id = setup.comparison_family
+            elif recovery is not None:
                 family_id = recovery.history_family(task_id if replacement is None else replacement[0])
             with self._runtime.desktop_submission(family_id) if family_id is not None else nullcontext():
                 session_id = self._submit(
@@ -4090,15 +4105,15 @@ class NamiSyncService:
             )
             retired = True
             effect = self._lifecycle.settlement_binding(work).kind
-            if retire_plan and effect == "task-storage":
-                self._runtime.drop_storage(self._task_setup(task_id)[0].browse_id)
-            elif retire_plan and effect == "task-comparison":
-                self._runtime.drop_comparison(self._task_setup(task_id)[0].browse_id)
-            elif retire_plan and task_id is not None and self._recovery is not None:
+            if retire_plan and task_id is not None and self._recovery is not None:
                 try:
                     retired = self._recovery.retire(task_id, session_id)
                 except RecoveryRefused as error:
                     raise TaskCloseSaveRefused(str(error)) from error
+            if retire_plan and effect == "task-storage":
+                self._runtime.drop_storage(self._task_setup(task_id)[0].browse_id)
+            elif retire_plan and effect == "task-comparison":
+                self._runtime.drop_comparison(self._task_setup(task_id)[0].browse_id)
             self._capture_task_execution_review(
                 work,
                 task_id,

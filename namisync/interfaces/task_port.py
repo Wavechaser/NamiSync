@@ -461,7 +461,9 @@ class TaskSummaryView:
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
             raise ValueError("task summary kind is invalid")
         if self.task_kind in BROWSE_KINDS or self.session_kind in BROWSE_KINDS:
-            if (self.task_kind != self.session_kind or self.restore_state is not None
+            if (self.restore_state not in (None, "ready", "close-only")
+                    or self.task_kind not in BROWSE_KINDS
+                    or (self.restore_state is None and self.task_kind != self.session_kind)
                     or self.check_unanswered
                     or self.scan_unread and (not self.session_released or self.session_state != "completed")):
                 raise ValueError("comparison session is inconsistent")
@@ -777,14 +779,14 @@ class TaskLifecyclePort(Protocol):
 
     def start_task_storage(
         self, task_id: str, session_id: str | None, path: str, *,
-        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+        retire: bool, command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView | TaskStartOutcome: ...
 
     def get_task_storage(self, task_id: str, request_id: str) -> StorageSnapshot: ...
 
     def start_task_comparison(
         self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,
-        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+        retire: bool, command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView | TaskStartOutcome: ...
 
     def get_task_comparison(self, task_id: str, request_id: str) -> ComparisonSnapshot: ...

@@ -20,7 +20,7 @@ from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 from namisync.interfaces.task_port import LedgerRestoringError, TaskCapacityError, TaskUnavailableError
 from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
 from namisync.interfaces.web.drain import TaskRegistry
-from namisync.workflows import comparison, runtime
+from namisync.workflows import RecoveryRefused, comparison, runtime
 from _db_fixtures import replace_ledger_instance
 from tests.interfaces._location_cli import _cli
 from tests.interfaces.web._drain_fixtures import (
@@ -322,6 +322,97 @@ def test_adoption_confirmation_and_history_are_independent(tmp_path, monkeypatch
         registry.close_task(run.task_id, run.session_id)
 
 
+def test_browse_reopens_only_submitted_setup_and_replaces_across_cards(tmp_path, monkeypatch):
+    a, b = tmp_path / "A", tmp_path / "B"
+    a.mkdir()
+    b.mkdir()
+    shown = str(a) + os.sep
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        first = _start(registry, shown, b, record=True)
+        _finish(registry, first)
+        review = registry.review_adoption(first.task_id, first.request_id, None, uuid4().hex)
+        off = _start(registry, b, a)
+        _finish(registry, off)
+        before = store.read()
+        recents = service.remembered_locations()
+        saved = before[0]
+        for kind, paths in (("inventory", (shown,)), ("storage", (shown,)), ("storage", (shown, str(b))),
+                            ("comparison", (shown,)), ("comparison", ("relative", str(b)))):
+            with pytest.raises(runtime.RecoveryRejected):
+                service._runtime.recovered_options(replace(saved, kind=kind, browse=replace(saved.browse, paths=paths)))
+    a.rename(tmp_path / "gone")
+    with monkeypatch.context() as patch:
+        def forbidden(*args, **kwargs):
+            pytest.fail("saved Browse Setup attempted to load an old run or start work")
+
+        patch.setattr(NamiSyncService, "_submit", forbidden)
+        for name in ("_history_read", "remembered_locations", "admit_saved_location"):
+            patch.setattr(runtime.LocalWorkflowRuntime, name, forbidden)
+        with _recovery_desktop(tmp_path) as (service, registry, store):
+            rows = registry.list_tasks().tasks
+            assert [(row.task_id, row.prior_session_id) for row in rows] == [
+                (run.task_id, run.session_id) for run in (first, off)
+            ]
+            for row in rows:
+                assert row.restore_state == "ready" and row.task_kind == "comparison"
+                assert row.session_id is row.request_id is None
+                setup = registry.read_task_setup(row.task_id)
+                assert setup.record == (row.task_id == first.task_id)
+                assert not setup.can_edit and not setup.options
+                with pytest.raises(TaskUnavailableError):
+                    registry.edit_task_setup(row.task_id)
+                with pytest.raises(TaskUnavailableError):
+                    registry.read_comparison(row.task_id, "summary")
+            setup = registry.read_task_setup(first.task_id)
+            assert (setup.source.display, setup.target.display) == (shown, str(b))
+            with pytest.raises(TaskUnavailableError):
+                registry.commit_adoption(first.task_id, first.request_id, review["token"], "a-to-b")
+            assert not service._dispatcher.list() and store.read() == before
+            for _ in range(2):
+                assert registry.request_task_close(off.task_id, None).disposition == "closed"
+            patch.undo()
+            storage = registry.start_storage(first.task_id, first.session_id, str(b),
+                                             command_id=uuid4().hex, wire_intent=("storage", str(b)))
+            _finish(registry, storage)
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        row, = registry.list_tasks().tasks
+        assert row.task_kind == "storage" and row.prior_session_id == storage.session_id
+        assert row.predecessor.run_token == first.request_id
+        setup = registry.read_task_setup(row.task_id)
+        assert setup.root.display == str(b) and not setup.can_edit and not setup.record
+        assert service.remembered_locations() == recents
+        assert len(service.list_history_page().runs) == 1
+        with pytest.raises(TaskUnavailableError):
+            registry.read_storage(row.task_id, "summary")
+        again = _start(registry, b, b, storage, record=True)
+        _finish(registry, again)
+        assert service.get_history_summary(again.request_id).earlier_related_run == first.request_id
+        registry.close_task(again.task_id, again.session_id)
+        assert not store.read()
+
+
+def test_browse_refused_save_preserves_snapshot_and_rail(tmp_path, monkeypatch):
+    folder = tmp_path / "root"
+    folder.mkdir()
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        run = _start(registry, folder, folder)
+        _finish(registry, run)
+        saved = store.read()
+        summary = registry.read_comparison(run.task_id, "summary")
+
+        def full(conn):
+            raise OSError("full")
+
+        monkeypatch.setattr(store, "_commit", full)
+        with pytest.raises(RecoveryRefused):
+            _start(registry, folder, folder, run, record=True)
+        with pytest.raises(RecoveryRefused):
+            registry.close_task(run.task_id, run.session_id)
+        assert registry.read_comparison(run.task_id, "summary") == summary
+        assert registry.recovery_order() == (run.task_id,) and store.read() == saved
+        assert not service.list_history_page().runs and not service.list_locations().locations
+
+
 def test_recorded_comparison_one_run_and_family_through_off(tmp_path):
     a, b = tmp_path / "A", tmp_path / "B"
     a.mkdir()
@@ -410,6 +501,8 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
         finally:
             proceed.set()
         result = _finish(registry, run, "canceled")
+        saved, = service._recovery.store.read()
+        assert saved.last_run == run.request_id and not saved.degraded
         assert [phase["status"] for phase in result["phases"]] == expected
         summary = service.get_history_summary(run.request_id)
         assert summary.canceled and [p.status for p in summary.phases] == expected
@@ -475,7 +568,8 @@ def test_recorded_comparison_failure_keeps_confirmed_writes(tmp_path, monkeypatc
         registry.close_task(run.task_id, run.session_id)
 
 
-def test_recorded_comparison_lost_history_end_keeps_task_on_replacement(tmp_path, monkeypatch):
+@pytest.mark.parametrize("lost_at", ["history", "release"])
+def test_recorded_comparison_uncertain_audit_keeps_task_on_replacement(tmp_path, monkeypatch, lost_at):
     a = tmp_path / "A"
     a.mkdir()
     (a / "one").touch()
@@ -484,22 +578,33 @@ def test_recorded_comparison_lost_history_end_keeps_task_on_replacement(tmp_path
             observer.flush()
             raise OSError("terminal unavailable")
 
-        monkeypatch.setattr(HistoryObserver, "finalize", lost)
+        if lost_at == "history":
+            monkeypatch.setattr(HistoryObserver, "finalize", lost)
         first = _start(registry, a, a, record=True)
-        result = _finish(registry, first)
-        assert result["audit"] == "degraded" and result["recording"] == "ok"
-        assert [p["status"] for p in result["phases"]] == ["completed", "completed"]
-        history = service.get_history_summary(first.request_id)
-        assert history.completion_status == "incomplete" and not history.phases and history.recording_status is None
+        if lost_at == "release":
+            _wait_terminal_snapshot(registry, first.task_id, first.session_id)
+        else:
+            result = _finish(registry, first)
+            assert result["audit"] == "degraded" and result["recording"] == "ok"
+            assert [p["status"] for p in result["phases"]] == ["completed", "completed"]
+            history = service.get_history_summary(first.request_id)
+            assert history.completion_status == "incomplete" and not history.phases and history.recording_status is None
         assert len(service.list_locations().locations) == 1
+    with _recovery_desktop(tmp_path) as (_, registry, store):
         off = _start(registry, a, a, first)
         _finish(registry, off)
         tasks = {task.task_id: task for task in registry.list_tasks().tasks}
         assert set(tasks) == {first.task_id, off.task_id}
         assert tasks[off.task_id].predecessor.kept == "audit-degraded"
-        assert not store.read()
+        assert tasks[off.task_id].predecessor.run_token == (first.request_id if lost_at == "history" else None)
+        assert {row.task_id for row in store.read()} == set(tasks)
+    with _recovery_desktop(tmp_path) as (_, registry, store):
+        tasks = {task.task_id: task for task in registry.list_tasks().tasks}
+        assert tasks[off.task_id].predecessor.kept == "audit-degraded"
+        assert tasks[first.task_id].restore_state == "ready"
         for run in (off, first):
-            registry.close_task(run.task_id, run.session_id)
+            registry.request_task_close(run.task_id, None)
+        assert not store.read()
 
 
 def test_recorded_evidence_matches_fresh_observations_and_is_retained(tmp_path, monkeypatch):
@@ -553,7 +658,7 @@ def test_recording_respects_restore_gate_and_off_still_compares(tmp_path, monkey
         off = _start(registry, a, a)
         _finish(registry, off)
         assert not service.list_history_page().runs and not service.list_locations().locations
-        assert not store.read()
+        assert [row.task_id for row in store.read()] == [off.task_id]
         registry.close_task(off.task_id, off.session_id)
 
 
@@ -638,7 +743,7 @@ def test_recovery_desktop_comparison_replacement(tmp_path, monkeypatch):
             _finish(registry, run)
             with pytest.raises(TaskUnavailableError):
                 registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
-            assert not store.read()
+            assert [row.task_id for row in store.read()] == [run.task_id]
             command = uuid4().hex
             child = _start(registry, b, a, run, command)
             assert _start(registry, b, a, run, command) == child
@@ -678,7 +783,9 @@ def test_comparison_waiting_held_cancel_and_replace_only_after_release(tmp_path,
                 _start(registry, a, b, running)
             paused = registry.control_all_tasks("pause")
             assert paused.held == 1 and paused.paused == 0 and paused.still_running == 1
-            assert not store.read()
+            saved = store.read()
+            assert [row.task_id for row in saved] == [running.task_id, waiting.task_id]
+            assert all(row.queue is None and not row.unresolved for row in saved)
             assert registry.control_all_tasks("resume").resumed == 1
             assert registry.control_all_tasks("cancel").canceling == 2
         finally:
@@ -721,7 +828,7 @@ def test_external_volume_wait_is_not_a_link_to_another_task(tmp_path, monkeypatc
         finally:
             proceed.set()
         _finish(registry, run)
-        assert not store.read()
+        assert [row.task_id for row in store.read()] == [run.task_id]
 
 
 def test_full_rail_refuses_handoff_and_failed_replacement_keeps_snapshot(tmp_path):
@@ -746,7 +853,7 @@ def test_full_rail_refuses_handoff_and_failed_replacement_keeps_snapshot(tmp_pat
         fresh = _start(registry, a, b, run)
         _finish(registry, fresh)
         assert registry.read_comparison(fresh.task_id, "summary")["differences"] == 0
-        assert not store.read()
+        assert [row.task_id for row in store.read()] == [fresh.task_id]
 
 
 def test_comparison_view_is_snapshot_scoped_and_revision_checked(tmp_path):

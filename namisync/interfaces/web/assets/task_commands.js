@@ -701,7 +701,7 @@ export function createTaskCommands(commands) {
         && tasks.size === 0 && createAttempt === null) {
       void createBlankTask();
     }
-    void commands.setup.loadDefaultSetup();
+    if (!isBrowseScan(currentTask()?.snapshot.taskKind)) void commands.setup.loadDefaultSetup();
   }
 
   function fixedReviewForSession(task, attempt) {

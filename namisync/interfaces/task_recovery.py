@@ -7,7 +7,7 @@ from threading import Lock
 from typing import Callable
 
 from namisync.workflows import (
-    EXECUTION_KIND, PLAN_KIND, RecoveryExecution, RecoveryFolder, RecoveryRefused,
+    EXECUTION_KIND, PLAN_KIND, RecoveryBrowse, RecoveryExecution, RecoveryFolder, RecoveryRefused,
     RecoveryQueue, RecoveryStore, RecoveryTask, RecoveryUncertain,
 )
 
@@ -50,7 +50,7 @@ class TaskRecovery:
         prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
         options: str | None, replacement: tuple[str, str, bool] | None,
         family_id: str, ledger_instance_id: str | None, execution: RecoveryExecution | None = None,
-        queue: RecoveryQueue | None = None, body=None,
+        queue: RecoveryQueue | None = None, body=None, *, browse: RecoveryBrowse | None = None,
     ) -> None:
         order = self._order()
         with self._lock:
@@ -73,8 +73,8 @@ class TaskRecovery:
             if task_id in current or task_id in self._unsaved:
                 raise RecoveryUncertain("Task identity is already in use.")
             child = RecoveryTask(
-                task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND,
-                family_id=family_id, ledger_instance_id=ledger_instance_id,
+                task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND and browse is None,
+                family_id=family_id, ledger_instance_id=ledger_instance_id, browse=browse,
             )
             if replacement is not None:
                 old_id, old_session, retire = replacement
@@ -198,7 +198,9 @@ class TaskRecovery:
         with self._lock:
             tasks = list(self.tasks)
             for index, task in enumerate(tasks):
-                if task.task_id == task_id and task.session_id == session_id and task.unresolved:
+                if task.task_id == task_id and task.session_id == session_id and (
+                    task.unresolved or (task.browse is not None and task.browse.record)
+                ):
                     tasks[index] = replace(
                         task, unresolved=False, last_run=last_run, degraded=degraded, queue=None,
                         lost_inventory_audit=lost_inventory_audit,
@@ -206,7 +208,7 @@ class TaskRecovery:
                     )
                     # A failed save cannot erase a run the user has seen.
                     # Carry these facts into the next successful transaction
-                    # against the previous, still-unresolved disk record.
+                    # against the previous disk record.
                     self.tasks = tuple(tasks)
                     self._save(tasks)
                     return

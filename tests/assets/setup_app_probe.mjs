@@ -156,6 +156,7 @@ async function loadScenario({
     snapshot,
     recents: structuredClone(recents),
     recentProbes: 0,
+    defaultReads: 0,
     probeRecentPairs() {
       harness.recentProbes += 1;
       return Promise.resolve({ ledger_instance: harness.recents.pairs[0]?.source.ledger_instance, pairs: harness.recents.pairs.map((pair) => ({
@@ -167,6 +168,7 @@ async function loadScenario({
     listTasks: () => Promise.resolve({ tasks: [...extra, initialSummary, ...later] }),
     confirmations: [],
     readSetup(taskId = null) {
+      if (taskId === null) harness.defaultReads += 1;
       return Promise.resolve({
         task_id: taskId,
         snapshot: taskId === null ? defaultSnapshot() : harness.snapshot,
@@ -696,6 +698,51 @@ cases.set("comparison-lost", async () => {
   assert.equal(h.model.browse.home, false);
   assert.equal(h.drains.length, 1);
   assert.equal(called(h, "admit").length, 0);
+});
+
+for (const kind of ["comparison", "storage"]) cases.set("reopen-" + kind, async () => {
+  const storage = kind === "storage";
+  const saved = {...summary(), task_kind:kind, restore_state:"ready", prior_session_id:"7".repeat(32)};
+  const h = await loadScenario({snapshot:storage ? storageForm() : comparisonForm(), initialSummary:saved});
+  await turns();
+  const digest = taskStatusDigest(h.task);
+  assert.equal(digest.title, storage ? "Saved storage setup" : "Saved comparison");
+  assert.equal(digest.progress.indeterminate, false);
+  assert.equal(digest.sourcePath, storage ? "C:\\" : "C:\\A");
+  assert.equal(h.model.browse.record, !storage);
+  if (!storage) {
+    assert.ok(h.setup.restored.guidance.includes("Recording is on."));
+    h.callbacks.editBrowse("record", false);
+    assert.ok(h.setup.restored.guidance.includes("Recording is off."));
+  }
+  assert.deepEqual([h.drains.length, h.defaultReads, h.recentProbes, h.calls.length], [0, 0, 0, 0]);
+  const submitted = [];
+  const action = storage ? "startComparison" : "startStorage";
+  if (storage) {
+    h.callbacks.editBrowse("a", "E:\\one");
+    h.callbacks.editBrowse("b", "F:\\two");
+  } else h.callbacks.editBrowse("storage", "G:\\photos");
+  const submit = () => storage ? h.callbacks.compare() : h.callbacks.scanStorage();
+  h[action] = async () => { throw Object.assign(new Error("refused"), {code:"planning_refused"}); };
+  await submit();
+  assert.equal(h.task.id, TASK_A);
+  assert.equal(h.model.browse[storage ? "a" : "storage"], storage ? "E:\\one" : "G:\\photos");
+  h[action] = async (...args) => {
+    submitted.push(args.slice(0,-1));
+    h.snapshot = storage ? {...comparisonForm(), record:false, source:{display:"E:\\one"}, target:{display:"F:\\two"}}
+      : {...storageForm(), root:{display:"G:\\photos"}};
+    const child = {...(storage ? comparing : scanningStorage), task_id:TASK_B,
+      predecessor:{task_id:TASK_A, run_token:null, kept:null}};
+    h.listTasks = async () => ({tasks:[child]});
+    throw new h.StartPlanUncertainError();
+  };
+  await submit();
+  await until(() => h.task?.id === TASK_B, "saved Browse replacement recovered from the rail");
+  assert.deepEqual(submitted, [[TASK_A, saved.prior_session_id,
+    ...(storage ? ["E:\\one", "F:\\two", false] : ["G:\\photos"])]]);
+  assert.equal(called(h, "stop").length, 0);
+  assert.equal(h.confirmations.length, 0);
+  assert.equal(h.drains.length, 1);
 });
 
 cases.set("comparison-resubmit", async () => {

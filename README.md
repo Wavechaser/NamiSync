@@ -371,7 +371,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment D
 
 [Browse](docs/DESKTOP_UI.md#browse-setup) joins Sync and Integrity in
-Setup. Storage shows drive space and device details without a folder scan.
+Setup. Reopening a Browse task restores its submitted paths and the
+comparison's recording switch. Select **Compare** or **Scan** to get
+fresh results. Storage shows drive space and device details without a folder scan.
 [Compare folders](docs/DESKTOP_UI.md#comparison-review) highlights metadata
 differences. Send to Sync opens a new draft and leaves the comparison open.
 Record in Inventory defaults off. Turn it on to update both locations and

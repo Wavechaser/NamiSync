@@ -3750,6 +3750,17 @@ def test_reopened_summary_has_a_prior_identity_and_no_live_or_review_state():
             replace(row, **{field: value})
 
 
+@pytest.mark.parametrize("kind", ["storage", "comparison"])
+def test_reopened_browse_summary_has_no_session_or_unknown_outcome(kind):
+    row = TaskSummaryView(TASK_ID, None, None, False, kind, prior_session_id=SESSION_ID, restore_state="ready")
+    replace(row, restore_state="close-only")
+    for state in ("interrupted", "unknown", "opening", "check"):
+        with pytest.raises(ValueError):
+            replace(row, restore_state=state)
+    with pytest.raises(ValueError):
+        replace(row, session_kind=kind)
+
+
 def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
     for session_kind, original in (
         (PLAN_KIND, None),

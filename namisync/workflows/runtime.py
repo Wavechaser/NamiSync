@@ -177,7 +177,7 @@ from namisync.modules.preflight import LocalObservationFileSystem, observe, pref
 from namisync.modules.scanner import NativeScannerBackend, WalkingScanner, storage_root
 from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_copy
 
-from .storage import StorageCheckpoint, StorageInvocation, StorageLocationUnavailable, StorageRequest, StorageSnapshot
+from .storage import STORAGE_KIND, StorageCheckpoint, StorageInvocation, StorageLocationUnavailable, StorageRequest, StorageSnapshot
 from .comparison import (
     COMPARISON_KIND, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
     ComparisonInvocation, ComparisonRequest, ComparisonSnapshot, review_adoption,
@@ -1959,6 +1959,15 @@ class LocalWorkflowRuntime:
 
     def recovered_options(self, task: RecoveryTask) -> SetupOptionsView | None:
         try:
+            if task.browse is not None:
+                if not all(Path(path).is_absolute() for path in task.browse.paths):
+                    raise ValueError("relative Browse path")
+                count = len(task.browse.paths)
+                if task.kind == STORAGE_KIND and count == 1 and not task.browse.record:
+                    return None
+                if task.kind == COMPARISON_KIND and count == 2:
+                    return None
+                raise ValueError("invalid Browse Setup")
             if task.kind not in (PLAN_KIND, EXECUTION_KIND, INVENTORY_KIND, *_INTEGRITY_KINDS):
                 raise ValueError("unknown workflow")
             if task.queue is not None and (

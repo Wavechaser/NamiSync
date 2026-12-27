@@ -682,6 +682,12 @@ export function restoredGuidance(task, replaced) {
       : "Work was interrupted. The outcome is unknown. Retry starts a fresh plan for review.";
   }
   if (replaced) return "This task was replaced but kept because History may be incomplete.";
+  if (record.taskKind(task) === "comparison") {
+    const choice = record.form(task)?.browse.record;
+    const status = choice == null ? "" : choice ? "Recording is on. " : "Recording is off. ";
+    return status + "Select Compare to scan both folders again.";
+  }
+  if (record.taskKind(task) === "storage") return "Select Scan to check storage again.";
   return record.taskKind(task) === "inventory"
     ? "Full scan checks the entire saved folder."
     : "Plan again starts a fresh review with the default selections.";
@@ -849,7 +855,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   // has not produced a plan yet. Once a plan is available, an existing active
   // session is a ready-to-review plan rather than an indeterminate operation.
   const scanKind = record.sessionKind(task) ?? attempt?.kind;
-  const storage = scanKind === "storage";
+  const storage = (scanKind ?? record.taskKind(task)) === "storage";
   const browseScan = record.isBrowseScan(scanKind);
   const planning = !browseScan && !TERMINAL_STATES.has(executionState) && record.error(task) == null && record.taskKind(task) !== "inventory" && !record.executionExists(task) && (
     record.reviewLoading(task) === true
@@ -919,7 +925,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (restored === "opening" && snapshot === null && executionState === "active") [title, state] = ["Checking task status", "waiting"];
   else if (restored === "interrupted") [title, state] = ["Interrupted · outcome unknown", "attention"];
   else if (restored === "close-only") [title, state] = ["Close needed", "attention"];
-  else if (restored === "ready") title = record.taskKind(task) === "inventory" ? "Saved inventory" : "Saved Sync setup";
+  else if (restored === "ready") title = storage ? "Saved storage setup"
+    : record.taskKind(task) === "comparison" ? "Saved comparison"
+    : record.taskKind(task) === "inventory" ? "Saved inventory" : "Saved Sync setup";
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];
   // A start whose reply is lost for good is unknown only until its session is known.
   else if (attempt !== null && !attempt.running && record.sessionId(task) == null) [title, state] = ["Outcome unknown", "error"];

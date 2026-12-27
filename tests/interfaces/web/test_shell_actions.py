@@ -121,6 +121,34 @@ def test_storage_file_index_is_only_valid_for_its_own_listing(tmp_path):
         assert calls == [("copy", str(root / "sub" / "inner"))]
 
 
+@pytest.mark.parametrize("view,side", [("comparison", "a"), ("storage", "item")])
+def test_browse_restart_expires_shell_rows_until_a_new_scan(tmp_path, view, side):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    (a / "file").touch()
+
+    def submit(registry, task_id, prior):
+        paths = (str(a), str(b), False) if view == "comparison" else (str(a),)
+        return getattr(registry, "start_" + view)(
+            task_id, prior, *paths, command_id=uuid4().hex, wire_intent=(view, task_id, prior))
+
+    with _recovery_desktop(tmp_path) as (_, registry, _store):
+        run = submit(registry, registry.create_task_shell(uuid4().hex).task_id, None)
+        old = _open(registry, view, run)["file"]
+
+    calls = []
+    with _recovery_desktop(tmp_path) as (_, registry, _store):
+        act = _commands(registry, calls)
+        assert act(old) == []
+        assert act(old, "copy", side) == "changed"
+        fresh = _open(registry, view, submit(registry, run.task_id, run.session_id))["file"]
+        assert act(old, "explore", side) == "changed"
+        assert not calls
+        assert act(fresh, "copy", side) == "done"
+        assert calls == [("copy", str(a / "file"))]
+
+
 def test_reassigned_drive_uses_unique_matching_volume_and_copy_never_probes(monkeypatch, tmp_path):
     root = Path(tmp_path.anchor)
     original = ShellPath.local_folder(tmp_path)

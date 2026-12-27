@@ -1868,6 +1868,14 @@ pending edits on Browse home. Storage Rescan starts at the focused folder.
 Starting either scan keeps the other card's draft. Back to comparison or
 Back to storage returns to the task without submitting those edits.
 
+On restart show **Saved comparison** or **Saved storage setup** in the
+rail. Return to Browse with only the submitted card filled in. Restore
+the comparison's recording switch and show its current state in the
+instructions. Keep Compare and Scan explicit.
+There is no Back action until a new scan starts. Leave old results,
+navigation, selections and checksum adoption confirmations behind.
+A replaced task kept for audit or cleanup cannot start another scan.
+
 - Each row shows letter and label, space, disk type (SSD, HDD, optical,
   removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
   filesystem. Space reads "120 GB free of 1 TB" beside a used-space bar in the

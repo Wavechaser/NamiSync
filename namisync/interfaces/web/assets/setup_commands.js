@@ -807,12 +807,13 @@ export function createSetupCommands({
       if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startBrowse(task, null, scan, delayed));
       return;
     }
-    if (!isBrowseScan(task.snapshot.taskKind) || replacedBy(task) !== null) return;
+    if (!isBrowseScan(task.snapshot.taskKind) || replacedBy(task) !== null
+        || task.snapshot.restoreState === "close-only") return;
     const attempt = beginFormAttempt(task, form, "replace");
     if (!attempt) return;
     attempt.scan = scan;
     attempt.view = nav.view.token;
-    if (!sessionReleased(task)) {
+    if (!canRestartSaved(task) && !sessionReleased(task)) {
       attempt.waiting = attempt.dispatched = true;
       renderTasks();
       if (taskSessionState(task) === "active") {
@@ -1379,9 +1380,10 @@ export function createSetupCommands({
         attempt.recovery = recovery;
         renderTasks();
       };
+      const prior = attempt.sessionId ?? task.snapshot.priorSessionId;
       result = attempt.scan
-        ? await startBrowse(task, attempt.sessionId, attempt.scan, delayed)
-        : await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, delayed);
+        ? await startBrowse(task, prior, attempt.scan, delayed)
+        : await replaceTask(task.id, prior, setup, acceptLoss, delayed);
     } catch (error) {
       const uncertain = error instanceof StartPlanUncertainError;
       if (!uncertain && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();

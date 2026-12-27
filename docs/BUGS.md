@@ -2638,6 +2638,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Desktop material composition
 
+<a id="bug-0513"></a>
+
+- MODERATE - OPEN (2026-12-27). Switch thumb color override.
+  In the installed Browse restart journey with forced colors active,
+  Record in Inventory is checked and Compare records both folders,
+  but the switch looks empty. The shared toggle draws its thumb with a
+  pseudo-element background. Automatic forced-color adjustment can
+  replace that fill with the track color. The restored comparison
+  also states the choice in text. Check the shared styling in Setup,
+  Settings and Data before changing it. The selected card foreground
+  in [BUG-0510](#bug-0510) uses a different rule.
+
 <a id="bug-0510"></a>
 
 - MINOR - OPEN (2026-12-26). Selected task foreground override. In the

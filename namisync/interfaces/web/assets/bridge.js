@@ -3368,10 +3368,11 @@ function validateTaskSummary(value) {
     (value.mismatch_cleared === null
       || (typeof value.mismatch_cleared === "boolean" && value.task_kind === "sync-plan")) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
-    ((value.task_kind === "comparison") === (value.session_kind === "comparison")) &&
-    ((value.task_kind === "storage") === (value.session_kind === "storage")) &&
-    (!["comparison", "storage"].includes(value.task_kind) || (value.restore_state === null && !value.check_unanswered
-      && (!value.scan_unread || value.session_released && value.session_state === "completed"))) &&
+    (["comparison", "storage"].includes(value.task_kind)
+      ? !value.check_unanswered && (value.restore_state === null
+        ? value.session_kind === value.task_kind && (!value.scan_unread || value.session_released && value.session_state === "completed")
+        : ["ready", "close-only"].includes(value.restore_state))
+      : !["comparison", "storage"].includes(value.session_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     (value.plan_request_id === null || (typeof value.plan_request_id === "string" && ID_PATTERN.test(value.plan_request_id))) &&
     (["opening", "check"].includes(value.restore_state)

@@ -4,7 +4,7 @@ from namisync.core.execution import CommitToken, CommitTokenError, parse_commit_
 from namisync.core.integrity import IntegrityMode
 from namisync.core.models import VolumeId
 from namisync.core.recovery import (
-    MAX_RECOVERY_TASKS, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryStore,
+    MAX_RECOVERY_TASKS, RecoveryBrowse, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryStore,
     RecoveryQueue, RecoveryTask, RecoveryUncertain,
 )
 from namisync.core.pathing import PathValidationError
@@ -167,6 +167,7 @@ def integrity_request(
 
 __all__ = [
     "MAX_RECOVERY_TASKS",
+    "RecoveryBrowse",
     "RecoveryExecution",
     "RecoveryFolder",
     "RecoveryRefused",

@@ -769,7 +769,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only"\|"opening"\|"check",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory"\|"comparison"\|"storage",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only"\|"opening"\|"check",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1266,6 +1266,10 @@ values convey no previous result. Tasks without a saved origin have null
 `session_id: null` on sessionless and blank tasks. Bulk Close keeps restored
 tasks. A restored id cannot take a blank shell start.
 
+Restored comparison and storage tasks allow only `ready` or
+`close-only`. The frozen Setup supplies literal text and, for a
+comparison, the submitted `record` value. It has no Edit setup action.
+
 A restored hold or saved pause retains its admitted session and request. It has no
 `prior_session_id`. A restored execution keeps its plan request. A
 restored integrity session uses `check` without a plan request, even
@@ -1389,7 +1393,8 @@ For [comparison](INTERFACES.md#folder-comparison), `start_comparison`
 takes a command id, task id, session id, literal paths `a` and `b`
 under the path bound above and a required boolean `record`. The switch
 participates in receipt identity. A null session starts the existing shell.
-A released session names the Browse scan being replaced. The observed
+A released session or a ready restored task's `prior_session_id`
+names the Browse scan being replaced. The observed
 start receipt names a new task only in the replacement case. Never
 repeat the start after transport failure. `comparison_blocker` takes the
 task and session ids and returns one local task id or null.

@@ -647,10 +647,13 @@ class TaskRegistry:
                         task.predecessor_id, task.predecessor_session, task.predecessor_run,
                         None if prior is None else "close-failed" if prior.close_only else "audit-degraded",
                     )
+                recorded = task.browse is not None and task.browse.record
                 self._tasks[task.task_id] = state = _TaskState(
                     task.task_id, None, self._clock, task_kind=item.task_kind,
                     setup_folders=item.folders, restored=None if item.held else item, predecessor=predecessor,
-                    last_run_token=task.last_run, run_degraded=task.degraded,
+                    recorded_comparison=recorded, last_run_token=task.last_run,
+                    # Without a saved release, a recording's audit is unknown.
+                    run_degraded=task.degraded or (recorded and task.last_run is None),
                     restored_execution_run=task.last_run if task.execution_ran else None,
                     lost_inventory_audit=task.lost_inventory_audit, retiring=task.close_only,
                 )
@@ -1287,10 +1290,12 @@ class TaskRegistry:
         before the record does.
         """
 
+        if task.task_kind in BROWSE_KINDS:
+            return False
         if task.restored is not None:
             return task.restored.can_restart and not (task.retiring or task.closing)
         ended = task.terminal_event is not None or task.terminal_record is not None
-        return task.task_kind not in BROWSE_KINDS and bool(task.setup_folders) and ended and not task.retiring
+        return bool(task.setup_folders) and ended and not task.retiring
 
     def start_setup_plan(
         self,
@@ -1318,18 +1323,18 @@ class TaskRegistry:
         )
 
     def start_comparison(self, task_id, session_id, a, b, record, *, command_id, wire_intent):
-        def start(factory):
+        def start(factory, retire=False):
             return self._lifecycle.start_task_comparison(
-                task_id, session_id, a, b, record, command_id=command_id,
+                task_id, session_id, a, b, record, retire=retire, command_id=command_id,
                 signature=wire_intent, delivery_factory=factory,
             )
 
         return self._start_browse(task_id, session_id, command_id, wire_intent, start)
 
     def start_storage(self, task_id, session_id, path, *, command_id, wire_intent):
-        def start(factory):
+        def start(factory, retire=False):
             return self._lifecycle.start_task_storage(
-                task_id, session_id, path, command_id=command_id,
+                task_id, session_id, path, retire=retire, command_id=command_id,
                 signature=wire_intent, delivery_factory=factory,
             )
 
@@ -1422,7 +1427,7 @@ class TaskRegistry:
         accept_loss: bool,
         command_id: str,
         wire_intent: tuple[object, ...],
-        browse: Callable[[TaskDeliveryFactory], object] | None = None,
+        browse: Callable[[TaskDeliveryFactory, bool], object] | None = None,
     ) -> object:
         """Start a new task in place of a finished one, then close that one.
 
@@ -1487,7 +1492,7 @@ class TaskRegistry:
             return self._start_new_task(
                 command_id,
                 wire_intent,
-                browse or (lambda factory: self._lifecycle.start_task_replacement(
+                lambda factory: browse(factory, not keep) if browse else self._lifecycle.start_task_replacement(
                     old_task_id,
                     session_id,
                     old.task_kind,
@@ -1498,7 +1503,7 @@ class TaskRegistry:
                     command_id=command_id,
                     signature=wire_intent,
                     delivery_factory=factory,
-                )),
+                ),
                 predecessor=predecessor,
                 published=None if keep else close_replaced,
             )
@@ -1517,7 +1522,7 @@ class TaskRegistry:
         """
 
         if task.restored is not None:
-            ready = self._setup_editable_locked(task) and task.restored.saved.session_id == session_id
+            ready = task.restored.can_restart and not task.closing and task.restored.saved.session_id == session_id
         else:
             ready = task.session_id == session_id and task.terminal_record is not None and task.session_released
         if (
@@ -3613,7 +3618,7 @@ class TaskRegistry:
                 task_id, session_id, task.scan_unread, bool(unanswered),
                 self._mismatch_cleared_locked(task))
             task.condition.notify_all()
-        if self.save_release is not None and task.task_kind not in BROWSE_KINDS:
+        if self.save_release is not None:
             self.save_release(task_id, session_id, *run_facts)
         return released
 

@@ -274,10 +274,10 @@ function createBrowse(callbacks) {
   compare.append(message);
   return {
     compare, storage, suspend: volumes.suspend,
-    render(model, editable, text) {
+    render(model, editable, text, restored) {
       const check = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
       const storageTask = model.setup.task_kind === "storage";
-      back.hidden = !storageTask && model.setup.task_kind !== "comparison";
+      back.hidden = Boolean(restored) || (!storageTask && model.setup.task_kind !== "comparison");
       renderText(back, storageTask ? "Back to storage" : "Back to comparison");
       swap.disabled = !editable;
       record.input.disabled = !editable;
@@ -845,7 +845,10 @@ export function createSetupPanel(callbacks) {
         presets?.suspend();
         root.replaceChildren(browse.compare, browse.storage);
       }
-      browse.render(model, (editable || browseTask) && !view.replaced && !locked && !view.batchRunning && !view.closePending, actionText);
+      const enabled = (editable || browseTask) && !view.replaced && !locked && !view.batchRunning
+        && !view.closePending && (!view.restored || view.restored.offered);
+      const notice = [actionText || view.restored?.guidance, wording(view.restored?.kept)].filter(Boolean).join(" ");
+      browse.render(model, enabled, notice, view.restored);
       return;
     }
     if (setupCard.parentElement !== root) {

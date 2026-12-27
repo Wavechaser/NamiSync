@@ -987,6 +987,15 @@ options distinguish Sync from Inventory even when the last session was
 a scan or integrity check. Setup shows folder names without a mount.
 Edit setup and replacement admit saved locations afresh.
 
+Browse restores the submitted card as text, including the recording
+switch on comparisons. Preserve its spelling even if the drive is
+gone. Do not resolve the saved paths, consult recents, recover a
+snapshot or reconcile the old attempt against History. The user can
+start either card with the previous session id as replacement identity.
+A failed save leaves the old Setup or result available. Persist Close
+before dropping a live snapshot. A restored replacement awaiting
+cleanup offers only Close.
+
 For an eligible held session, bind the original request and session to
 the task and restore observation without submitting. Rebuild the committed
 review on demand. Selecting a task or explicitly releasing it opens its
@@ -1675,8 +1684,8 @@ file association to open an item. See [DEFENSE](DEFENSE.md#4-desktop-and-webview
 
 The [comparison workflow](WORKFLOWS.md#folder-comparison) starts in a
 blank rail slot. Its task and session kind is `comparison`. The service
-submits the recording-off scan without opening databases, making a
-recovery admission or allocating a History link. Setup keeps the two
+saves the Setup in desktop recovery. A recording-off scan uses neither
+the ledger nor History. Setup keeps the two
 submitted display paths and recording switch. A task Setup read is sufficient to
 reopen it. Visiting Browse and sending those paths to a new Sync draft
 must avoid default recents reads and automatic location admission.
@@ -1685,9 +1694,10 @@ Ordinary Sync admission still applies to the editable draft.
 With recording enabled, the submission goes through the ledger restore
 gate. The service passes the originating task id to the synchronous
 [History observer](HISTORY.md#recorded-comparisons). Each replacement
-inherits the origin in memory, including a comparison with recording
-off. Neither choice saves a recovery task. A replacement keeps the prior
-task when its audit was degraded. Its new task explains why.
+inherits the saved origin, including a comparison with recording
+off. A replacement keeps the prior task when its audit was degraded
+or when the recording lacks a saved release and History may be
+incomplete. Its new task explains why.
 
 The registry releases the observed terminal session before opening
 the read-only view. Release carries the snapshot's unread flag through
@@ -1717,8 +1727,8 @@ outcome unknown even if cleanup succeeds.
 Storage shares [comparison](#folder-comparison) admission, waiting,
 cancellation, release and replacement in both directions. A task starts
 with a single local path. The frozen Setup root is display text. A new
-scan admits it afresh. Storage uses no ledger, recents, History or saved
-task. Carry the original Browse family across a Storage scan for any
+scan admits it afresh. Storage uses no ledger, recents or History.
+Carry the original Browse family across a Storage scan for any
 later recorded comparison. Keep unread scans out of Close finished.
 
 Plan's target space link requests a new task and sends the displayed target

@@ -76,7 +76,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       return;
     }
     const kind = record.form(task)?.setup?.task_kind;
-    if (record.isBrowseScan(kind) && !record.form(task).browse.home) {
+    if (record.isBrowseScan(kind) && record.sessionId(task) !== null && !record.form(task).browse.home) {
       review.dispose();
       inventory.dispose();
       const page = kind === "storage" ? storage ??= createBrowsePanel(setupCallbacks, detailsState, kind)

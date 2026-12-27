@@ -291,6 +291,11 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
     for state in ("ready", "interrupted", "close-only", "unknown"):
         cases.append({"name": f"restored-{state}", "kind": "task-summary", "expected": True,
                       "value": dict(restored, restore_state=state)})
+    for kind in ("comparison", "storage"):
+        for state in ("ready", "close-only", "unknown", "interrupted", "opening", "check"):
+            cases.append({"name": f"restored-{kind}-{state}", "kind": "task-summary",
+                          "expected": state in ("ready", "close-only"),
+                          "value": dict(restored, task_kind=kind, restore_state=state)})
     for field, value in (
         ("session_id", SESSION_ID), ("request_id", REQUEST_ID), ("session_released", True),
         ("task_kind", None), ("restore_state", "lost"), ("prior_session_id", None),

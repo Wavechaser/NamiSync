@@ -21,6 +21,14 @@ class RecoveryFolder:
 
 
 @dataclass(frozen=True, slots=True)
+class RecoveryBrowse:
+    """Literal submitted text only. A new scan admits its own roots."""
+
+    paths: tuple[str, ...]
+    record: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RecoveryExecution:
     """The decision consumed by this attempt. It cannot reconstruct a plan."""
 
@@ -70,6 +78,7 @@ class RecoveryTask:
     execution: RecoveryExecution | None = None
     queue: RecoveryQueue | None = None
     family_id: str | None = None
+    browse: RecoveryBrowse | None = None
 
     @property
     def history_family(self) -> str:

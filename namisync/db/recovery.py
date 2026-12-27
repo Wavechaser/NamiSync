@@ -22,7 +22,7 @@ from namisync.core.pathing import fold_path_text, validate_relative_path
 from namisync.core.place_identity import same_place
 from namisync.core.recovery import (
     MAX_RECOVERY_TASKS, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain,
-    MAX_RECOVERY_FRAME, RecoveryQueue,
+    MAX_RECOVERY_FRAME, RecoveryBrowse, RecoveryQueue,
 )
 from namisync.core.scalars import require_safe_int, require_utf16_path
 
@@ -86,6 +86,8 @@ def _present(path: Path, *, writer: bool) -> bool:
 
 def _encode(task: RecoveryTask) -> bytes:
     data = asdict(task)
+    if task.browse is None:
+        del data["browse"]
     if task.family_id is None:
         # Preserve the exact bytes covered by older queued input checksums.
         del data["family_id"]
@@ -120,6 +122,14 @@ def _decode(body: bytes) -> RecoveryTask:
         RecoveryFolder(VolumeId(**folder["volume_id"]), folder["relative_path"])
         for folder in data["folders"]
     )
+    if "browse" in data:
+        browse = data["browse"]
+        paths = browse["paths"]
+        if (type(paths) is not list or len(paths) not in (1, 2)
+                or not all(require_utf16_path(path, "Browse folder") for path in paths)
+                or type(browse["record"]) is not bool):
+            raise ValueError("invalid saved Browse input")
+        data["browse"] = RecoveryBrowse(tuple(paths), browse["record"])
     if "execution" in data:
         execution = data["execution"]
         commitment = execution["commitment"]
@@ -160,6 +170,13 @@ def _decode(body: bytes) -> RecoveryTask:
                 raise ValueError("invalid saved integrity scope")
         data["queue"] = value
     task = RecoveryTask(**data)
+    if task.browse is not None and (
+        task.folders or task.options is not None or task.queue is not None or task.unresolved
+        or task.execution is not None or task.ledger_instance_id is not None or task.lost_inventory_audit is not None
+        or (task.last_run is not None and (not task.browse.record or task.last_run != task.request_id))
+        or (task.degraded and not task.browse.record)
+    ):
+        raise ValueError("invalid saved Browse task")
     if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
             or (task.family_id is not None and not _TASK.fullmatch(task.family_id))
             or not _ID.fullmatch(task.session_id)
@@ -173,7 +190,7 @@ def _decode(body: bytes) -> RecoveryTask:
                 task.predecessor_session, task.predecessor_run, task.last_run, task.ledger_instance_id,
             ))
             or type(task.kind) is not str
-            or len(task.folders) != (1 if task.options is None else 2)
+            or (task.browse is None and len(task.folders) != (1 if task.options is None else 2))
             or (task.options is not None and type(task.options) is not str)
             or any(validate_relative_path(f.relative_path, allow_root=True) != f.relative_path
                    for f in task.folders)

@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D7 are complete. The user accepted D8 and D9
+Segment D is open. D1–D8 are complete. The user accepted D8 and D9
 in order and asked to keep D open after D9 for integrated review and
 possible follow-up work. G25 and release remain proposed.
 
@@ -1102,46 +1102,44 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   passed. The ordinary suite passed 12,011 cases with six skips. After
   the forced-colors correction, 302 affected cases and all 29 installed
   private journeys passed. All 13 import contracts passed.
-- **M2-D8 Shell actions across pages** (active, accepted 2026-12-27).
-  A6b and D7 are complete. Start with Plan and Inventory, including
-  execution and reopened views, then Compare and Storage. Apply the
-  [row policy](DESKTOP_UI.md#path-actions) to existing path rows.
-  Include History items, Locations, recent folders and pairs,
-  admitted batch pairs, presets, drives and database file listings.
-  The user defined these as rows about a filesystem object or pair.
-  Exclude input fields, navigation, run summaries and synthetic totals.
-  Group actions by side in one column and open menus without disk waits.
-  Per user, copy History's recorded item path without adding a resolver
-  or changing its format. Retain the overview's existing drive identity.
-  Later views include these actions when they land.
-  - **Owners.** Review projections supply original spelling and volume
-    evidence. The desktop registry and command readers identify a row.
-    Workflows check its local path. The host alone invokes Windows.
-    Bridge validates requests and replies. Page commands and row menus
-    own gestures, feedback and stale replies. Keep Sync, adoption, ledger
-    formats, selection and double-click behavior unchanged.
-  - **Population and commit.** Ship the path check, STA shell adapter,
-    bridge, review projections and page gestures together. Include drive
-    information, recorded History item paths and preset projections,
-    folder slots and the flat page serializers. Cover workflow
-    and web tests, asset and command maps, Node probes and installed
-    witnesses. Update FEATURES, INTERFACES, BRIDGE, DESKTOP_UI, DEFENSE,
-    TESTS, README and CHANGELOG. The archived proposal at `a1a3be01`
-    grants no authority to add History location ids or change Sync.
-  - **Gate.** Challenge refused and stale ids, including a reused Storage
-    index, a pruned History page, both sides of copies and moves, offline Copy, a reassigned
-    letter, missing parents and disappearance after menu display. Test
-    clipboard and real native dialogs on isolated fixtures. Check keyboard
-    and pointer access, both widths and forced colors. Run focused workflow,
-    desktop, browser and installed journeys, ordinary suite, import contracts
-    and independent diff and integrated reviews. No file launch, browser
-    path authority or filesystem mutation. Apply AGENTS stops throughout.
+- **M2-D8 Shell actions across pages** (complete, 2026-12-27).
+  [Path actions](DESKTOP_UI.md#path-actions) shipped in `1aece1c3` on
+  rows about filesystem objects or pairs. One column groups actions
+  by side. The menu opens before availability checks. History items
+  keep recorded Copy only. Drives retain volume identity. No format
+  change or file launch. Independent diff and integrated reviews passed.
+  The ordinary run passed 12,013 with six skips. The six wheel checks
+  invalidated by an edit passed with 459 other affected checks. All 13
+  import contracts and 29 installed journeys passed across the reruns.
+  Properties and one clipboard copy used Windows. Explorer and drive
+  reassignment used fixtures.
 - **M2-D9 Reopen Browse tasks** (active, accepted 2026-12-27, after D8). Use C2 and C10.
   Restore only paths and the comparison switch. Test both cards
   through exit, restart, tab selection, explicit Scan, moving between cards
   and Send to Sync. Check shell actions across views. No automatic scan,
   file content read, ledger update, recent entry or replay of an adoption
   confirmation on restore.
+  - **Owners and boundaries.** C2 saves only the admitted card's literal
+    path or pair and the comparison Record choice as Browse inputs.
+    Keep order, attempt identity and replacement lineage. Store no scan
+    results, volume bindings, view state or approvals. Keep existing
+    recovery records and queue checksums readable. A restored card is
+    ready for an explicit new scan, or close-only after replacement.
+    Never resume a Browse session. No fresh location resolution,
+    recent lookup or History reconciliation for these records on reopen.
+  - **Population and commit.** Extend core and DB recovery and runtime
+    validation. Reuse lifecycle admission, release, replacement and Close
+    through task service, port and registry. Update bridge, rail, Setup
+    and task commands, fixtures and installed journeys together. Recheck
+    D8 ids against replacement. Update ARCHITECTURE, DATABASE, INTERFACES,
+    BRIDGE, DESKTOP_UI, FEATURES, TESTS, README and CHANGELOG.
+  - **Gate.** Challenge malformed or mixed input, old records, unavailable
+    paths, a refused save, repeated Close, degraded predecessors and a
+    lost reply. Check explicit cross-card replacements and Send to Sync
+    after restart, both Record settings and no automatic work. Verify
+    stale view and adoption ids fail. Run recovery, desktop and browser
+    tests, installed journeys, ordinary suite, import contracts and
+    independent diff and integrated reviews. Apply AGENTS stops.
 
 ### Release
 

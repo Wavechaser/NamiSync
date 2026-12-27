@@ -12,7 +12,7 @@ from _page_journey import installed_page
 from tests.conftest import HeadedInstalledWheel
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web.paths import AppPaths
-from tests.interfaces.web._drain_fixtures import _wait_terminal
+from tests.interfaces.web._drain_fixtures import _recovery_desktop, _release_terminal, _wait_terminal, _wait_terminal_snapshot
 
 
 def _browse_journey(
@@ -113,6 +113,30 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
     draft = report["draft"]
     assert draft["source"] == str(a) and draft["target"] == str(b) and draft["editable"]
     assert sorted(draft["cards"]) == ["Comparison ready", "New task"], draft
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_browse_reopen(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path) -> None:
+    root = require_absolute_local_test_root(tmp_path)
+    a, b = root / "A", root / "B"
+    evidence, screenshots = root / "evidence", root / "screenshots"
+    for folder in (a, b, evidence, screenshots):
+        folder.mkdir()
+    (a / "before").touch()
+    with _recovery_desktop(root) as (_, registry, _store):
+        for kind, paths in (("comparison", (str(a), str(b), True)), ("storage", (str(b),))):
+            task = registry.create_task_shell(uuid4().hex).task_id
+            run = getattr(registry, "start_" + kind)(
+                task, None, *paths, command_id=uuid4().hex, wire_intent=(kind, task))
+            assert _wait_terminal_snapshot(registry, task, run.session_id)["session_state"] == "completed"
+            _release_terminal(registry, task, run.session_id)
+    (b / "after").touch()
+    report = _browse_journey(headed_installed_wheel, "Reopen", root / "app", evidence, screenshots, a=a, b=b)
+    assert report["storage"] == {"path": str(b), "a": "", "record": False, "back": False}
+    assert report["comparison"] == {"a": str(a), "b": str(b), "record": True, "storage": "", "back": False}
+    assert report["fresh"] == {"fits": True, "recorded": True}
+    assert report["draft"] == {"source": str(a), "target": str(b), "editable": True}
 
 
 @pytest.mark.headed

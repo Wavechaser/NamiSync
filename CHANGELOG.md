@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Reopen Browse tasks (2026-12-27)
+
+Reopen a comparison or Storage task with its submitted paths and
+recording choice. Select Compare or Scan when ready. Results and
+checksum adoption approvals expire on exit.
+
 #### Inspect files and folders from a row (2026-12-27)
 
 Copy a recorded path, show an item in Explorer or open Windows Properties.

@@ -50,6 +50,8 @@ SETUP_APP_SCENARIOS = (
     "storage-handoff",
     "plan-target-space",
     "comparison-lost",
+    "reopen-comparison",
+    "reopen-storage",
     "comparison-resubmit",
     "comparison-view",
     "comparison-handoff",

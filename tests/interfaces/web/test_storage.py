@@ -250,8 +250,9 @@ def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
         with pytest.raises(TaskCapacityError):
             registry.create_task_shell(uuid4().hex)
         assert registry.read_storage(ready.task_id, "summary")["size"] == "0"
-        _finish(registry, _start(registry, root, ready))
-        assert not store.read()
+        replacement = _start(registry, root, ready)
+        _finish(registry, replacement)
+        assert [row.task_id for row in store.read()] == [replacement.task_id]
 
 
 def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):

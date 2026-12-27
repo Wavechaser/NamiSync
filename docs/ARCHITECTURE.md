@@ -1232,7 +1232,10 @@ domain-blind and workflow-owned continuation meaning remains outside dispatcher.
 **Desktop recovery contract** (accepted for Segment C, 2026-12-25).
 The desktop alone writes a separate SQLite database beside its ledger and
 History. Its lifetime lock precedes creation or repair. Admissions save the
-task's Setup and admitted volume and relative path evidence. Before Execute,
+task's Setup. Sync and Inventory keep admitted volume and relative path
+evidence. [Browse](INTERFACES.md#reopening-saved-tasks) keeps literal
+paths and the comparison recording choice. Only a new explicit scan
+admits those paths again. Before Execute,
 only Setup survives for replanning. Plan again requires a user action and
 starts a fresh review with default selections. Only committed work needs
 the exact plan and selection across restart. Rebuild derived views on demand.
