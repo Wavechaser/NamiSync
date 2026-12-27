@@ -1447,6 +1447,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0515"></a>
+
+- MODERATE - FIXED (2026-12-27). Scan replacement wait race.
+  On a held Browse scan, submit another scan while Cancel is awaiting
+  a refusal or task updates are unavailable. The draft locked and Close
+  waited for a replacement that could not proceed until the user returned
+  to the running task. Cause: Browse treated a skipped cancellation as
+  a request in progress. Browse now checks the session's control state
+  before submitting, keeps edits available and waits for release after a
+  confirmed stop. Checked Compare, Scan, drive selection and Rescan.
+  Sync and Integrity use separate restart controls.
+
 <a id="bug-0498"></a>
 
 - MINOR - OPEN (2026-12-25). Rail plan retry misdirection. When a task's first

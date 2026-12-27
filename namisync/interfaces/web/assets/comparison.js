@@ -271,7 +271,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     cancel.disabled = !taskCanStop(task) && !stop?.recovery?.canCheck;
     renderText(cancel, stop?.recovery?.canCheck ? "Check cancellation" : "Cancel");
     home.disabled = Boolean(visit.browse.adopting);
-    rescan.disabled = Boolean(info.replaced || info.setup.closePending || model.attempt && !check || storage && visit.busy);
+    rescan.disabled = Boolean(info.replaced || info.setup.closePending || !check && (model.attempt || info.setup.browseBlock)
+      || storage && visit.busy);
     renderText(rescan, check ? "Check outcome" : "Rescan");
     send.hidden = !completed;
     send.disabled = Boolean(info.unclosedNotice || model.attempt || info.setup.closePending);

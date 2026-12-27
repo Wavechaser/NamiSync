@@ -274,7 +274,8 @@ function createBrowse(callbacks) {
   compare.append(message);
   return {
     compare, storage, suspend: volumes.suspend,
-    render(model, editable, text, restored) {
+    render(model, editable, text, restored, block) {
+      const canStart = editable && !block;
       const check = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
       const storageTask = model.setup.task_kind === "storage";
       back.hidden = Boolean(restored) || (!storageTask && model.setup.task_kind !== "comparison");
@@ -283,8 +284,8 @@ function createBrowse(callbacks) {
       record.input.disabled = !editable;
       record.input.checked = model.browse.record;
       const checkingStorage = check && (model.attempt.scan?.kind ?? model.attempt.kind) === "storage";
-      start.disabled = check ? checkingStorage : !editable || !model.browse.a || !model.browse.b;
-      scan.disabled = check ? !checkingStorage : !editable || !model.browse.storage;
+      start.disabled = check ? checkingStorage : !canStart || !model.browse.a || !model.browse.b;
+      scan.disabled = check ? !checkingStorage : !canStart || !model.browse.storage;
       renderText(start, check && !checkingStorage ? "Check outcome" : "Compare");
       renderText(scan, checkingStorage ? "Check outcome" : "Scan");
       for (const { field, input, clear, picker } of fields) {
@@ -295,7 +296,7 @@ function createBrowse(callbacks) {
       }
       message.hidden = !text;
       renderText(message, text);
-      volumes.show(model, editable);
+      volumes.show(model, canStart);
     },
   };
 }
@@ -836,7 +837,7 @@ export function createSetupPanel(callbacks) {
         : view.modeLocked ? "Task type is locked while its batch is paused." : null,
     })));
     // Sync and Integrity folder checks can finish while Browse is showing.
-    const feedback = selectedMode === "browse" ? model.browse.actionMessage : model.actionMessage;
+    const feedback = selectedMode === "browse" ? view.browseBlock ?? model.browse.actionMessage : model.actionMessage;
     const actionText = wording(model.attempt?.recovery?.message
       ?? view.startRecovery?.message ?? feedback ?? view.startNotice ?? view.batchMessage) ?? "";
     if (selectedMode === "browse" && (starts || browseTask)) {
@@ -848,7 +849,7 @@ export function createSetupPanel(callbacks) {
       const enabled = (editable || browseTask) && !view.replaced && !locked && !view.batchRunning
         && !view.closePending && (!view.restored || view.restored.offered);
       const notice = [actionText || view.restored?.guidance, wording(view.restored?.kept)].filter(Boolean).join(" ");
-      browse.render(model, enabled, notice, view.restored);
+      browse.render(model, enabled, notice, view.restored, view.browseBlock);
       return;
     }
     if (setupCard.parentElement !== root) {

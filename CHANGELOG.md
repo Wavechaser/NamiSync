@@ -27,6 +27,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 Close a drive's menu when a poll identifies the volume. Keep focus on
 the drive and reuse unchanged space meters while other drives respond.
+Keep Browse drafts editable when cancellation is pending or task
+updates stop. Check restart behavior even when recording stops between
+the two folders.
 
 #### Reopen Browse tasks (2026-12-27)
 

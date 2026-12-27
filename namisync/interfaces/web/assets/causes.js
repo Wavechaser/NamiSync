@@ -399,6 +399,7 @@ const CAUSES = Object.freeze({
   storage_starting: { text: "Starting storage scan…" },
   storage_after_batch: { text: "A batch was running. Select Scan when it finishes." },
   compare_waiting: { text: "Waiting for the previous scan to finish…" },
+  browse_cancel_pending: { text: "Waiting for Cancel. Go back to the scan to check its status." },
   setup_from_browse: { text: "Folders from Browse. Review the direction before creating a plan." },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
   unsaved_plan: { text: "This task could not be saved and will be lost on exit. Execute is unavailable." },

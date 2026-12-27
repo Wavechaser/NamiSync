@@ -555,6 +555,42 @@ cases.set("storage-lost", async () => {
   panel.suspend();
 });
 
+cases.set("browse-replacement-stop", async () => {
+  for (const lostUpdates of [false, true]) {
+    const summary = lostUpdates ? comparing : scanningStorage;
+    const h = await loadScenario({snapshot:lostUpdates ? comparisonForm() : storageForm(), initialSummary:summary});
+    const id = summary.session_id;
+    deliver(h, liveSnapshot(id, "held"));
+    const reply = deferred();
+    let stops = 0, starts = 0;
+    h.cancelTaskSession = () => { stops++; return reply.promise; };
+    h.startStorage = h.startComparison = async () => { starts++; throw new Error("unexpected replacement"); };
+    if (lostUpdates) h.drains[0].args[3](new h.BridgeTransportError(), () => true);
+    else void h.callbacks.onStop(h.task);
+    h.callbacks.browseHome(true);
+    if (lostUpdates) await h.callbacks.compare();
+    else await h.callbacks.scanStorage();
+    assert.equal(h.model.attempt, null, "no replacement behind an unavailable or pending Cancel");
+    assert.equal(h.setup.browseBlock.code, lostUpdates ? "task_updates_stopped" : "browse_cancel_pending");
+    if (lostUpdates) {
+      h.railCallbacks.onRetryUpdates(TASK_A);
+      h.drains[0].args[6](TASK_A, id);
+      deliver(h, liveSnapshot(id, "held", {revision:2}));
+    } else {
+      reply.reject(new h.OutcomeUnavailableError());
+      await turns();
+      assert.equal(h.task.attempts.stop.refusal.code, "stop_unconfirmed");
+    }
+    assert.equal(h.setup.browseBlock, null);
+    h.callbacks.editBrowse("storage", "C:\\edited");
+    assert.equal(h.model.browse.storage, "C:\\edited");
+    deliver(h, terminalSnapshot(TASK_A, id, 3));
+    h.drains.at(-1).args[5](TASK_A, id);
+    await turns();
+    assert.deepEqual([stops, starts], [lostUpdates ? 0 : 1, 0]);
+  }
+});
+
 cases.set("storage-resubmit", async () => {
   const h = await loadScenario({snapshot:storageForm(), initialSummary:scanningStorage});
   const submitted = [];

@@ -1870,6 +1870,10 @@ Comparison Rescan repeats the submitted paths and switch, independent of
 pending edits on Browse home. Storage Rescan starts at the focused folder.
 Starting either scan keeps the other card's draft. Back to comparison or
 Back to storage returns to the task without submitting those edits.
+While Cancel is pending or task updates have stopped, allow edits and
+Back. Disable new scan requests, including drive shortcuts. Return to
+the scan to check cancellation or use Retry updates on the task.
+Once cancellation is confirmed, a replacement waits for release.
 
 On restart show **Saved comparison** or **Saved storage setup** in the
 rail. Return to Browse with only the submitted card filled in. Restore

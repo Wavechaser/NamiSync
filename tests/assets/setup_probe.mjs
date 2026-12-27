@@ -964,8 +964,14 @@ async function browse() {
   document.body.querySelector(".nami-row-menu").dispatch("keydown", {key:"Escape", stopPropagation() {}});
   assert.ok(document.activeElement === anchor, "return to the row when Scan becomes disabled");
   second.replaced = false;
+  second.browseBlock = cause("browse_cancel_pending");
   panel.render(second);
-  assert.equal(compare.disabled, false);
+  assert.ok(compare.disabled && scan.disabled && scanDrive.disabled);
+  assert.ok(panel.element.textContent.includes(wording(second.browseBlock)));
+  assert.ok(!panel.element.querySelectorAll("button").find(button => button.textContent === "Back to comparison").disabled);
+  second.browseBlock = null;
+  panel.render(second);
+  assert.ok(!compare.disabled && !scan.disabled && !scanDrive.disabled);
   for (const reason of ["replace_kept_audit", "replace_kept_close"]) {
     second.restored = {offered:true, guidance:"Select Compare.", kept:cause(reason)};
     panel.render(second);

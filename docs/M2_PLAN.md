@@ -1057,7 +1057,7 @@ narrow reorganization within D on 2026-12-27.
 | Mechanism | Consequence | Owner and correction | Acceptance |
 | --- | --- | --- | --- |
 | An open menu outlives the identity or focus target it captured | A newly identified drive leaves dead actions. A disabled Scan button cannot take focus back. | Reconcile the flat menu at volume paint. Derive the return target when dismissing. [BUG-0514](BUGS.md#bug-0514) | Met. Unchanged polls, identity changes and keyboard focus after disabling Scan. |
-| A request to stop is treated as a stop in progress | A pending refusal or unavailable updates can strand a replacement behind a held scan. | Browse submission consumes the session's stop state. Avoid a second cancel or a waiting submission without a real stop. | Exercise both cards, delayed replies and lost updates, then release. Check submission counts. |
+| A request to stop is treated as a stop in progress | A pending refusal or unavailable updates can strand a replacement behind a held scan. | Browse checks the session's stop state before submission. [BUG-0515](BUGS.md#bug-0515) | Met. Both cards, delayed refusal and lost updates. Release starts no rejected scan. |
 
 No common state across the two owners. Keep task admission, command
 recovery, shell checks and non-Browse controls unchanged.

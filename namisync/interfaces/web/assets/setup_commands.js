@@ -7,9 +7,9 @@ import {
 import { cause } from "./causes.js";
 import {
   closeHoldsReview, executionSaveUncertain, inventoryAction, planCommand, predecessor, replacement, startRecovery,
-  canOpenSavedTask, isBrowseScan, sessionReleased, sessionState as taskSessionState,
+  canOpenSavedTask, drainUnavailable, isBrowseScan, sessionReleased, sessionState as taskSessionState, stopAttempt,
 } from "./task_record.js";
-import { keptNotice, restartOffers, restoredGuidance, startAgainNotice } from "./task_status.js";
+import { keptNotice, restartOffers, restoredGuidance, startAgainNotice, stopTarget } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
@@ -242,6 +242,7 @@ export function createSetupCommands({
         kept: keptNotice(task, tasks),
       } : null,
       sessionState: taskSessionState(task),
+      browseBlock: browseBlock(task),
       startRecovery: startRecovery(task),
       startNotice: !restored && replacement(task) === null && form.mode !== "browse" ? null : startAgainNotice(task),
       startWaits: startWaits(task, form),
@@ -796,6 +797,15 @@ export function createSetupCommands({
       : startComparison(task.id, sessionId, scan.a, scan.b, scan.record, delayed);
   }
 
+  // A held scan may never release if its Cancel fails or cannot be sent.
+  // Keep the draft editable until a replacement can own the stop or follow it.
+  function browseBlock(task) {
+    if (!isBrowseScan(task.snapshot.taskKind) || taskSessionState(task) !== "active") return null;
+    if (drainUnavailable(task)) return cause("task_updates_stopped");
+    const stop = stopAttempt(task);
+    return stop?.pending && !stop.superseded ? cause("browse_cancel_pending") : null;
+  }
+
   async function submitBrowse(scan, task = currentTask()) {
     const form = task === null ? null : formOf(task);
     if (form?.mode !== "browse" || form.browse.adopting) return;
@@ -808,7 +818,8 @@ export function createSetupCommands({
       return;
     }
     if (!isBrowseScan(task.snapshot.taskKind) || replacedBy(task) !== null
-        || task.snapshot.restoreState === "close-only") return;
+        || task.snapshot.restoreState === "close-only" || browseBlock(task)) return;
+    const cancel = stopTarget(task)?.canStop;
     const attempt = beginFormAttempt(task, form, "replace");
     if (!attempt) return;
     attempt.scan = scan;
@@ -816,7 +827,7 @@ export function createSetupCommands({
     if (!canRestartSaved(task) && !sessionReleased(task)) {
       attempt.waiting = attempt.dispatched = true;
       renderTasks();
-      if (taskSessionState(task) === "active") {
+      if (cancel) {
         await stopBrowseScan(task);
         if (currentFormAttempt(task, form, attempt) && task.attempts.stop?.refusal && attempt.waiting) {
           form.attempt = null;

@@ -46,6 +46,7 @@ SETUP_FORM_SCENARIOS = (
 SETUP_APP_SCENARIOS = (
     "storage-view",
     "storage-lost",
+    "browse-replacement-stop",
     "storage-resubmit",
     "storage-handoff",
     "plan-target-space",
