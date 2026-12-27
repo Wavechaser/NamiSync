@@ -5,27 +5,22 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Browse D4 — 2026-12-27, against `b3a53830`
+## M2 Storage D5–D6 — 2026-12-27, against `7bf3f189`
 
-**Done** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing) remains
-open. D1–D4 are complete. The four reopened outcomes shipped. Browse reuses
-tree indexes, looks up reviewed rows directly and releases dismissed previews.
-Cancellation during readback preserves each confirmed write. The
-[read study](PERFORMANCE.md#recorded-comparison-and-adoption-evidence)
-supports keeping the existing Inventory representation.
+**Done** — The user accepted D5 and D6. D5 closed with the
+[disk usage study](PERFORMANCE.md#disk-usage-study). No product changes.
 
-**Verified** — Independent reviews, 11,972 ordinary passes with six skips,
-13 import contracts and 28 installed private journeys. The suites ran
-separately. An independent command probe confirmed all 405 scoped writes
-and one History summary while preserving other eligible files.
+**Verified** — Two authorized F: walks, disposable NTFS fixtures, synthetic
+retention cases, independent diff and integrated reviews, plan rendering
+(139 checkpoints), link and diff checks. Temporary probes and output removed.
 
-**Next** — No later row authorized. [BUG-0510](BUGS.md#bug-0510) on selected
-rail contrast and [BUG-0506](BUGS.md#bug-0506) on Forget review remain separate.
+**Next** — [D6](M2_PLAN.md#segment-d--look-before-syncing) awaits the user's
+size and scale decisions. A closed hard-link write left the other name's
+listing stale. Decide between listing with disclosure and per-file stat,
+and confirm the proposed limits. Then expand D6 against the current checkout.
 
-**In flight** — No D4 work. The separate read-only D1 hardware investigation
-belongs to its originating thread. Its status is unknown here.
+**In flight** — No task-owned worktrees, edits or pending reviews. The
+separate D1 hardware investigation belongs to its originating thread.
 
-**Not verified** — Physical drive removal, OS contrast switching or release
-gates. Offline coverage uses simulated unavailable roots and mounts.
-[Dismissal](BRIDGE.md#browse-values) can wait for the next preview or
-comparison retirement if the cleanup request cannot reach the host.
+**Not verified** — Block clones, deduplication and online-only files.
+No D6 implementation, product suites or release gates ran.

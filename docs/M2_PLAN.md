@@ -1080,8 +1080,9 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
 - **M2-D5 Measure disk usage** (complete, 2026-12-27).
   [Two authorized walks of F: and disposable fixture probes](PERFORMANCE.md#disk-usage-study)
   found stale hard-link listings after close and reopened the size decision
-  for D6. No product changes. Block clones, deduplication and cloud files
-  were unavailable.
+  for D6. The study shipped in `7bf3f189` after independent diff and
+  integrated reviews. No product changes. Block clones, deduplication and
+  cloud files were unavailable.
 - **M2-D6 Inspect folder and volume totals** (active, accepted 2026-12-27).
   D1 and D5 are complete. Settle size and scale first. Deliver a read-only
   walk, aggregate tree and flat table. Test custody, cancellation, trash,
