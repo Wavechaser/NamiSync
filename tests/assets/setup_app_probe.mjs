@@ -263,6 +263,10 @@ async function loadScenario({
     export const prepareSetup = (...args) => harness.prepareSetup(...args);
     export const probeRecentPairs = () => harness.probeRecentPairs();
     export const startComparison = (...args) => harness.startComparison(...args);
+    export const startStorage = (...args) => harness.startStorage(...args);
+    export const getStorageWindow = (...args) => harness.getStorageWindow(...args);
+    export const openStorageView = (...args) => harness.openStorageView(...args);
+    export const updateStorageView = (...args) => harness.updateStorageView(...args);
     export const comparisonBlocker = (...args) => harness.comparisonBlocker(...args);
     export const getComparisonDetail = (...args) => harness.getComparisonDetail(...args);
     export const getComparisonWindow = (...args) => harness.getComparisonWindow(...args);
@@ -403,6 +407,196 @@ const comparing = {
 const comparisonForm = () => ({...defaultSnapshot(), setup_state:"frozen", task_kind:"comparison", record:true,
   source:{display:"C:\\A"}, target:{display:"C:\\B"}, options:null});
 
+const scanningStorage = {...comparing, session_kind:"storage", task_kind:"storage"};
+const storageForm = () => ({...defaultSnapshot(), setup_state:"frozen", task_kind:"storage",
+  root:{display:"C:\\"}, options:null});
+
+cases.set("storage-view", async () => {
+  const h = await loadScenario({snapshot:storageForm(),
+    initialSummary:{...scanningStorage, session_state:"completed", session_released:true}});
+  installFakeDom();
+  const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
+  const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[],
+    size:"100", files:12, folders:1, volume:true, used:"150", total:3};
+  const pages = [], scans = [], moves = [];
+  let current = root;
+  const panel = createBrowsePanel({
+    ...h.callbacks, openStorageView:async () => current, scanStorage:path => scans.push(path),
+    updateStorageView:async (_task, revision, sort, focus) => {
+      moves.push([revision, sort.sortColumn, focus]);
+      const next = {...root, view_revision:revision+1, sort_column:sort.sortColumn, sort_direction:sort.sortDirection};
+      if (focus) Object.assign(next, {crumbs:[{node_id:focus,name:"photos"}], files:11, folders:0,
+        volume:false, used:null, size:"80", limited:true, changed:true, sort_column:"size", sort_direction:"descending", total:2});
+      if (revision === 2) Object.assign(next, {unavailable:true, total:0});
+      return current = next;
+    },
+    getStorageWindow(_task, revision, offset, limit, anchor) {
+      assert.deepEqual([offset, limit], [0, 256]);
+      pages.push({reply:deferred(), revision, anchor});
+      return pages.at(-1).reply.promise;
+    },
+  }, {expanded:true}, "storage");
+  const show = () => panel.render(h.task, h.railViews.get(TASK_A));
+  const rows = panel.element.querySelector(".nami-plan-review__rows");
+  panel.element.querySelector(".nami-plan-review__list").clientHeight = 250;
+  const button = label => panel.element.querySelectorAll("button").find(b => b.textContent === label || b.ariaLabel === label);
+  function respond(i, ...entries) {
+    const {revision, anchor, reply} = pages[i];
+    reply.resolve({view_revision:revision, offset:0, total:entries.length, anchor_node_id:anchor, anchor_visible_index:null,
+      rows:entries.map(([kind, display, size, fields], index) => ({
+        node_id:display, visible_index:index, display, kind, size, is_container:kind === "folder", depth:0,
+        files:0, folders:0, modified:null, position_in_set:index+1, set_size:entries.length,
+        parent_visible_index:null, first_child_visible_index:null, expanded:null, ...fields,
+      }))});
+  }
+  const folder = ["folder", "photos", "80", {files:11}];
+  const file = ["file", "temp", "20", {owned:true, cloud:true}];
+  const remainder = ["remainder", "Not scanned", "50"];
+  show();
+  await turns();
+  panel.suspend();
+  show();
+  await turns();
+  respond(1, folder, file, remainder);
+  await turns();
+  respond(0, ["file", "obsolete", "2"], file, remainder);
+  await turns();
+  assert.ok(!rows.textContent.includes("obsolete") && rows.textContent.includes("photos"), panel.element.textContent);
+  assert.match(rows.textContent, /NamiSync.*Cloud.*Not scanned/);
+  assert.match(panel.element.textContent, /100 B scanned.*150 B used on drive/);
+  assert.equal(rows.querySelector(".nami-progress").ariaValueNow, "80");
+  assert.ok(!button("Adopt checksums") && !button("Send to Sync"));
+  const sizeSort = panel.element.querySelector("[data-sort-column=size]");
+  sizeSort.dispatch("click");
+  await turns();
+  respond(2, file, folder, remainder);
+  await turns();
+  assert.deepEqual(moves, [[0, "size", null]]);
+  rows.querySelectorAll(".nami-tree-row")[1].dispatch("click", {detail:2});
+  await turns();
+  respond(3, ["file", "big", "60"], ["omitted", "Other files", "21", {files:10}]);
+  await turns();
+  assert.ok(sizeSort.disabled);
+  assert.match(panel.element.textContent, /Changed since scan.*only descending size order/);
+  assert.match(rows.textContent, /10 other files.*21 B/);
+  button("Rescan").dispatch("click");
+  assert.deepEqual(scans, ["C:\\photos"]);
+  button("Back").dispatch("click");
+  await turns();
+  respond(4);
+  await turns();
+  assert.match(panel.element.textContent, /no longer exists or can’t be read/);
+  assert.match(panel.element.textContent, /100 B scanned/);
+  assert.ok(!button("Rescan").disabled && !button("Forward").disabled && !sizeSort.disabled);
+  button("Forward").dispatch("click");
+  await turns();
+  respond(5, file, ["omitted", "Other files", "21", {files:10}]);
+  await turns();
+  button("Compare folder").dispatch("click");
+  assert.deepEqual([h.model.browse.a, h.model.browse.home], ["C:\\photos", true]);
+  panel.suspend();
+});
+
+cases.set("storage-lost", async () => {
+  const h = await loadScenario();
+  const submitted = [];
+  h.callbacks.onMode("browse");
+  h.callbacks.editBrowse("a", "C:\\A");
+  h.callbacks.editBrowse("record", true);
+  h.callbacks.editBrowse("storage", "C:\\");
+  h.startStorage = async (...args) => {
+    submitted.push(args.slice(0,3));
+    h.snapshot = storageForm();
+    h.listTasks = async () => ({tasks:[scanningStorage]});
+    throw new h.StartPlanUncertainError();
+  };
+  await h.callbacks.scanStorage();
+  await until(() => h.model?.setup.task_kind === "storage", "recovered storage start");
+  assert.deepEqual(submitted, [[TASK_A, null, "C:\\"]]);
+  assert.deepEqual([h.model.browse.a, h.model.browse.record, h.model.browse.home], ["C:\\A", true, false]);
+  assert.equal(h.drains.length, 1);
+  assert.equal(called(h, "admit").length, 0);
+  installFakeDom();
+  const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
+  const panel = createBrowsePanel(h.callbacks, {expanded:false}, "storage");
+  deliver(h, liveSnapshot(scanningStorage.session_id, "running", {can_pause:false}));
+  panel.render(h.task, h.railViews.get(TASK_A));
+  assert.ok(!panel.element.querySelector(".nami-progress--indeterminate").hidden);
+  const ended = terminalSnapshot(TASK_A, scanningStorage.session_id, 2);
+  const error = "More than 100,000 folders. Choose a smaller folder.";
+  deliver(h, {...ended, session_state:"refused", lifecycle_state:"refused",
+    terminal_result:{...ended.terminal_result, error, disposition:"unrun", headline:"refused"}});
+  panel.render(h.task, h.railViews.get(TASK_A));
+  assert.ok(panel.element.textContent.includes(error));
+  assert.ok(panel.element.querySelector(".nami-progress--indeterminate").hidden);
+  panel.suspend();
+});
+
+cases.set("storage-resubmit", async () => {
+  const h = await loadScenario({snapshot:storageForm(), initialSummary:scanningStorage});
+  const submitted = [];
+  deliver(h, liveSnapshot(scanningStorage.session_id, "running", {can_pause:false}));
+  h.callbacks.browseHome(true);
+  h.callbacks.editBrowse("a", "C:\\A");
+  h.callbacks.editBrowse("b", "C:\\B");
+  h.callbacks.editBrowse("record", true);
+  const child = {...comparing, task_id:TASK_B, session_id:"b".repeat(32), request_id:"4".repeat(32),
+    predecessor:{task_id:TASK_A, run_token:null, kept:null}};
+  h.listTasks = async () => ({tasks:[{...scanningStorage, session_state:"canceled", session_released:true}]});
+  h.startComparison = async (...args) => {
+    submitted.push(args.slice(0,5));
+    h.snapshot = comparisonForm();
+    h.listTasks = async () => ({tasks:[child]});
+    throw new h.StartPlanUncertainError();
+  };
+  await h.callbacks.compare();
+  assert.deepEqual(called(h, "stop"), [["stop", TASK_A, scanningStorage.session_id]]);
+  const ended = terminalSnapshot(TASK_A, scanningStorage.session_id, 2);
+  deliver(h, {...ended, session_state:"canceled", lifecycle_state:"canceled",
+    terminal_result:{...ended.terminal_result, headline:"canceled", canceled:true}});
+  await turns();
+  assert.deepEqual(submitted, []);
+  h.drains.at(-1).args[5](TASK_A, scanningStorage.session_id);
+  await until(() => h.model?.setup.task_kind === "comparison", "replacement reconciled from list");
+  assert.deepEqual(submitted, [[TASK_A, scanningStorage.session_id, "C:\\A", "C:\\B", true]]);
+  assert.equal(h.model.browse.storage, "C:\\");
+  assert.equal(h.confirmations.length, 0);
+});
+
+cases.set("storage-handoff", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(),
+    initialSummary:{...comparing, session_state:"completed", session_released:true}});
+  const original = h.model;
+  h.callbacks.browseHome(true);
+  h.callbacks.browseHome(false);
+  assert.equal(h.model, original);
+  h.callbacks.browseHome(true);
+  h.callbacks.editBrowse("storage", "\\\\host\\share");
+  h.startStorage = async () => { throw Object.assign(new Error("remote"), {code:"planning_refused"}); };
+  await h.callbacks.scanStorage();
+  assert.equal(h.setup.startNotice.code, "storage_refused");
+  assert.match(wording(h.setup.startNotice), /Network locations/);
+  h.callbacks.browseHome(false);
+  assert.equal(h.model, original);
+  h.callbacks.browseHome(true);
+  h.callbacks.editBrowse("storage", "C:\\");
+  h.startStorage = async () => { throw Object.assign(new Error("full"), {code:"task_capacity"}); };
+  await h.callbacks.scanStorage();
+  assert.equal(h.model, original);
+  assert.ok(h.setup.startNotice);
+  const child = {...scanningStorage, task_id:TASK_B, session_id:"b".repeat(32), request_id:"4".repeat(32),
+    predecessor:{task_id:TASK_A, run_token:null, kept:null}};
+  h.startStorage = async () => {
+    h.snapshot = storageForm();
+    h.listTasks = async () => ({tasks:[child]});
+    return child;
+  };
+  await h.callbacks.scanStorage();
+  await until(() => h.model?.setup.task_kind === "storage", "admitted storage");
+  assert.deepEqual([h.model.browse.a, h.model.browse.b, h.model.browse.record, h.model.browse.back],
+    ["C:\\A", "C:\\B", true, undefined]);
+});
+
 cases.set("comparison-lost", async () => {
   const h = await loadScenario();
   const submitted = [];
@@ -462,7 +656,7 @@ cases.set("comparison-view", async () => {
   const h = await loadScenario({snapshot:comparisonForm(),
     initialSummary:{...comparing, session_state:"completed", session_released:true}});
   installFakeDom();
-  const {createComparisonPanel} = await importAsset(process.argv[2], "comparison.js");
+  const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
   const view = {view_revision:0, sort_column:"filename", sort_direction:"ascending", filters:[],
     search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100", recorded:true};
   const pages = [], details = [];
@@ -470,7 +664,7 @@ cases.set("comparison-view", async () => {
   const review = {token:"review", a:"C:\\A", b:"D:\\B", a_to_b:2, b_to_a:3, disagreements:1};
   let preview = Promise.resolve(review);
   const receipt = deferred();
-  const panel = createComparisonPanel({
+  const panel = createBrowsePanel({
     renderTasks:() => { h.callbacks.renderTasks(); show(); },
     reviewAdoption:(task, request, node) => {
       const id = adoptions.push([task, request, node]);

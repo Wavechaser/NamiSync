@@ -125,6 +125,23 @@ def test_native_walk_recovers_identity_when_directory_entry_omits_it(
         assert result.files[0].file_identity is not None
 
 
+def test_native_walk_refreshes_size_after_writing_through_another_hard_link(tmp_path: Path) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    writer = tmp_path / "writer"
+    writer.write_bytes(b"a" * 8192)
+    alias = root / "alias"
+    alias.hardlink_to(writer)
+    with writer.open("ab") as stream:
+        stream.write(b"b")
+
+    # Do not stat the alias before the scan. Opening it can refresh its listing.
+    result = WalkingScanner().scan(Root(str(root), "source"), IgnoreSet(), _ctx())
+    record, = result.files
+    assert (record.rel_path, record.size, record.nlink) == ("alias", 8193, 2)
+    assert record.file_identity is not None
+
+
 @pytest.mark.parametrize(
     ("field", "detail"),
     (

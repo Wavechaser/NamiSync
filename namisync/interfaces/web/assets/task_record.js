@@ -225,6 +225,8 @@ export function sessionState(task) {
   return summary === "active" && live !== null ? live.session_state : summary;
 }
 
+export const isBrowseScan = kind => kind === "comparison" || kind === "storage";
+
 // A saved check carries its own scope, without the scan or execution
 // publication needed to start another action, even after release.
 export function inventoryFollowUp(task) {

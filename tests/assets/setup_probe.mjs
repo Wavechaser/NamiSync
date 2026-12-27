@@ -847,7 +847,10 @@ function ambiguousFolder({ panel, model, locationFeedback }) {
 async function browse() {
   globalThis.getComputedStyle = () => ({ fontSize: "16px" });
   const pending = [];
+  const scans = [];
   const { panel, model } = createHarness({
+    editBrowse() {},
+    scanStorage(path) { scans.push(path); },
     readVolumes(refresh) { return new Promise(resolve => pending.push({ refresh, resolve })); },
   });
   assert.equal(pending.length, 0);
@@ -872,6 +875,14 @@ async function browse() {
   assert.deepEqual(rows().map(row => row.children[1].textContent), ["4 B free of 100 B", "20 B free of 100 B", "No disc", "Not ready"]);
   const full = byClass(panel.element, "nami-volumes__full");
   assert.deepEqual([full.getAttribute("role"), full.ariaValueNow], ["meter", "96"]);
+  const scan = panel.element.querySelectorAll("button").find(button => button.textContent === "Scan");
+  assert.equal(scan.disabled, true);
+  rows()[0].querySelector("button").click();
+  assert.deepEqual(scans, ["C:\\"]);
+  assert.ok(rows()[2].querySelector("button").disabled);
+  second.browse.storage = "C:\\photos";
+  panel.render(second);
+  assert.equal(scan.disabled, false);
   const sort = panel.element.querySelector("[data-sort-column=free]");
   sort.click();
   assert.equal(order(), "CDEF");
@@ -879,14 +890,19 @@ async function browse() {
   assert.equal(order(), "DCEF");
   const refresh = panel.element.querySelectorAll("button").find(button => button.ariaLabel === "Refresh volumes");
   refresh.click();
-  pending[2].resolve([{ letter: "N", state: "reading" }]);
+  pending[2].resolve([drive, { letter: "N", state: "reading" }]);
   await flush();
+  const ready = rows()[0].querySelector("button");
+  ready.focus();
   const bar = byClass(panel.element, "nami-progress--indeterminate");
   assert.ok(bar);
   await new Promise(resolve => setTimeout(resolve, 175));
   assert.equal(pending[3].refresh, false);
-  pending[3].resolve([{ letter: "N", state: "reading" }]);
+  pending[3].resolve([drive, { letter: "N", state: "reading" }]);
   await flush();
+  assert.ok(document.activeElement === ready, "another drive polling keeps the focused scan button");
+  document.activeElement.click();
+  assert.deepEqual(scans, ["C:\\", "C:\\"]);
   assert.equal(byClass(panel.element, "nami-progress--indeterminate"), bar, "polls keep the animating bar");
   await new Promise(resolve => setTimeout(resolve, 175));
   pending[4].resolve([{ letter: "N", state: "late" }]);
@@ -898,6 +914,8 @@ async function browse() {
   panel.render(second);
   const compare = panel.element.querySelectorAll("button").find(button => button.textContent === "Compare");
   assert.equal(compare.disabled, true);
+  assert.equal(scan.disabled, true);
+  assert.ok(rows()[0].querySelector("button").disabled);
   second.replaced = false;
   panel.render(second);
   assert.equal(compare.disabled, false);

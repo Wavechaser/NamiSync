@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D5 are complete. D6 is active pending size and scale decisions.
+Segment D is open. D1–D5 are complete. D6 is active.
 D7–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1084,14 +1084,14 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   integrated reviews. No product changes. Block clones, deduplication and
   cloud files were unavailable.
 - **M2-D6 Inspect folder and volume totals** (active, accepted 2026-12-27).
-  D1 and D5 are complete. Settle size and scale first. Deliver a read-only
+  D1 and D5 are complete. Deliver a read-only
   walk, aggregate tree and flat table. Test custody, cancellation, trash,
   temps, unreadable areas, the Windows exclusion and volume remainder.
   Exercise both walls, subtree sorting, drift, a replaced folder and
   vanished Back targets. Show an indeterminate space bar during a volume
   scan. No ledger, History run or recents.
-  - **D5 proposal.** Use a dedicated read-only scanner walk with listing
-    sizes, disclosing stale active writes and hard-link names. Preserve
+  - **Accepted 2026-12-27.** Use a dedicated read-only scanner walk with listing
+    sizes and a small freshness disclosure. Preserve
     cloud file metadata despite the probe's broader reparse exclusion.
     Keep Cancel and Rescan. Count up to 100,000 directories including the root and
     unreadable folders before retaining or queueing them. Refuse an excess
@@ -1101,7 +1101,23 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
     25,447). Beyond that retain all snapshot folders and the largest 4,096
     files, sixteen full windows, with omitted totals. Only a completed
     enumeration can establish those totals and ranks. Exercise the transition
-    with unordered entries and ties.
+    with unordered entries and ties. The user confirmed the “other files”
+    wording and the same listing source on focus. Document Sync's distinct
+    freshness requirement and cover hard-link writes without changing Sync.
+  - **Delivery.** One integrated change. Scanner owns listing observations,
+    root and descendant checks and directory admission. Storage workflow
+    and runtime own custody, snapshot, focused listing, totals and disposal.
+    Task port, service and web drain reuse Browse replacement. Web commands,
+    review and bridge own bounded gestures and windows. Setup, task, panel,
+    volume and table assets own interaction and text. Update direct fixtures,
+    scanner, workflow, interface, browser and installed Browse tests and the
+    corresponding component, feature, defense, test and release notes.
+  - **Gate.** Exercise the cases above and [shared scan cases](#shared-by-d2-and-d6)
+    through normal entry points. Challenge snapshot isolation with delayed
+    replies and folder swaps, count bounds before retention, and check both
+    window sizes, keyboard and forced colors. Pass ordinary tests, import
+    contracts, installed private journeys and independent diff and integrated
+    review. No D7–D9, sync scan, schema or release changes. Apply SCOPE stops.
 - **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
   to the left of the location and table card. Check shared hover, folder
   navigation, totals and remainder, keyboard access, narrow windows,
@@ -1399,68 +1415,15 @@ each recovery situation are in
 
 ### For Segment D
 
-**Browse page** (D1–D3, D6 and D9, user, 2026-11-19 to 2026-11-22,
-updated 2026-12-26). [Browse Setup](DESKTOP_UI.md#browse-setup) owns
-the two cards.
+**Browse recovery** (D9). [Browse Setup](DESKTOP_UI.md#browse-setup)
+owns the two cards and [Storage scans](INTERFACES.md#storage-scans) share
+the replacement rules with comparisons. On restart keep only the paths and
+recording switch. Offer an explicit scan. Never carry a selection or approval
+forward. The [ledger boundary](#segment-d--look-before-syncing) still applies.
 
-- **Storage.**
-  A path scans that folder. A volume row scans the whole volume.
-  Disk usage refuses remote roots and explains why.
-- **Moving between them.** A folder shown on Storage can be compared with
-  another on the same page. [Comparison review](DESKTOP_UI.md#comparison-review)
-  owns Swap and Send to Sync.
-- **Tasks.** Each started comparison or disk usage scan is a rail task and
-  counts toward the task bound. Apply the [scan controls](#session-behavior).
-  On restart keep only the paths and recording switch. Offer an explicit
-  scan. Never carry a selection or approval forward.
-- [Record in Inventory](WORKFLOWS.md#recording-a-comparison) applies only
-  to comparisons. [Adoption](WORKFLOWS.md#checksum-adoption) remains a separate action.
-- The [Segment D ledger boundary](#segment-d--look-before-syncing) applies
-  to both cards, including refresh and rescan.
-- **Navigation.** D6 shares [comparison navigation](DESKTOP_UI.md#comparison-review)
-  including in-memory folder travel and Back from Browse home.
-- **New snapshots.** Submitting a rescan, another folder, volume or comparison
-  replaces the task under Edit setup's model, invisibly and without
-  confirmation, since only a rebuildable snapshot is lost. It is a replacement
-  because each start holds a response slot until its task closes; an in-task
-  model becomes possible with Command-result retention. A tab keeps one
-  snapshot, released when the new scan is admitted, and there is no Back across
-  snapshots. A canceled new scan leaves "Canceled: Rescan, or go back to
-  Browse".
-- **While a scan runs** Browse home stays available. Resubmitting cancels
-  the scan without confirmation. Wait for its [release](INTERFACES.md#replacing-a-task)
-  before admitting the replacement. With recording on, cancellation leaves
-  any completed Inventory writes intact. [History](HISTORY.md#recorded-comparisons)
-  records the incomplete pair.
-  A scan replacement never grants permission to adopt.
-- **Snapshots.** Rescan gives the current census. Browsing a comparison
-  uses the snapshot. Adoption checks the recorded rows and never the files.
-  Shell actions check the item on disk. Disk usage keeps the folder tree
-  and totals and lists the focused folder's files from disk.
-  - Full walks, including a rescan of one subtree, wait for volume custody.
-    Listing one focused folder does not: it is a read-only glance, bounded by
-    the per-folder entry wall and a deadline.
-  - Every live listing goes through the scanned root's admission and descendant
-    guards, so a folder replaced by a junction or a file is refused, not
-    entered.
-  - Snapshot totals and live names stay apart under "Changed since scan". The
-    view never rescans by itself.
-  - A missing, unreadable or refused folder, including a vanished Back target,
-    keeps its snapshot sizes and shows "This folder no longer exists or can't
-    be read" with Rescan and a way to the parent, never an error dialog or an
-    endless spinner. Shell actions on a vanished item say it was not found.
-- **Sorting.** Every table on the page sorts, through the shared table. Which
-  columns sort depends on server and bridge support. Rows with no value in the
-  sorted column sort last in both directions.
-
-Volume presentation belongs to [Browse Setup](DESKTOP_UI.md#browse-setup)
-and its reads to [Volume overview](INTERFACES.md#volume-overview).
-
-[Comparison review](DESKTOP_UI.md#comparison-review) owns the presentation.
-[Recorded comparisons](HISTORY.md#recorded-comparisons) have one History run.
-
-**Disk usage view** (D5–D7) and **Shell actions** (D8) are specified under
-[Disk Usage View Detail](#disk-usage-view-detail).
+The remaining [chart](#chart) and [shell actions](#shell-actions-detail)
+belong to D7 and D8. Shell actions must check the item on disk and report
+a vanished item as missing.
 
 ### Specified Ride-Alongs
 
@@ -1638,91 +1601,11 @@ and its reads to [Volume overview](INTERFACES.md#volume-overview).
 
 ## Disk Usage View Detail
 
-The Storage card's view answers "what exists here, and what is taking up
-space?" for one folder or volume. Plan describes operations, Inventory the
-evidence held for a tracked location, and the Browse card how two places differ.
-The question also comes up when Plan reports a capacity shortfall on the target,
-when `.synctrash` and displaced versions grow, and before a first sync.
-
-### Decisions
-
-- Logical (end-of-file) size (user, 2026-11-15) reopened at D5 over freshness.
-- A chart of folders sits beside a flat, one-level table of files and folders
-  (user, 2026-11-15 and 2026-11-22).
-- A scan waits for volume custody and says so visibly (user, 2026-11-15).
-- The Storage and Browse cards share a page but not their scans, so neither
-  feature blocks the other (user, 2026-11-19).
-- The view has its own read-only workflow over the scanner module and a pure
-  projection, with no recorder or ledger. It reuses `visible_sequence.py`,
-  sibling ordering and the shared table. Inventory cannot serve: it refuses
-  above 150,000 rows (a real `F:` holds about 422,000 files in 46,000 folders),
-  it would register a location and write every row, and its ignore set hides the
-  `.synctrash` and temporary files that take up target space.
-- The scan turns off the trash and temp exclusions and labels those entries as
-  NamiSync-owned. Areas that deny access (System Volume Information, other
-  users' recycle bins, `WindowsApps`) become an explicit "unreadable" entry with
-  unknown size, not a failed scan.
-
-### Page
-
-D6 delivers a complete location and table card. D7 adds the icicle on
-its left. Keep the breadcrumb, Back and Forward, location totals, Rescan
-and table together in the right card. Both views share one focused folder
-and navigation history. Keep the split and proportions easy to adjust.
-
-- **Table:** the focused folder's direct children. Columns: Name, Size (with a
-  "% of parent" bar) and Modified, plus Contents ("N files, M folders") while
-  the width allows. Folders come first by default, or mixed with files when
-  sorted by size, ranked by subtree total. Today's sibling sort always puts
-  files before folders under Size, and Inventory ranks folders by their own size
-  ([PRESENTATION](PRESENTATION.md#search-filters-sorting-and-follow)), so this
-  needs its own order. Double-clicking a folder focuses it.
-- **Chart:** a vertical icicle rooted at the focused folder, depth left to right
-  and size top to bottom, about 4 levels of roughly 90 px. Names run
-  horizontally inside blocks; blocks too short for a line rely on hover.
-  Clicking a block focuses that folder. Below a width threshold the chart
-  collapses behind a toggle.
-- Breadcrumb, Back and Forward move both views together. Hovering a block
-  highlights the corresponding row and vice versa. The table remains the
-  accessible source of truth when the chart is hidden.
-
-### Size
-
-- **Pending D6 decision.** Listing metadata avoids per-file opens but can
-  lag even after close. Per-file `lstat` costs more on F: and would change
-  the original no-open design. Neither option changes sync scanning.
-- **Accepted:** hard links count once per path, and online-only cloud files show
-  their full logical size with the cloud indicator. Properties reports size
-  on disk separately.
-- [D5 size probes](PERFORMANCE.md#disk-usage-study) inform the walk.
-- **Volume summary.** A volume root shows used space beside the scanned total.
-  The difference is one "Not scanned" entry (user, 2026-11-20) for what cannot
-  be walked and what NamiSync chooses not to walk. Its details say it also
-  includes the difference between file sizes and space on disk. A negative
-  remainder shows no size.
-
-### Scale
-
-- **Retain directories only:** one entry per directory with parent, name,
-  subtree totals for files, folders and bytes, and its direct-file count and
-  bytes. Memory grows with folders, not files, and the chart needs only this
-  tree.
-- **Read files when a folder is focused.** The table lists the folder's direct
-  entries afresh; its folder rows come from the tree. If the direct-file total
-  differs from the scanned one, the header says "Changed since scan" and offers
-  Rescan for that folder.
-- **Bounds.** Directory count and direct entries per directory each need a wall,
-  sized from measurement, including directory-heavy shapes such as
-  `node_modules`. The table still serves windows of 1 to 256 rows.
-- **The per-folder wall is not a refusal** (user, 2026-11-19). Past it, the
-  listing keeps only the largest few thousand files, in memory bounded by that
-  count, plus a summary row ("and 1,170,000 smaller files, 40 GB"). Size order
-  stays correct; name order is unavailable, and the header says why.
-- **System volume** (user, 2026-11-20). A volume-wide scan never reads the
-  Windows folder, resolved with `GetWindowsDirectoryW`; its space falls into
-  "Not scanned". It is skipped for its low utility. Everything else is walked,
-  including Program Files and large `AppData` trees.
-- [D5 scale observations](PERFORMANCE.md#disk-usage-study) inform both limits.
+D7 adds the chart to the left of the [Storage table](PRESENTATION.md#storage-table).
+Keep the existing [navigation and totals](DESKTOP_UI.md#storage-review)
+together in the right card. Both views share the same focused folder, history
+and hover highlight. The split and proportions should be easy to adjust.
+The chart appears only on completion. A progressive chart is a later option.
 
 ### Chart
 
@@ -1742,26 +1625,15 @@ and navigation history. Keep the split and proportions easy to adjust.
 - The chart is `aria-hidden`. The table, breadcrumb and keyboard focus
   carry the same navigation. Forced colors use system colors with outlines.
 
-### Session Behavior
-
-- **Volume waits.** Apply [holds and waits](DISPATCHER.md#holds-and-waits)
-  to both Browse scans. Show a local blocker with a link when the host
-  can identify it. Distinguish a wait for another NamiSync process. A
-  resource wait can clear on its own. A user hold always needs explicit
-  release. Browse never resumes another task.
-- **Scan controls.** Start with Cancel and Rescan. Running scans have no
-  individual Pause or Resume. Pause all holds scans waiting to start and
-  leaves running scans alone. Resume all releases holds. Stop all cancels
-  outstanding scans. Apply the ordinary scan rules on desktop exit. Keep
-  no continuation. Reconsider in-process pause only if D5 measurements
-  warrant it.
-- **Settled only at first.** The chart appears when the scan completes; until
-  then the progress bar is indeterminate. A progressive chart is a later option.
+Display a vertical icicle with depth left to right and size top to bottom,
+about four levels of roughly 90 px. Names run horizontally inside blocks.
+Use hover for blocks too short for a line. Clicking a block focuses that
+folder. At narrow widths collapse the chart behind a toggle.
 
 ### Shell Actions Detail
 
-Copy Path, Open in Explorer and Properties, wanted for rows on every page
-whether or not disk usage lands. The actions exist nowhere today.
+Copy Path, Open in Explorer and Properties are planned for rows on every
+page. Properties reports size on disk separately from Storage's logical size.
 
 - **Plumbing.** A bridge command carries a server-owned node id, the server
   resolves it to a path and a host callable acts, as the folder picker does. The
@@ -1808,6 +1680,5 @@ whether or not disk usage lands. The actions exist nowhere today.
 1. Whether Plan's capacity link ("See what's using target space", opening this
    view on the target with `.synctrash` highlighted) belongs in the first slice.
 2. Level count, *N*, threshold, shading and collapse width, tuned on real volumes.
-3. Wall values, after measurement.
 
 The proposed sequence is in [Segment D](#segment-d--look-before-syncing).

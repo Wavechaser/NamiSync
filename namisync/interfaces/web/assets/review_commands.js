@@ -11,7 +11,7 @@ import {
   admissionUncertain, bindReview, closeBlocksRead, closeHoldsReview, closePending, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen,
   executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
-  planCommandRecovery, sessionState as taskSessionState, shownFunction,
+  isBrowseScan, planCommandRecovery, sessionState as taskSessionState, shownFunction,
 } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
 import { cause } from "./causes.js";
@@ -1161,7 +1161,7 @@ export function createReviewCommands({
   }
 
   async function requestReviewRead(surface, task, reason) {
-    if (task?.snapshot.restoreState === "opening" || task?.snapshot.taskKind === "comparison") return "refused";
+    if (task?.snapshot.restoreState === "opening" || isBrowseScan(task?.snapshot.taskKind)) return "refused";
     if (!task || tasks.get(task.id) !== task) return "refused";
     if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeBlocksRead(task)) return "deferred";
     const gate = surface.gate(task, reason);

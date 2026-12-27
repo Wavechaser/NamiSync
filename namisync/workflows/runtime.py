@@ -173,9 +173,10 @@ from namisync.modules.executor import (
 )
 from namisync.modules.planner import plan, snapshot_plan_options
 from namisync.modules.preflight import LocalObservationFileSystem, observe, preflight
-from namisync.modules.scanner import NativeScannerBackend, WalkingScanner
+from namisync.modules.scanner import NativeScannerBackend, WalkingScanner, storage_root
 from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_copy
 
+from .storage import StorageCheckpoint, StorageInvocation, StorageLocationUnavailable, StorageRequest, StorageSnapshot
 from .comparison import (
     COMPARISON_KIND, AdoptionResult, AdoptionReview, AdoptionSelection, ComparisonCheckpoint,
     ComparisonInvocation, ComparisonRequest, ComparisonSnapshot, review_adoption,
@@ -684,6 +685,7 @@ class LocalWorkflowRuntime:
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
         self._comparisons: dict[str, ComparisonSnapshot] = {}
+        self._storage: dict[str, StorageSnapshot] = {}
         self._adoptions: dict[str, tuple[str, AdoptionSelection]] = {}
         self._inventory_details: dict[str, InventoryDetails] = {}
         self._execution_started: dict[str, datetime] = {}
@@ -2678,6 +2680,37 @@ class LocalWorkflowRuntime:
             raise TypeError("integrity requires an IntegrityWorkflowRequest checkpoint")
         return settle_failed_integrity(checkpoint, disposition, failure)
 
+    def prepare_storage(self, request: object) -> WorkflowPreparation:
+        self._require_open()
+        if type(request) is not StorageRequest:
+            raise TypeError("storage requires StorageRequest")
+        try:
+            root = storage_root(request.path)
+        except (OSError, ValueError) as error:
+            raise StorageLocationUnavailable(
+                "Choose an available local folder or drive. Network locations aren’t supported."
+            ) from error
+        key = _volume_resource_key(root.authority.expected_volume_id)
+        return WorkflowPreparation(StorageCheckpoint(request, root), (("volume", key),))
+
+    def open_storage(self, checkpoint: object) -> StorageInvocation:
+        self._require_open()
+        if type(checkpoint) is not StorageCheckpoint:
+            raise TypeError("storage requires StorageCheckpoint")
+        return StorageInvocation(checkpoint, self._save_storage)
+
+    def _save_storage(self, request_id: str, snapshot: StorageSnapshot) -> None:
+        with self._lock:
+            self._storage[request_id] = snapshot
+
+    def get_storage(self, request_id: str) -> StorageSnapshot:
+        with self._lock:
+            return self._storage[request_id]
+
+    def drop_storage(self, request_id: str) -> None:
+        with self._lock:
+            self._storage.pop(request_id, None)
+
     def prepare_comparison(self, request: object) -> WorkflowPreparation:
         self._require_open()
         if type(request) is not ComparisonRequest:
@@ -4037,6 +4070,7 @@ class LocalWorkflowRuntime:
                 self._retained_execution_reviews.clear()
                 self._retained_inventory_integrity.clear()
                 self._comparisons.clear()
+                self._storage.clear()
                 self._adoptions.clear()
                 self._inventory_details.clear()
                 self._execution_started.clear()

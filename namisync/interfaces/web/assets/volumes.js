@@ -18,14 +18,23 @@ function capacity(bytes) {
   return `${Number(value.toPrecision(3))} ${units[index]}`;
 }
 
-function decorateRow(row, drive, kept) {
+function decorateRow(row, drive, kept, scan, editable) {
+  const name = kept ? row.children[0].children[0] : button("", "nami-button nami-button--clear");
+  name.disabled = !editable || drive.state === "no-disc" || drive.state === "not-ready";
+  if (!kept) {
+    name.dataset.rowAction = "";
+    const cell = element("div");
+    cell.append(name);
+    row.append(cell);
+    name.addEventListener("click", () => scan(drive.letter + ":\\"));
+  }
   // A poll often comes back before the bar has even slid into view.
   if (kept && drive.state === "reading" && row.dataset.state === "reading") return;
   row.dataset.state = drive.state;
-  if (kept) row.replaceChildren();
-  const name = element("div");
+  // Keep the first cell attached during polling so its button keeps keyboard focus.
+  while (row.children.length > 1) row.children[1].remove();
   renderFilesystemText(name, `${drive.letter}:  ${drive.label ?? "Unknown"}`);
-  name.title = name.textContent;
+  name.title = name.ariaLabel = "Scan " + name.textContent;
   const space = element("div", "nami-volumes__space");
   const reading = drive.state === "reading";
   const known = drive.free != null;
@@ -48,7 +57,7 @@ function decorateRow(row, drive, kept) {
     paintProgress(bar, { value, indeterminate: reading });
     space.append(bar);
   }
-  row.append(name, space);
+  row.append(space);
   for (const field of ["medium", "connection", "filesystem"]) {
     const cell = element("div");
     renderFilesystemText(cell, drive[field] ?? "Unknown");
@@ -66,15 +75,17 @@ function compare(left, right, { sortColumn, sortDirection }) {
   return sortDirection === "ascending" ? order : -order;
 }
 
-export function createVolumeTable(readVolumes) {
+export function createVolumeTable(readVolumes, scan) {
   const { table, body, headerRow, viewport } = pageTable("Volumes", [], "nami-volumes");
   const refresh = button("Refresh", "nami-button nami-button--clear", "arrow-clockwise");
   refresh.ariaLabel = "Refresh volumes";
   const status = element("span", "nami-field__hint");
   status.setAttribute("role", "status");
   const tools = element("div", "nami-setup__primary-options");
-  tools.append(refresh, status);
-  const rows = createTree(body, { mode: "flat", rowKey: drive => drive.letter, decorateRow }, 36);
+  tools.append(refresh, element("span", "nami-field__hint", "Select a drive to scan it."), status);
+  let editable = false;
+  const rows = createTree(body, { mode: "row-action", rowKey: drive => drive.letter,
+    decorateRow: (row, drive, kept) => decorateRow(row, drive, kept, scan, editable) }, 36);
   let sort = { sortColumn: "path", sortDirection: "ascending" };
   let volumes = [];
   const header = createTableHeader(headerRow, table,
@@ -123,8 +134,10 @@ export function createVolumeTable(readVolumes) {
   refresh.addEventListener("click", reload);
   return {
     tools, viewport, suspend,
-    show(model) {
-      if (owner === model) return;
+    show(model, enabled) {
+      if (owner === model && editable === enabled) return;
+      editable = enabled;
+      if (owner === model) return paint();
       owner = model;
       volumes = [];
       paint();

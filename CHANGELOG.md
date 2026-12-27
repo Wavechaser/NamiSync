@@ -23,6 +23,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Inspect local folder and drive totals in Storage (2026-12-27)
+
+Browse now scans a local folder or drive and shows subtree totals alongside
+the focused folder's files. Sort by size, enter a folder, rescan it or send
+its path to Compare folders. Large listings group other files in one row.
+Storage marks unreadable areas and keeps Inventory, History and recents
+unchanged. Listing sizes may lag writes, particularly through hard links.
+
 #### Measure disk usage before building Storage (2026-12-27)
 
 Compared two metadata walks of F: and modeled directory and file retention.

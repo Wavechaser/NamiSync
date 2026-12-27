@@ -510,6 +510,16 @@ def _derive_visible_sequence_from_validated(
     return sequence
 
 
+def visible_window_range(total: int, offset: int, limit: int) -> range:
+    """The shared row window for tree and flat views."""
+    _require_exact_nonnegative_int(offset, "offset")
+    if type(limit) is not int:
+        raise TypeError("limit must be an integer")
+    if not 1 <= limit <= _MAX_WINDOW_ROWS:
+        raise ValueError("limit must be from 1 through 256")
+    return range(min(offset, total), min(offset + limit, total))
+
+
 def window_visible_sequence(
     sequence: VisibleSequence[_VisibleNodeT],
     *,
@@ -520,16 +530,9 @@ def window_visible_sequence(
 
     if type(sequence) is not VisibleSequence:
         raise TypeError("sequence must be a VisibleSequence")
-    _require_exact_nonnegative_int(offset, "offset")
-    if type(limit) is not int:
-        raise TypeError("limit must be an integer")
-    if not 1 <= limit <= _MAX_WINDOW_ROWS:
-        raise ValueError("limit must be from 1 through 256")
-
     total = len(sequence.visible_source_positions)
-    stop = min(offset + limit, total)
     rows: list[VisibleWindowRow[_VisibleNodeT]] = []
-    for visible_index in range(min(offset, total), stop):
+    for visible_index in visible_window_range(total, offset, limit):
         source_position = sequence.visible_source_positions[visible_index]
         node = sequence.nodes[source_position]
         parent_source = node.parent_index

@@ -27,7 +27,7 @@ from namisync.workflows.views import operation_result_view
 
 
 CHECKS = ("baseline", "verify", "rebaseline")
-KINDS = ("sync-plan", "comparison", "inventory", "sync-execution", *CHECKS)
+KINDS = ("sync-plan", "comparison", "storage", "inventory", "sync-execution", *CHECKS)
 # Name: status, canceled. The last two are executions whose verification was canceled.
 ENDINGS = {
     "completed": (SessionState.COMPLETED, False),

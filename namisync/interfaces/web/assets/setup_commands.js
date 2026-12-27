@@ -1,12 +1,13 @@
 import {
   admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs, readVolumes,
+  getStorageWindow, openStorageView, startStorage, updateStorageView,
   commitAdoption, comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, reviewAdoption, updateComparisonView,
   openSavedTask, readSetup, replaceTask, startComparison, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
 import {
   closeHoldsReview, executionSaveUncertain, inventoryAction, planCommand, predecessor, replacement, startRecovery,
-  canOpenSavedTask, sessionReleased, sessionState as taskSessionState,
+  canOpenSavedTask, isBrowseScan, sessionReleased, sessionState as taskSessionState,
 } from "./task_record.js";
 import { keptNotice, restartOffers, restoredGuidance, startAgainNotice } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
@@ -44,7 +45,7 @@ export function createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   createTaskShell, currentBlankTask, removalToken, reconcileCreation, bulkControlRunning,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
-  capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement, stopComparison,
+  capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement, stopBrowseScan,
 }) {
   let defaultSetup = null;
   let defaultRead = null;
@@ -228,7 +229,7 @@ export function createSetupCommands({
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
     const batchBlockReason = batchTaskBlockReason(task.id);
     const restored = !form.draft && task.snapshot.restoreState != null && task.snapshot.restoreState !== "check";
-    const replaced = (restored || form.setup.task_kind === "comparison") && replacedBy(task) !== null;
+    const replaced = (restored || isBrowseScan(form.setup.task_kind)) && replacedBy(task) !== null;
     return Object.freeze({
       replaced,
       restored: restored ? {
@@ -323,15 +324,17 @@ export function createSetupCommands({
     });
     const inventory = snapshot.task_kind === "inventory";
     const comparison = snapshot.task_kind === "comparison";
+    const storage = snapshot.task_kind === "storage";
     return {
       setup: { ...snapshot, recents },
       options: snapshot.options === null ? null : cloneOptions(snapshot.options),
       source: root(inventory ? snapshot.root : snapshot.source),
       target: root(snapshot.target),
       editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
-      mode: comparison ? "browse" : inventory ? "inventory" : "sync-plan",
+      mode: comparison || storage ? "browse" : inventory ? "inventory" : "sync-plan",
       browse: { a: comparison ? snapshot.source.display : "", b: comparison ? snapshot.target.display : "",
-        record: comparison && snapshot.record, storage: "", home: !comparison, actionMessage: null },
+        record: comparison && snapshot.record, storage: storage ? snapshot.root.display : "",
+        home: !comparison && !storage, actionMessage: null },
       revision: 0,
       attempt: null,
       actionMessage: null,
@@ -344,6 +347,9 @@ export function createSetupCommands({
     };
   }
 
+  // A replacement gets the other card's draft, never the previous snapshot or navigation.
+  const browseDrafts = new WeakMap();
+
   async function loadTaskSetup(task) {
     if (task === undefined || tasks.get(task.id) !== task) return;
     const revision = task.attempts.start.setupRead.renew();
@@ -353,7 +359,7 @@ export function createSetupCommands({
       const recovered = task.causes.error?.code === "setup_unreadable";
       if (recovered) task.causes.error = null;
       const retained = task.attempts.start.form;
-      if (retained?.setup.task_kind === "comparison") return;
+      if (isBrowseScan(retained?.setup.task_kind)) return;
       if (retained?.attempt != null) {
         if (recovered) renderTasks();
         return;
@@ -371,8 +377,11 @@ export function createSetupCommands({
           defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
         );
       }
-      if (result.snapshot.task_kind === "comparison" && retained) {
-        task.attempts.start.form.browse.storage = retained.browse.storage;
+      const draft = browseDrafts.get(task) ?? retained?.browse;
+      if (isBrowseScan(result.snapshot.task_kind) && draft) {
+        const {a, b, record, storage} = draft;
+        Object.assign(task.attempts.start.form.browse, result.snapshot.task_kind === "storage" ? {a, b, record} : {storage});
+        browseDrafts.delete(task);
       }
       applyEntry(task);
       renderTasks();
@@ -756,7 +765,7 @@ export function createSetupCommands({
 
   function browseHome(home) {
     const form = currentForm();
-    if (form?.setup.task_kind !== "comparison" || form.browse.adopting) return;
+    if (!isBrowseScan(form?.setup.task_kind) || form.browse.adopting) return;
     form.browse.home = home;
     form.revision += 1;
     renderTasks();
@@ -770,31 +779,45 @@ export function createSetupCommands({
     editBrowse("a", b);
   }
 
-  async function compare(rescan = false) {
+  function compare(rescan = false) {
+    const form = currentForm();
+    const {a, b, record} = rescan
+      ? {a: form.setup.source.display, b: form.setup.target.display, record: form.setup.record}
+      : form.browse;
+    if (a && b) return submitBrowse({kind:"comparison", a, b, record});
+  }
+
+  function scanStorage(path = currentForm().browse.storage) {
+    if (path) return submitBrowse({kind:"storage", path});
+  }
+
+  function startBrowse(task, sessionId, scan, delayed) {
+    return scan.kind === "storage" ? startStorage(task.id, sessionId, scan.path, delayed)
+      : startComparison(task.id, sessionId, scan.a, scan.b, scan.record, delayed);
+  }
+
+  async function submitBrowse(scan) {
     const task = currentTask();
     const form = currentForm();
     if (form?.mode !== "browse" || form.browse.adopting) return;
     if (form.attempt !== null) return retryFormAttempt(form, form.attempt.kind);
-    if (blocked(task, "comparison")) return;
-    const {a, b} = rescan ? {a: form.setup.source.display, b: form.setup.target.display} : form.browse;
-    const record = rescan ? form.setup.record : form.browse.record;
-    if (!a || !b) return;
+    if (blocked(task, scan.kind)) return;
     form.browse.actionMessage = null;
     if (task.snapshot.taskKind === null) {
-      const attempt = beginFormAttempt(task, form, "comparison");
-      if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startComparison(task.id, null, a, b, record, delayed));
+      const attempt = beginFormAttempt(task, form, scan.kind);
+      if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startBrowse(task, null, scan, delayed));
       return;
     }
-    if (task.snapshot.taskKind !== "comparison" || replacedBy(task) !== null) return;
+    if (!isBrowseScan(task.snapshot.taskKind) || replacedBy(task) !== null) return;
     const attempt = beginFormAttempt(task, form, "replace");
     if (!attempt) return;
-    attempt.comparison = {a, b, record};
+    attempt.scan = scan;
     attempt.view = nav.view.token;
     if (!sessionReleased(task)) {
       attempt.waiting = attempt.dispatched = true;
       renderTasks();
       if (taskSessionState(task) === "active") {
-        await stopComparison(task);
+        await stopBrowseScan(task);
         if (currentFormAttempt(task, form, attempt) && task.attempts.stop?.refusal && attempt.waiting) {
           form.attempt = null;
           form.browse.actionMessage = task.attempts.stop.refusal;
@@ -806,7 +829,7 @@ export function createSetupCommands({
     await sendReplacement(task, attempt, null, null);
   }
 
-  function resumeComparison(task) {
+  function resumeBrowseScan(task) {
     const attempt = replacement(task);
     if (attempt?.waiting && sessionReleased(task) && !closeHoldsReview(task)) {
       attempt.waiting = false;
@@ -1261,12 +1284,12 @@ export function createSetupCommands({
       if (error instanceof StartPlanUncertainError) {
         attempt.running = false;
         renderTasks();
-        if (attempt.kind === "comparison") await refreshTaskList();
+        if (isBrowseScan(attempt.kind)) await refreshTaskList();
         return;
       }
       form.attempt = null;
-      if (attempt.kind === "comparison") {
-        form.browse.actionMessage = taskStartFailureMessage(error, "compare_refused");
+      if (isBrowseScan(attempt.kind)) {
+        form.browse.actionMessage = taskStartFailureMessage(error, attempt.kind === "storage" ? "storage_refused" : "compare_refused");
         renderTasks();
         return;
       }
@@ -1342,7 +1365,7 @@ export function createSetupCommands({
     const { form } = task.attempts.start;
     const owned = () => currentFormAttempt(task, form, attempt);
     const requestToken = capacity();
-    if (!attempt.comparison) attempt.view = nav.view.token;
+    if (!attempt.scan) attempt.view = nav.view.token;
     attempt.dispatched = true;
     renderTasks();
     let result;
@@ -1352,9 +1375,8 @@ export function createSetupCommands({
         attempt.recovery = recovery;
         renderTasks();
       };
-      result = attempt.comparison
-        ? await startComparison(task.id, attempt.sessionId, attempt.comparison.a, attempt.comparison.b,
-          attempt.comparison.record, delayed)
+      result = attempt.scan
+        ? await startBrowse(task, attempt.sessionId, attempt.scan, delayed)
         : await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, delayed);
     } catch (error) {
       const uncertain = error instanceof StartPlanUncertainError;
@@ -1383,7 +1405,7 @@ export function createSetupCommands({
       return;
     }
     if (!owned()) return;
-    adoptTaskStart(result, task.snapshot.taskKind, undefined, { task_id: task.id, run_token: null, kept: null });
+    adoptTaskStart(result, attempt.scan?.kind ?? task.snapshot.taskKind, undefined, { task_id: task.id, run_token: null, kept: null });
     standAfter(task, tasks.get(result.task_id));
     settleReplacements();
     renderTasks();
@@ -1463,7 +1485,7 @@ export function createSetupCommands({
       task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED, true)
         : code === "ledger_restored" ? cause("replace_ledger_restored")
         : START_ADMISSION_REFUSALS.has(code) ? cause(code)
-        : attempt.comparison ? cause("compare_refused")
+        : attempt.scan ? cause(attempt.scan.kind === "storage" ? "storage_refused" : "compare_refused")
         : opened !== null ? cause("replace_draft_refused")
         : folders ? cause("replace_folders") : REPLACE_REFUSED;
     }
@@ -1477,15 +1499,20 @@ export function createSetupCommands({
   function settleReplacements() {
     for (const task of [...tasks.values()]) {
       const form = task.attempts.start.form;
-      if (form?.attempt?.kind === "comparison" && !form.attempt.running) {
+      if (isBrowseScan(form?.attempt?.kind) && !form.attempt.running) {
+        const kind = form.attempt.kind;
         form.attempt = null;
-        if (task.snapshot.taskKind === null) form.browse.actionMessage = cause("compare_refused");
+        if (task.snapshot.taskKind === null) form.browse.actionMessage = cause(kind === "storage" ? "storage_refused" : "compare_refused");
         else void loadTaskSetup(task);
       }
       const attempt = replacement(task);
       if (attempt === null || !attempt.dispatched || attempt.waiting) continue;
       const child = replacedBy(task);
       if (child !== null) {
+        if (attempt.scan) {
+          const {a, b, record, storage} = form.browse;
+          browseDrafts.set(child, {a, b, record, storage});
+        }
         task.attempts.start.form.attempt = null;
         if (nav.view.token === attempt.view) selectTask(child.id);
       } else if (!attempt.running) {
@@ -1651,9 +1678,10 @@ export function createSetupCommands({
     haltBatch, resumeBatch, batchControl, batchPausedMessage, closeBatch,
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
-    resumeComparison,
+    resumeBrowseScan,
     setupCallbacks: {
-      readVolumes, editBrowse, pickBrowse, swapBrowse, compare, browseHome, renderTasks,
+      readVolumes, editBrowse, pickBrowse, swapBrowse, compare, scanStorage, browseHome, renderTasks,
+      getStorageWindow, openStorageView, updateStorageView,
       commitAdoption, comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, reviewAdoption, updateComparisonView,
       onEdit: editLocation,
       onValidate: validateLocation,

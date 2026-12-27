@@ -248,7 +248,11 @@ Inventory, the rail's Pause all and Resume all, Open anyway after a
 process dies loading a saved execution, Resume verification on a reopened
 Sync task, closing the window during a restore, staying open then confirming
 exit with a scan and a held execution, Setup, the three-launch Presets journey, the keyboard
-tree, and the component gallery.
+tree, Browse Setup, comparison, Storage and the component gallery.
+The installed Storage journey checks both window sizes, forced colors,
+keyboard travel, double-click, sorting, handoff to Compare folder and
+snapshot replacement on isolated folders. Scanner and workflow fixtures
+cover whole-volume accounting without enumerating a user's drive.
 Invoking pytest with the marker alone still creates windows on the caller's
 desktop. This route was exercised in a signed-in interactive session. The
 ordinary non-headed default is unchanged.

@@ -1,0 +1,158 @@
+"""A single flat window over snapshot folders and the current listing."""
+
+from dataclasses import dataclass
+from threading import BoundedSemaphore, Lock, Thread
+
+from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
+from namisync.workflows import StorageSnapshot
+from namisync.workflows.views import checked_path_key
+
+from .review_view import next_revision
+from .visible_sequence import visible_window_range
+
+
+COLUMNS = ("filename", "size", "modified", "contents")
+# A stuck native read can outlive its tab. Bound those workers across replacements.
+_READS = BoundedSemaphore(TASK_EFFECT_CAPACITY)
+
+
+def _listing(snapshot, index):
+    result = []
+
+    def read():
+        try:
+            result.append(snapshot.listing(index))
+        finally:
+            _READS.release()
+
+    if _READS.acquire(blocking=False):
+        worker = Thread(target=read, daemon=True, name="storage-listing")
+        try:
+            worker.start()
+        except RuntimeError:
+            _READS.release()
+            raise
+        worker.join(4)
+        if not worker.is_alive() and result:
+            return result[0]
+    return snapshot.unavailable_listing(index)
+
+
+def _id(index):
+    return f"node-{index:032x}"
+
+
+def _number(value):
+    return None if value is None else str(value)
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    index: int
+    kind: str
+    name: str
+    size: int | None
+    modified: int | None = None
+    files: int = 0
+    folders: int = 0
+    owned: bool = False
+    cloud: bool = False
+    unread: bool = False
+
+    def value(self, column):
+        if column == "contents":
+            return self.files + self.folders if self.kind == "folder" and self.size is not None else None
+        return self.size if column == "size" else self.modified
+
+    def wire(self, position, total):
+        return {
+            "node_id": _id(self.index), "display": self.name, "depth": 0,
+            "is_container": self.kind == "folder", "visible_index": position,
+            "parent_visible_index": None, "first_child_visible_index": None,
+            "position_in_set": position + 1, "set_size": total, "expanded": None,
+            "kind": self.kind, "size": _number(self.size), "modified": _number(self.modified),
+            "files": self.files, "folders": self.folders, "owned": self.owned,
+            "cloud": self.cloud, "unread": self.unread,
+        }
+
+
+class StorageReview:
+    def __init__(self, snapshot: StorageSnapshot):
+        self.snapshot = snapshot
+        self.lock = Lock()
+        self.revision = 0
+        self.focus = None
+
+    def _show(self, index, column, direction):
+        snapshot = self.snapshot
+        listing = self.listing if index == self.focus else _listing(snapshot, index)
+        if listing.limited:
+            column, direction = "size", "descending"
+        rows = []
+        for i in listing.children:
+            d = snapshot.folders[i]
+            rows.append(_Row(i, "folder", d.name, d.size, d.modified, d.files, d.folders,
+                             d.owned, d.cloud, d.unread))
+        start = len(snapshot.folders)
+        for i, f in enumerate(listing.files, start):
+            rows.append(_Row(i, "file", f.name, f.size, f.modified, owned=f.owned,
+                             cloud=f.cloud, unread=f.size is None))
+        descending = direction == "descending"
+        rows.sort(key=lambda row: (checked_path_key(row.name), row.name),
+                  reverse=column == "filename" and descending)
+        if column == "filename":
+            rows.sort(key=lambda row: row.kind != "folder")
+        else:
+            def key(row):
+                value = row.value(column)
+                return value is None, -value if descending and value is not None else value
+
+            rows.sort(key=key)
+        if listing.omitted_files:
+            rows.append(_Row(start + len(listing.files), "omitted", "Other files",
+                             listing.omitted_bytes, files=listing.omitted_files))
+        if index == 0 and snapshot.volume:
+            rows.append(_Row(start + len(listing.files) + 1, "remainder", "Not scanned", snapshot.remainder))
+        self.focus, self.listing, self.rows = index, listing, rows
+        self.column, self.direction = column, direction
+
+    def summary(self):
+        if self.focus is None:
+            self._show(0, "filename", "ascending")
+        crumbs = []
+        i = self.focus
+        while i:
+            d = self.snapshot.folders[i]
+            crumbs.append({"node_id": _id(i), "name": d.name})
+            i = d.parent
+        folder = self.snapshot.folders[self.focus]
+        volume = self.focus == 0 and self.snapshot.volume
+        return {
+            "view_revision": self.revision, "sort_column": self.column, "sort_direction": self.direction,
+            "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
+            "folders": folder.folders, "size": _number(folder.size), "volume": volume,
+            "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
+            "limited": self.listing.limited, "unavailable": self.listing.unavailable, "unread": folder.unread,
+        }
+
+    def update(self, *, expected_revision, sort_column, sort_direction, focus_node_id):
+        if expected_revision == self.revision:
+            index = 0 if focus_node_id is None else int(focus_node_id[5:], 16)
+            if index >= len(self.snapshot.folders):
+                raise ValueError("Storage folder is unavailable")
+            revision = next_revision(self.revision)
+            self._show(index, sort_column, sort_direction)
+            self.revision = revision
+        return self.summary()
+
+    def window(self, *, expected_revision, offset, limit, anchor_node_id):
+        if self.focus is None or expected_revision != self.revision:
+            raise ValueError("Storage view changed")
+        total = len(self.rows)
+        anchor = None
+        if anchor_node_id is not None:
+            index = int(anchor_node_id[5:], 16)
+            anchor = next((i for i, row in enumerate(self.rows) if row.index == index), None)
+        rows = [self.rows[i].wire(i, total) for i in visible_window_range(total, offset, limit)]
+        return {"view_revision": self.revision, "offset": offset, "total": total, "rows": rows,
+                "anchor_node_id": anchor_node_id, "anchor_visible_index": anchor}

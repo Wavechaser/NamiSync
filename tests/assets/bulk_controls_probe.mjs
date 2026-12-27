@@ -78,11 +78,16 @@ if (process.argv[3] === "rail") {
   }
   renderBulk([live({})]);
   assert.ok(!cardTexts().some(text => /another NamiSync process/i.test(text)));
-  for (const sessionKind of ["inventory", "sync-plan"]) {
-    const queued = taskWith(live({}), { sessionKind, taskKind: sessionKind === "inventory" ? "inventory" : "sync",
+  for (const sessionKind of ["inventory", "sync-plan", "comparison", "storage"]) {
+    const queued = taskWith(live({}), { sessionKind, taskKind: sessionKind,
       executionExists: false });
     assert.equal(taskStatusDigest(queued).title, "Waiting to start", `a queued ${sessionKind} does not read as active`);
     assert.equal(taskStatusDigest(queued).progress.indeterminate, false, "a waiting task shows no activity");
+  }
+  for (const [state, enabled] of [["pending", [true, false, true]], ["paused", [false, true, true]], ["running", [false, false, true]]]) {
+    const scan = live({ lifecycle_state: state, session_progress: state === "running" ? "started" : "none", can_pause:false });
+    renderBulk([taskWith(scan, {sessionKind:"storage", taskKind:"storage", executionExists:false})]);
+    assert.deepEqual([usable(pauseAll), usable(resumeAll), usable(stopAll)], enabled, "Storage " + state);
   }
   renderBulk([live({ lifecycle_state: "running" })]);
   assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, false],

@@ -63,6 +63,10 @@ const COMMAND_POLICY_JSON = `{
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "start_comparison": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "start_storage": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "open_storage_view": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "update_storage_view": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "get_storage_window": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "comparison_blocker": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "open_comparison_view": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "update_comparison_view": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
@@ -181,10 +185,11 @@ const SESSION_LIFECYCLE_STATES = Object.freeze([
   "interrupted",
   ...TERMINAL_STATES,
 ]);
-const TASK_KINDS = Object.freeze(["sync-plan", "inventory", "comparison"]);
+const TASK_KINDS = Object.freeze(["sync-plan", "inventory", "comparison", "storage"]);
 const TASK_SESSION_PAUSE_SUPPORT = Object.freeze({
   "sync-plan": false,
   "comparison": false,
+  "storage": false,
   inventory: false,
   "sync-execution": true,
   baseline: true,
@@ -520,6 +525,14 @@ export function startComparison(taskId, sessionId, a, b, record, onDelayed = nul
       || !isBoundedPath(a) || !isBoundedPath(b) || typeof record !== "boolean") throw new TypeError("Invalid comparison");
   return submitStart(Object.freeze({task_id: taskId, session_id: sessionId, command_id: mintId(), a, b, record}),
     "start_comparison", START_PLAN_TIMEOUT_MS, onDelayed);
+}
+
+export function startStorage(taskId, sessionId, path, onDelayed = null) {
+  requireTaskId(taskId, "startStorage");
+  if ((sessionId !== null && (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)))
+      || !isBoundedPath(path) || path.includes("\0")) throw new TypeError("Invalid storage path");
+  return submitStart(Object.freeze({task_id: taskId, session_id: sessionId, command_id: mintId(), path}),
+    "start_storage", START_PLAN_TIMEOUT_MS, onDelayed);
 }
 
 export function startInventory(taskId, rootId, onDelayed = null) {
@@ -868,7 +881,7 @@ function submitStart(payload, command, timeoutMs, onDelayed = null) {
   const validateResult = (value) => (
     validateStartPlanResult(value)
     && (!["refresh_inventory", "start_inventory_integrity"].includes(command) || value.request_id !== payload.request_id)
-    && (command === "plan_again" || (command === "start_comparison" && payload.session_id !== null)
+    && (command === "plan_again" || (["start_comparison", "start_storage"].includes(command) && payload.session_id !== null)
       ? value.task_id !== payload.task_id
       : value.task_id === payload.task_id)
   );
@@ -891,6 +904,53 @@ async function inventoryRead(command, payload, validate) {
 const COMPARISON_COLUMNS = ["filename", "status", "a-size", "b-size", "a-modified", "b-modified"];
 const COMPARISON_FILTERS = new Set(["differences", "only-a", "only-b"]);
 const COMPARISON_STATES = ["same", "only-a", "only-b", "case", "case-differs", "differs", "unreadable", "type"];
+
+const storageBytes = value => value === null || isScalar64(value);
+const storageSort = (column, direction) => ["filename", "size", "modified", "contents"].includes(column)
+  && ["ascending", "descending"].includes(direction);
+
+function storageSummary(value) {
+  return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
+    "folders", "size", "volume", "used", "changed", "unavailable", "limited", "unread"])
+    && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
+    && [value.volume, value.changed, value.unavailable, value.limited, value.unread].every(v => typeof v === "boolean")
+    && storageBytes(value.size) && storageBytes(value.used) && (value.volume || value.used === null)
+    && storageSort(value.sort_column, value.sort_direction)
+    && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
+    && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
+      && isNodeId(item.node_id) && isBoundedPath(item.name) && !/[\\/\0]/.test(item.name)
+      && ![".", ".."].includes(item.name));
+}
+
+export function openStorageView(taskId) {
+  requireTaskId(taskId, "openStorageView");
+  return inventoryRead("open_storage_view", {task_id: taskId}, storageSummary);
+}
+
+export function updateStorageView(taskId, revision, view, focus) {
+  requireTaskId(taskId, "updateStorageView");
+  if (!isNonnegativeInteger(revision) || !(focus === null || isNodeId(focus))
+      || !storageSort(view?.sortColumn, view?.sortDirection)) throw new TypeError("Invalid storage view");
+  return dispatchAttempt("update_storage_view", Object.freeze({task_id: taskId, expected_revision: revision,
+    sort_column: view.sortColumn, sort_direction: view.sortDirection, focus_node_id: focus}),
+    storageSummary, PLAN_VIEW_TIMEOUT_MS, false);
+}
+
+function storageRow(row, index, total) {
+  return isExactObject(row, ["node_id", "display", "depth", "is_container", "visible_index", "parent_visible_index",
+    "first_child_visible_index", "position_in_set", "set_size", "expanded", "kind", "size", "modified", "files",
+    "folders", "owned", "cloud", "unread"]) && isNodeId(row.node_id) && isBoundedPath(row.display)
+    && row.depth === 0 && row.visible_index === index && row.position_in_set === index + 1 && row.set_size === total
+    && row.parent_visible_index === null && row.first_child_visible_index === null && row.expanded === null
+    && ["folder", "file", "omitted", "remainder"].includes(row.kind) && row.is_container === (row.kind === "folder")
+    && storageBytes(row.size) && (row.modified === null || isScalar64(row.modified))
+    && [row.files, row.folders].every(isNonnegativeInteger)
+    && [row.owned, row.cloud, row.unread].every(v => typeof v === "boolean");
+}
+
+export function getStorageWindow(taskId, revision, offset, limit, anchor = null) {
+  return browseWindow("get_storage_window", storageRow, taskId, revision, offset, limit, anchor);
+}
 
 function comparisonSummary(value) {
   return isExactObject(value, ["view_revision", "search_query", "filters", "sort_column", "sort_direction",
@@ -980,17 +1040,21 @@ function comparisonRow(row, index, total) {
 }
 
 export function getComparisonWindow(taskId, revision, offset, limit, anchor = null) {
-  requireTaskId(taskId, "getComparisonWindow");
+  return browseWindow("get_comparison_window", comparisonRow, taskId, revision, offset, limit, anchor);
+}
+
+function browseWindow(command, validateRow, taskId, revision, offset, limit, anchor) {
+  requireTaskId(taskId, command);
   if (![revision, offset, limit].every(isNonnegativeInteger) || limit < 1 || limit > 256
-      || !(anchor === null || isNodeId(anchor))) throw new TypeError("Invalid comparison window");
-  return inventoryRead("get_comparison_window", {task_id: taskId, expected_revision: revision,
+      || !(anchor === null || isNodeId(anchor))) throw new TypeError("Invalid Browse window");
+  return inventoryRead(command, {task_id: taskId, expected_revision: revision,
     offset, limit, anchor_node_id: anchor}, value => isExactObject(value,
     ["view_revision", "offset", "total", "rows", "anchor_node_id", "anchor_visible_index"])
     && value.view_revision === revision && value.offset === offset && value.anchor_node_id === anchor
     && isNonnegativeInteger(value.total) && (value.anchor_visible_index === null || anchor !== null
       && isNonnegativeInteger(value.anchor_visible_index) && value.anchor_visible_index < value.total)
     && Array.isArray(value.rows) && value.rows.length === Math.max(0, Math.min(limit, value.total - offset))
-    && value.rows.every((row, i) => comparisonRow(row, offset + i, value.total)));
+    && value.rows.every((row, i) => validateRow(row, offset + i, value.total)));
 }
 
 export function getComparisonDetail(taskId, revision, nodeId) {
@@ -3145,7 +3209,7 @@ function validateSetupSnapshot(value) {
     return typeof value.record === "boolean" && value.source !== null && value.target !== null && value.root === null
       && value.options === null && value.plan_again === null && !value.can_edit;
   }
-  if (value.task_kind === "inventory") {
+  if (value.task_kind === "inventory" || value.task_kind === "storage" && !value.can_edit) {
     return value.source === null && value.target === null && value.root !== null
       && value.options === null && value.plan_again === null;
   }
@@ -3256,7 +3320,8 @@ function validateTaskSummary(value) {
       || (typeof value.mismatch_cleared === "boolean" && value.task_kind === "sync-plan")) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     ((value.task_kind === "comparison") === (value.session_kind === "comparison")) &&
-    (value.task_kind !== "comparison" || (value.restore_state === null && !value.check_unanswered
+    ((value.task_kind === "storage") === (value.session_kind === "storage")) &&
+    (!["comparison", "storage"].includes(value.task_kind) || (value.restore_state === null && !value.check_unanswered
       && (!value.scan_unread || value.session_released && value.session_state === "completed"))) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     (value.plan_request_id === null || (typeof value.plan_request_id === "string" && ID_PATTERN.test(value.plan_request_id))) &&

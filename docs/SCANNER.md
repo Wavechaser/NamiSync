@@ -14,6 +14,9 @@ warning is executable. It implements `ChangeSource` and imports only core.
 
 ## Contract
 
+The sync and Inventory contract below is separate from the
+[disk usage walk](#disk-usage-walk).
+
 ```python
 scan(
     root: Root,
@@ -67,11 +70,15 @@ configured-root-chain admission, and no-follow stat classification to core.
 Scanner still owns capability interpretation, scan warning vocabulary, probe
 timing, traversal, and the exact FULL folder-mount exception.
 
-On a volume that advertises stable file identity, Windows directory-entry
-metadata may still omit the inode for an extended-path enumeration. In that
-case only, the walker repeats the metadata-only stat through its backend for the
-exact entry path. This preserves correspondence-qualified move detection
-without opening content or fabricating identity.
+The Sync walk starts with non-following directory-entry metadata. On a
+stable-identity volume, a missing or zero inode triggers the backend's
+`lstat` on that exact path. This read serves two purposes. It recovers the
+file ID for move detection and refreshes metadata such as size and link
+count. Use the whole result. A [hard-link name](PERFORMANCE.md#disk-usage-study)
+can still list its old size after a write through another name has closed.
+If Python starts returning IDs in Windows listings, recheck freshness
+before relying on that change. An ID alone does not establish current size.
+The native hard-link test in `tests/scanner/test_scanner.py` covers this case.
 
 `ScanScope` has three explicit shapes. `FULL` retains the location root plus
 every reachable directory. `PATHS` performs only named-path stats and never
@@ -224,6 +231,41 @@ later binding probes; a binding failure remains `VOLUME_UNAVAILABLE`.
 Built-in ignores use exact names or exact generated-name grammar. `.synctrash`
 is excluded as an owned root; a user filename merely containing `.synctmp-`,
 ending in `.db`, or resembling a checksum sidecar is not excluded.
+
+## Disk usage walk
+
+Storage asks the scanner for a [local drive](CORE.md) or a folder on one.
+Core's local volume-name check rejects UNC, mapped network and substituted
+letters before probing the path. Bind the current volume anchor and identity,
+admit the configured root chain and remember the directory identity where
+the filesystem supports it. The same exact mount exception as a full scan
+applies at the anchor alone. On a drive-wide walk omit the Windows folder
+reported by GetWindowsDirectoryW from both the census and focused listings.
+An explicit folder scan has no such exclusion.
+
+The directory queue doubles as the parent-indexed census. Charge each
+directory before appending it, including the root and unreadable or redirected
+folders. Refuse the first excess over 100,000 without returning a tree.
+Recheck root and ancestor evidence before entering a queued folder. Never
+descend into a reparse directory or revisit a stable directory identity.
+An inaccessible child, enumeration gap or unknown size leaves incomplete
+coverage. A lost root or changed volume invalidates the walk.
+
+Use non-following directory-entry metadata alone for files in both the
+walk and the focused listing. Mixing in per-file `lstat` only on focus
+could report drift that another scan would never clear. Count hard links
+by name and keep logical sizes for files with visible offline or recall
+attributes, even when the file is a reparse point. Directory listings can lag
+closed writes, particularly for hard links
+([measurements](PERFORMANCE.md#disk-usage-study)). Include and label
+directories named `.synctrash` and files matching the exact generated temp
+grammar. The walk keeps no file population.
+
+A [focused listing](WORKFLOWS.md#disk-usage) repeats admission before and
+after enumeration. Check every descendant component for redirection,
+type and available identity, including the focused folder. A refused chain
+or incomplete enumeration yields no live ranking. As with a scoped scan,
+pathname checks cannot prevent replacement after the last probe.
 
 ## Completeness And Scope
 

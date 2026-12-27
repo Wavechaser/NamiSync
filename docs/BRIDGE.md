@@ -972,7 +972,7 @@ enforce this association. The field grants no control over another session.
 
 Sync tasks retain their original `plan_request_id` while `request_id`,
 `session_id` and `session_kind` describe current activity. `TaskSessionKind` is
-`sync-plan`, `sync-execution`, `comparison`, `inventory`, `baseline`, `verify` or `rebaseline`;
+`sync-plan`, `sync-execution`, `comparison`, `storage`, `inventory`, `baseline`, `verify` or `rebaseline`;
 it is null exactly when the session ID is null. Inventory
 tasks have no Plan request. Plan reads resolve original identity, including
 after auxiliary starts; retained Plan summaries identify the original execution.
@@ -1358,10 +1358,24 @@ For [comparison](INTERFACES.md#folder-comparison), `start_comparison`
 takes a command id, task id, session id, literal paths `a` and `b`
 under the path bound above and a required boolean `record`. The switch
 participates in receipt identity. A null session starts the existing shell.
-A released session names the comparison being replaced. The observed
+A released session names the Browse scan being replaced. The observed
 start receipt names a new task only in the replacement case. Never
 repeat the start after transport failure. `comparison_blocker` takes the
 task and session ids and returns one local task id or null.
+
+For [Storage](INTERFACES.md#storage-scans), `start_storage` has the same
+identity, replacement, response and blocker rules. Its only other field
+is the bounded literal `path`. Both task and session kind are `storage`.
+`open_storage_view` takes a task id. `update_storage_view` takes task id,
+expected revision, nullable `focus_node_id` (null for root), `sort_column`
+(filename, size, modified or contents) and `sort_direction` (ascending or
+descending). A stale gesture only returns the current summary. It carries
+revision, sort, breadcrumbs, visible row count, scanned bytes and counts,
+volume flag and used bytes, unread, unavailable, changed and limited flags.
+`get_storage_window` uses the Inventory window request and requires the
+current revision. Its flat rows identify a folder, file, omitted group or
+remainder, with nullable decimal size and modified time, counts and owned,
+cloud and unread flags. Only snapshot folders can be navigation targets.
 
 `open_comparison_view` takes the task id. `update_comparison_view` uses
 the tree gesture and expected revision with a nullable folder node id
@@ -1474,8 +1488,8 @@ an oversized follow-up request.
 `source`, `target`, `root`, `options`, `plan_again` and `can_edit`, plus
 the frozen boolean `record` only for `comparison`. A comparison puts A
 and B in source and target and has no Sync options. A root is null or
-`{display}`, text only: a started task's folders carry no ledger id. Task kind is null, sync-plan, comparison or inventory, and options
-are null or `SetupOptions`. Inventory has only a root and no sync options.
+`{display}`, text only: a started task's folders carry no ledger id. Task kind is null, sync-plan, comparison, storage or inventory, and options
+are null or `SetupOptions`. Inventory and Storage have only a root and no sync options.
 `can_edit` is the desktop's own answer to whether `edit_setup` opens this task's
 Setup, false for a default; the page may only withhold it further. It means only
 that a draft may open, not that the task may be replaced, and it can stay true

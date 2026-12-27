@@ -1,0 +1,203 @@
+"""Storage tasks publish only a completed in-memory census."""
+
+import _winapi
+from contextlib import closing
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from namisync.core.session import Canceled, SessionState
+from namisync.modules import scanner
+from namisync.workflows import (
+    ComparisonRequest, LocalWorkflowRuntime, StorageLocationUnavailable, StorageRequest, disk_scheduling, storage,
+)
+
+
+@pytest.fixture
+def runtime(tmp_path):
+    with closing(LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")) as runtime:
+        yield runtime
+    assert not (tmp_path / "ledger.db").exists()
+    assert not (tmp_path / "history.db").exists()
+
+
+def _scan(runtime, folder):
+    prepared = runtime.prepare_storage(StorageRequest("read", str(folder)))
+    invocation = runtime.open_storage(prepared.checkpoint)
+    assert invocation.snapshot() is prepared.checkpoint
+    result = invocation.run(SimpleNamespace(checkpoint=lambda: None))
+    assert result.status == SessionState.COMPLETED
+    return runtime.get_storage("read")
+
+
+def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
+    trash = tmp_path / ".synctrash"
+    trash.mkdir()
+    (trash / "previous").write_bytes(b"abc")
+    name = "new.synctmp-" + "a" * 32 + "-" + "f" * 32
+    (tmp_path / name).write_bytes(b"de")
+    (tmp_path / "desktop.ini").hardlink_to(tmp_path / name)
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+    compare = runtime.prepare_comparison(ComparisonRequest("pair", str(tmp_path), str(tmp_path)))
+    assert len(prepared.resources) == 1 and prepared.resources == compare.resources
+    monkeypatch.setattr(disk_scheduling, "volume_name", lambda path: path)
+    monkeypatch.setattr(disk_scheduling, "disk_facts", lambda path: (SimpleNamespace(disk_number=32),))
+    monkeypatch.setattr(disk_scheduling, "counts_as_spinning", lambda fact: True)
+    assert disk_scheduling.read_disk_scheduling_keys(prepared.checkpoint) == {("disk", 32)}
+    snapshot = _scan(runtime, tmp_path)
+    assert not snapshot.volume and snapshot.used is None and not snapshot.unread
+    root, child = snapshot.folders
+    assert (root.size, root.files, root.folders, root.direct_files, root.direct_bytes) == (7, 3, 1, 2, 4)
+    assert child.size == 3 and child.owned and snapshot.path(1) == str(trash)
+    first = snapshot.listing(0)
+    assert first.children == (1,) and not first.changed and not first.unavailable
+    assert {f.name: f.owned for f in first.files} == {name: True, "desktop.ini": False}
+    (tmp_path / "extra").write_bytes(b"more")
+    assert snapshot.listing(0).changed and root.size == 7
+    assert not snapshot.listing(1).changed
+    runtime.drop_storage("read")
+    runtime.drop_storage("read")
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+@pytest.mark.parametrize("replacement", ("vanished", "file", "folder", "junction", "root"))
+def test_focused_read_refuses_swapped_ancestor(runtime, tmp_path, replacement, monkeypatch):
+    root = tmp_path / "root"
+    parent = root / "parent"
+    child = parent / "child"
+    child.mkdir(parents=True)
+    (child / "original").write_bytes(b"1234")
+    snapshot = _scan(runtime, root)
+    assert snapshot.listing(2).files[0].name == "original"
+    old = tmp_path / "moved"
+    if replacement == "root":
+        root.rename(old)
+        child.mkdir(parents=True)
+    else:
+        parent.rename(old)
+        if replacement == "junction":
+            _winapi.CreateJunction(str(old), str(parent))
+        elif replacement == "file":
+            parent.touch()
+        elif replacement == "folder":
+            child.mkdir(parents=True)
+    monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", lambda *a: pytest.fail("entered replacement"))
+    assert snapshot.listing(2) == snapshot.unavailable_listing(2)
+    assert snapshot.folders[2].size == 4
+    assert snapshot.listing(1).children == (2,)
+
+
+def test_network_refusal_before_path_admission(runtime, monkeypatch):
+    monkeypatch.setattr(scanner, "admit_root", lambda *a: pytest.fail("network probe"))
+    with pytest.raises(StorageLocationUnavailable, match="local"):
+        runtime.prepare_storage(StorageRequest("read", r"\\server\share"))
+
+
+def test_unreadable_child_rolls_up_coverage_and_keeps_partial_bytes(runtime, tmp_path, monkeypatch):
+    hidden = tmp_path / "parent" / "denied"
+    hidden.mkdir(parents=True)
+    (hidden.parent / "ok").write_bytes(b"abc")
+    original = scanner.NativeScannerBackend.scandir
+
+    def listing(self, path):
+        if path == str(hidden):
+            raise PermissionError
+        return original(self, path)
+
+    monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
+    snapshot = _scan(runtime, tmp_path)
+    assert snapshot.unread and all(folder.unread for folder in snapshot.folders)
+    assert [folder.size for folder in snapshot.folders] == [3, 3, None]
+    assert snapshot.listing(2).unavailable
+
+
+def test_changed_root_during_custody_wait_is_refused(runtime, tmp_path):
+    chosen = tmp_path / "chosen"
+    chosen.mkdir()
+    prepared = runtime.prepare_storage(StorageRequest("read", str(chosen)))
+    chosen.rename(tmp_path / "old")
+    chosen.mkdir()
+    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    assert result.status == SessionState.REFUSED and result.error.type_name == "FolderUnavailable"
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+def test_cancellation_and_refusal_leave_no_snapshot(runtime, tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+    checks = 0
+
+    def cancel():
+        nonlocal checks
+        checks += 1
+        if checks == 5:
+            raise Canceled
+
+    with pytest.raises(Canceled):
+        runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=cancel))
+    monkeypatch.setattr(scanner, "STORAGE_DIRECTORY_LIMIT", 1)
+    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    assert result.status == SessionState.REFUSED and result.error.type_name == "StorageLimit"
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+@pytest.mark.parametrize("used, remainder", [(7, 2), (5, 0), (2, None)])
+def test_volume_summary_and_windows_exclusion(runtime, tmp_path, monkeypatch, used, remainder):
+    windows = tmp_path / "Windows"
+    windows.mkdir()
+    (windows / "ignored").write_bytes(b"1234")
+    (tmp_path / "visible").write_bytes(b"12345")
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+    checkpoint = replace(prepared.checkpoint, root=replace(prepared.checkpoint.root, windows=str(windows)))
+    monkeypatch.setattr(storage, "drive_info", lambda path: SimpleNamespace(total=10, free=10-used))
+    runtime.open_storage(checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    snapshot = runtime.get_storage("read")
+    assert snapshot.volume and snapshot.used == used and snapshot.remainder == remainder
+    assert snapshot.folders[0].size == 5 and snapshot.folders[0].folders == 0
+    assert not snapshot.listing(0).changed
+
+
+def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    snapshot = _scan(runtime, tmp_path)
+    assert (storage._FULL_LISTING, storage._LARGEST_FILES) == (32_768, 4_096)
+
+    def entries(root, chain, check):
+        for i in range(32_767, 0, -1):
+            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, 1, False, False, False)
+        yield scanner.StorageEntry("sub", True, None, 1, False, False, False)
+        if extra:
+            yield scanner.StorageEntry("largest", False, 9, 1, False, False, False)
+
+    monkeypatch.setattr(storage, "list_storage", entries)
+    extra = False
+    full = snapshot.listing(0)
+    assert not full.limited and len(full.files) == 32_767 and full.children == (1,)
+    extra = True
+    limited = snapshot.listing(0)
+    assert limited.limited and limited.children == (1,) and len(limited.files) == 4096
+    assert {f.name for f in limited.files} == {"largest"} | {f"{i:05d}" for i in range(3, 4095*4, 4)}
+    assert limited.omitted_files == 32_768 - 4096
+    assert limited.omitted_bytes == sum(f.size for f in full.files) - 4095*3
+
+
+@pytest.mark.parametrize("failure", ["deadline", "permission"])
+def test_incomplete_listing_discards_survivors_and_omitted_totals(runtime, tmp_path, monkeypatch, failure):
+    snapshot = _scan(runtime, tmp_path)
+    monkeypatch.setattr(storage, "_FULL_LISTING", 2)
+    monkeypatch.setattr(storage, "_LARGEST_FILES", 1)
+
+    def entries(root, chain, check):
+        for i in range(4):
+            yield scanner.StorageEntry(str(i), False, i, 1, False, False, False)
+        if failure == "deadline":
+            monkeypatch.setattr(storage, "monotonic", lambda: float("inf"))
+        else:
+            raise PermissionError
+
+    monkeypatch.setattr(storage, "list_storage", entries)
+    assert snapshot.listing(0) == snapshot.unavailable_listing(0)

@@ -71,6 +71,9 @@
   --comparison-column-status-default: 11rem;
   --comparison-column-size-default: 6rem;
   --comparison-column-modified-default: 10rem;
+  --storage-column-size-default: 11rem;
+  --storage-column-modified-default: 10rem;
+  --storage-column-contents-default: 11rem;
   --setup-recent-columns: minmax(0, 1fr) 8rem;
   --setup-batch-columns: minmax(0, 1fr) 8rem 6rem 3rem;
   --setup-presets-columns: 10rem minmax(0, 1fr) 8rem;

@@ -28,7 +28,7 @@ from namisync.core.session import (
 from namisync.interfaces.task_port import _TASK_RECORD_PAUSE_SUPPORT
 from namisync.interfaces.web import bridge as bridge_module
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
-from namisync.workflows import COMPARISON_KIND, EXECUTION_KIND, INVENTORY_KIND, PLAN_KIND, VERIFY_KIND
+from namisync.workflows import COMPARISON_KIND, EXECUTION_KIND, INVENTORY_KIND, PLAN_KIND, STORAGE_KIND, VERIFY_KIND
 from namisync.workflows.views import (
     SessionRecordView,
     operation_result_view,
@@ -231,8 +231,8 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
         value = deepcopy(summary)
         value["session_kind"] = session_kind
-        if session_kind == COMPARISON_KIND:
-            value.update(task_kind=COMPARISON_KIND, plan_request_id=None, mismatch_cleared=None,
+        if session_kind in (COMPARISON_KIND, STORAGE_KIND):
+            value.update(task_kind=session_kind, plan_request_id=None, mismatch_cleared=None,
                          scan_unread=False, check_unanswered=False)
             for name, accepted, patch in (
                 ("unread", True, dict(session_released=True, session_state="completed", scan_unread=True)),
@@ -241,7 +241,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
                 ("wrong-task", False, dict(task_kind=INVENTORY_KIND)),
                 ("wrong-session", False, dict(session_kind=INVENTORY_KIND)),
             ):
-                cases.append({"name": f"comparison-{name}", "kind": "task-summary", "expected": accepted,
+                cases.append({"name": f"{session_kind}-{name}", "kind": "task-summary", "expected": accepted,
                               "value": value | patch})
         elif session_kind != PLAN_KIND:
             value["execution_session_id"] = SESSION_ID if session_kind == EXECUTION_KIND else "9" * 32

@@ -1371,6 +1371,8 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "desktop_guidance",
         "start_task_setup_plan",
         "start_task_setup_inventory",
+        "start_task_storage",
+        "get_task_storage",
         "start_task_comparison",
         "get_task_comparison",
         "review_task_adoption",

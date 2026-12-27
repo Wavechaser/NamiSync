@@ -4,7 +4,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, element, iconButton } from "./page_parts.js";
-import { renderFilesystemText, renderText } from "./render.js";
+import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { createReviewDetails } from "./review_details.js";
 import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
@@ -14,6 +14,9 @@ import { comparisonRecording, taskCanStop, taskControls, taskStatusDigest } from
 const COLUMNS = [
   ["filename", "Name", 9], ["status", "Status", 8], ["a-size", "A size", 5],
   ["b-size", "B size", 5], ["a-modified", "A modified", 8], ["b-modified", "B modified", 8],
+];
+const STORAGE_COLUMNS = [
+  ["filename", "Name", 9], ["size", "Size", 9], ["modified", "Modified", 9], ["contents", "Contents", 8],
 ];
 const FILTERS = [["differences", "Differences"], ["only-a", "Only in A"], ["only-b", "Only in B"]];
 const STATUS = {
@@ -31,17 +34,25 @@ function status(row) {
   return [row.status === "same" ? null : STATUS[row.status], differences(row.differences)].filter(Boolean).join(" · ");
 }
 
-function decorateRow(node, row) {
+function fileName(node, row) {
   node.classList.add("nami-file-row");
   node.dataset.folder = String(row.is_container);
   node.style.setProperty("--nami-file-depth", String(row.depth));
   const name = element("div", "nami-file-row__cell nami-file-row__name");
-  node.children[0].classList.add("nami-file-row__disclosure");
-  node.children[0].append(element("span", "nami-file-row__chevron"));
+  if (!row.kind) {
+    node.children[0].classList.add("nami-file-row__disclosure");
+    node.children[0].append(element("span", "nami-file-row__chevron"));
+  }
   node.children[1].classList.add("nami-file-row__name-text");
+  if (row.kind) node.children[0].remove();
   name.append(...Array.from(node.children));
   name.title = name.textContent;
   node.append(name);
+  return name;
+}
+
+function decorateRow(node, row) {
+  fileName(node, row);
   for (const value of [status(row), size(row.a_size), size(row.b_size), modified(row.a_modified), modified(row.b_modified)]) {
     const cell = element("div", "nami-file-row__cell", value);
     cell.title = value;
@@ -49,21 +60,77 @@ function decorateRow(node, row) {
   }
 }
 
-export function createComparisonPanel(callbacks, detailsState) {
-  const {comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, updateComparisonView} = callbacks;
-  const root = element("section", "nami-plan-review nami-comparison");
-  root.ariaLabel = "Folder comparison";
+const count = (n, unit) => n.toLocaleString() + " " + unit + (n === 1 ? "" : "s");
+const contents = row => count(row.files, "file") + ", " + count(row.folders, "folder");
+const remainderInfo = "Not scanned includes skipped and unreadable areas and the difference between file sizes and space on disk.";
+
+function progressBar() {
+  const bar = element("span", "nami-progress nami-progress--inline");
+  bar.append(element("span", "nami-progress__bar"));
+  return bar;
+}
+
+function storageRow(node, row, view) {
+  const name = fileName(node, row);
+  if (row.kind === "omitted") renderText(name, count(row.files, "other file"));
+  const notes = [row.owned && "NamiSync", row.cloud && "Cloud", row.unread && "Unreadable"].filter(Boolean);
+  if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
+  name.title = row.kind === "remainder" ? remainderInfo : name.textContent;
+  const bytes = element("div", "nami-file-row__cell nami-storage__size");
+  bytes.append(element("span", "", size(row.size)));
+  if (row.size !== null && row.kind !== "remainder" && Number(view.size) > 0) {
+    const ratio = Number(row.size) / Number(view.size) * 100;
+    const bar = progressBar();
+    bar.setAttribute("role", "meter");
+    bar.ariaLabel = "Share of scanned folder";
+    bar.ariaValueMin = "0";
+    bar.ariaValueMax = "100";
+    bar.ariaValueNow = String(Math.min(100, Math.round(ratio)));
+    bar.ariaValueText = Math.round(ratio) + "% of scanned folder";
+    bytes.title = row.size + " bytes · " + bar.ariaValueText;
+    paintProgress(bar, {value:Math.min(100, ratio)});
+    bytes.append(bar);
+  }
+  node.append(bytes);
+  for (const value of [modified(row.modified), row.is_container && row.size !== null ? contents(row) : "—"]) {
+    const cell = element("div", "nami-file-row__cell", value);
+    cell.title = value;
+    node.append(cell);
+  }
+}
+
+function storageStatus(view) {
+  return [
+    view.unavailable ? "This folder no longer exists or can’t be read." : null,
+    view.changed ? "Changed since scan. Rescan to update folder totals." : null,
+    view.limited ? "Too many entries. Only the largest files are listed, so only descending size order is available." : null,
+    view.volume ? remainderInfo : null,
+  ].filter(Boolean).join(" ");
+}
+
+export function createBrowsePanel(callbacks, detailsState, kind) {
+  const storage = kind === "storage";
+  const {comparisonBlocker, getComparisonDetail} = callbacks;
+  const openView = storage ? callbacks.openStorageView : callbacks.openComparisonView;
+  const updateView = storage ? callbacks.updateStorageView : callbacks.updateComparisonView;
+  const getWindow = storage ? callbacks.getStorageWindow : callbacks.getComparisonWindow;
+  const root = element("section", storage ? "nami-plan-review nami-storage" : "nami-plan-review nami-comparison");
+  root.ariaLabel = storage ? "Storage" : "Folder comparison";
   const top = element("div", "nami-card nami-plan-review__plan");
   const paths = element("div", "nami-plan-review__paths");
   const a = element("p", "nami-plan-review__path");
   const b = element("p", "nami-plan-review__path");
-  paths.append(a, b);
+  paths.append(a);
+  if (!storage) paths.append(b);
   const home = button("Browse");
   const rescan = button("Rescan");
   const adopt = button("Adopt checksums");
   const send = button("Send to Sync", "nami-button nami-button--primary");
   const actions = element("div", "nami-plan-review__control-group");
-  actions.append(home, rescan, adopt, send);
+  const compare = button("Compare folder");
+  actions.append(home, rescan);
+  if (storage) actions.append(compare);
+  else actions.append(adopt, send);
   top.append(paths, actions);
   const summary = element("div", "nami-card nami-plan-review__summary");
   const message = element("p", "nami-plan-review__status");
@@ -72,7 +139,15 @@ export function createComparisonPanel(callbacks, detailsState) {
   const cancel = button("Cancel");
   const toggle = button("Details", "nami-button nami-button--clear");
   const reload = button("Retry");
-  summary.append(message, blocker, cancel, reload, toggle);
+  const progressBarNode = storage ? progressBar() : null;
+  if (storage) {
+    progressBarNode.setAttribute("role", "progressbar");
+    progressBarNode.ariaLabel = "Scanning storage";
+    paintProgress(progressBarNode, {value:0, indeterminate:true});
+    summary.append(progressBarNode);
+  }
+  summary.append(message, blocker, cancel, reload);
+  if (!storage) summary.append(toggle);
   const content = element("div", "nami-plan-review__content");
   const card = element("div", "nami-card nami-plan-review__table-card");
   const tools = element("div", "nami-comparison__tools");
@@ -80,37 +155,63 @@ export function createComparisonPanel(callbacks, detailsState) {
   const forward = iconButton("arrow-right", "Forward");
   const crumbs = element("nav", "nami-comparison__crumbs");
   crumbs.ariaLabel = "Folder path";
-  const filters = createFilterMenu(FILTERS, selected => change({filters:[...selected]}), "Status");
-  const search = createSearchBox("comparison", "Search folders and files", query => change({searchQuery:query}));
-  tools.append(back, forward, crumbs, filters.element, search.element);
+  const filters = storage ? null : createFilterMenu(FILTERS, selected => change({filters:[...selected]}), "Status");
+  const search = storage ? null : createSearchBox("comparison", "Search folders and files", query => change({searchQuery:query}));
+  tools.append(back, forward, crumbs);
+  if (!storage) tools.append(filters.element, search.element);
   const list = element("div", "nami-file-list nami-table-scroll nami-table-scroll--single nami-plan-review__list");
   const grid = element("div", "nami-file-list__grid nami-table-layout");
   const columns = element("div");
   const rows = element("div", "nami-table__body nami-plan-review__rows");
-  rows.ariaLabel = "Compared items";
-  const header = createTableHeader(columns, grid, COLUMNS.map(([name, label, minimum]) =>
+  rows.ariaLabel = storage ? "Folder contents" : "Compared items";
+  const makeHeader = specs => createTableHeader(columns, grid, specs.map(([name, label, minimum]) =>
     ({name, label, minimum, flexible:name === "filename", sort:name})),
     patch => change(patch.sortColumn === "path" ? {...patch, sortColumn:"filename"} : patch));
+  let header = makeHeader(storage ? STORAGE_COLUMNS : COLUMNS);
+  const totals = element("div", "nami-storage__totals");
   grid.append(columns, rows);
   list.append(grid);
-  card.append(tools, list);
+  card.append(tools);
+  if (storage) card.append(totals, element("div", "nami-field__hint",
+    "Listing sizes can lag behind writes, especially for hard links. Each path counts separately."));
+  card.append(list);
   content.append(card);
-  const details = createReviewDetails();
+  const details = storage ? null : createReviewDetails();
   const facts = element("p", "nami-field__hint");
-  details.task.append(facts);
-  root.append(top, summary, content, details.element);
+  details?.task.append(facts);
+  root.append(top, summary, content);
+  if (details) root.append(details.element);
   const menu = createRowMenu(root);
   const choices = element("div", "nami-execution-confirmation__choices");
-  const confirmation = createExecutionConfirmation([root], {
+  const confirmation = storage ? null : createExecutionConfirmation([root], {
     id:"adoption-confirmation", heading:"Adopt checksums", confirm:"Adopt",
     consequence:"File contents haven’t been compared. Run Verify on the receiving folder to check them.",
     content:choices, live:true, least:0,
     count:(count, direction) => direction ? `${direction} · ${count.toLocaleString()} eligible` : "Choose a direction",
   });
-  root.append(confirmation.element);
+  if (confirmation) root.append(confirmation.element);
   let visit = null;
   const focus = view => view.crumbs.at(-1)?.node_id ?? null;
   const currentRow = id => visit?.page?.rows.find(row => row.node_id === id);
+
+  function focusedPath() {
+    const root = form(visit.task).setup.root.display;
+    const names = visit.view?.crumbs.map(item => item.name);
+    return names?.length ? root.replace(/[\\/]$/, "") + "\\" + names.join("\\") : root;
+  }
+
+  function refreshColumns() {
+    if (storage && list.clientWidth) {
+      const narrow = list.clientWidth < 720;
+      if (narrow !== (columns.children.length === 3)) {
+        header.dispose();
+        grid.dataset.narrow = String(narrow);
+        header = makeHeader(narrow ? STORAGE_COLUMNS.slice(0, 3) : STORAGE_COLUMNS);
+        paint();
+      }
+    }
+    header.refresh();
+  }
 
   function clearPage() {
     if (visit.tree) {
@@ -122,8 +223,8 @@ export function createComparisonPanel(callbacks, detailsState) {
     menu.close();
     rows.replaceChildren();
     rows.removeAttribute("aria-activedescendant");
-    details.placeholder(true);
-    details.paint(() => {});
+    details?.placeholder(true);
+    details?.paint(() => {});
   }
 
   function suspend() {
@@ -131,8 +232,8 @@ export function createComparisonPanel(callbacks, detailsState) {
     visit.dismiss?.();
     clearTimeout(visit.timer);
     clearPage();
-    search.cancelTimer();
-    filters.close();
+    search?.cancelTimer();
+    filters?.close();
     visit = null;
   }
 
@@ -148,7 +249,7 @@ export function createComparisonPanel(callbacks, detailsState) {
     cancel.disabled = !taskCanStop(task) && !stop?.recovery?.canCheck;
     renderText(cancel, stop?.recovery?.canCheck ? "Check cancellation" : "Cancel");
     home.disabled = Boolean(visit.browse.adopting);
-    rescan.disabled = Boolean(info.replaced || info.setup.closePending || model.attempt && !check);
+    rescan.disabled = Boolean(info.replaced || info.setup.closePending || model.attempt && !check || storage && visit.busy);
     renderText(rescan, check ? "Check outcome" : "Rescan");
     send.hidden = !completed;
     send.disabled = Boolean(info.unclosedNotice || model.attempt || info.setup.closePending);
@@ -158,13 +259,18 @@ export function createComparisonPanel(callbacks, detailsState) {
     reload.hidden = !error;
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
-    details.element.hidden = view === null || !detailsState.expanded;
+    if (storage) {
+      compare.hidden = !view;
+      compare.disabled = Boolean(rescan.disabled || model.attempt || view?.unavailable);
+      progressBarNode.hidden = !live;
+    } else details.element.hidden = view === null || !detailsState.expanded;
     const owner = waiting && callbacks.taskName(waiting);
     blocker.hidden = !owner;
     if (owner) renderText(blocker, "Waiting for " + owner);
     const progress = currentSnapshot(task);
-    renderText(message, [
-      view ? differences(view.differences) + " · Metadata only" : completed ? "Opening comparison…" : digest.detail,
+    const notices = [
+      view ? storage ? storageStatus(view) : differences(view.differences) + " · Metadata only"
+        : completed && !error ? storage ? "Opening storage…" : "Opening comparison…" : digest.detail,
       model.setup.record && progress?.terminal_result ? comparisonRecording(progress.terminal_result) : null,
       wording(info.keptNotice), wording(info.unclosedNotice),
       ...digest.warnings.full, ...digest.liveWarnings.full,
@@ -173,14 +279,19 @@ export function createComparisonPanel(callbacks, detailsState) {
       live && progress?.phase === "comparison-prior-large"
         ? "Inventory previously held over 120,000 entries. A smaller folder may avoid the 150,000 limit." : null,
       wording(stop?.recovery?.message ?? stop?.refusal ?? info.setup.startNotice), error, note, visit.browse.adoptionNotice,
-    ].filter(Boolean).join(" "));
+    ].filter(Boolean).join(" ");
+    renderText(message, notices);
     if (view) {
-      header.render({sortColumn:view.sort_column, sortDirection:view.sort_direction, disabled:visit.busy});
-      filters.render(view.filters, {}, visit.busy);
+      header.render({sortColumn:view.sort_column, sortDirection:view.sort_direction, disabled:visit.busy || Boolean(view.limited)});
+      filters?.render(view.filters, {}, visit.busy);
       back.disabled = visit.busy;
       forward.disabled = visit.busy || !model.browse.forward?.length;
-      renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
+      if (storage) {
+        renderText(totals, [size(view.size) + " scanned", contents(view), view.volume
+          ? view.used === null ? "Used space unknown" : size(view.used) + " used on drive" : null].filter(Boolean).join(" · "));
+      } else renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
     }
+    summary.hidden = storage && Boolean(view) && !notices;
   }
 
   async function observeWait(owner, ticket) {
@@ -230,7 +341,7 @@ export function createComparisonPanel(callbacks, detailsState) {
     const {view, tree} = owner;
     try {
       const anchor = tree.activePlace().nodeId;
-      const page = await getComparisonWindow(owner.task.id, view.view_revision, offset, 256, anchor);
+      const page = await getWindow(owner.task.id, view.view_revision, offset, 256, anchor);
       if (visit !== owner || owner.view !== view) return;
       if (!tree.acceptsWindow(generation, page)) {
         tree.finishWindowRequest(generation);
@@ -239,7 +350,7 @@ export function createComparisonPanel(callbacks, detailsState) {
       owner.page = page;
       if (tree.commitWindow(generation, page) && restore !== null) {
         tree.restoreViewport(restore);
-        void readDetail(tree.activePlace().nodeId);
+        if (!storage) void readDetail(tree.activePlace().nodeId);
       }
     } catch {
       if (visit !== owner || owner.view !== view || !tree.finishWindowRequest(generation)) return;
@@ -251,19 +362,21 @@ export function createComparisonPanel(callbacks, detailsState) {
   function createRows(owner) {
     return createTree(rows, {
       initialActive:owner.browse.active, viewportRecord:() => owner.browse,
-      emptyText:"No items to show.", decorateRow, resized:() => header.refresh(),
+      emptyText:owner.view.unavailable ? "Folder unavailable." : "No items to show.",
+      decorateRow:storage ? (node, row) => storageRow(node, row, owner.view) : decorateRow, resized:refreshColumns,
       interactionAllowed:() => visit === owner && owner.page !== null && !owner.busy,
       requestIndex: (_index, generation, offset) => readWindow(owner, generation, offset),
       toggle: (id, expanded) => change({collapseNodeId:id, collapsed:!expanded}),
-      activeChanged: id => readDetail(id),
+      activeChanged: id => { if (!storage) void readDetail(id); },
       activate(id, event) {
         if (currentRow(id)?.is_container && (!event || event.detail === 2)) navigate(id);
-        else if (!event) showDetails(id);
+        else if (!event && !storage) showDetails(id);
       },
       context(id, event, node) {
-        filters.close();
-        const available = [{id:"details", label:"Details", run:() => showDetails(id)}];
+        filters?.close();
+        const available = storage ? [] : [{id:"details", label:"Details", run:() => showDetails(id)}];
         if (currentRow(id)?.is_container) available.unshift({id:"open", label:"Open folder", run:() => navigate(id)});
+        if (!available.length) return;
         if (!adopt.hidden && !adopt.disabled && currentRow(id)?.is_container) {
           available.push({id:"adopt", label:"Adopt checksums in folder", run:() => review(id)});
         }
@@ -378,9 +491,9 @@ export function createComparisonPanel(callbacks, detailsState) {
     owner.busy = true;
     paint();
     try {
-      const next = !patch ? await openComparisonView(task.id) : await updateComparisonView(task.id,
-        view.view_revision, {searchQuery:view.search_query, filters:view.filters,
-          sortColumn:view.sort_column, sortDirection:view.sort_direction, collapseNodeId:null, collapsed:null,
+      const next = !patch ? await openView(task.id) : await updateView(task.id,
+        view.view_revision, {sortColumn:view.sort_column, sortDirection:view.sort_direction,
+          ...(storage ? {} : {searchQuery:view.search_query, filters:view.filters, collapseNodeId:null, collapsed:null}),
           ...patch}, location === undefined ? focus(view) : location);
       if (visit !== owner) return;
       if (location !== undefined && focus(next) === location) {
@@ -395,17 +508,24 @@ export function createComparisonPanel(callbacks, detailsState) {
       const top = patch?.collapseNodeId ? list.scrollTop : patch ? 0 : browse.scrollTop ?? 0;
       clearPage();
       owner.view = next;
-      if (!patch) {
+      if (!patch && search) {
         search.field.value = next.search_query;
         search.clear.hidden = !next.search_query;
       }
       if (!view || focus(next) !== focus(view)) {
-        crumbs.replaceChildren(breadcrumb("All items", null), ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
+        if (storage) {
+          if (view) browse.active = null;
+          if (rescan.parentElement !== tools) tools.append(rescan);
+          renderFilesystemText(a, focusedPath());
+          a.title = a.textContent;
+        }
+        crumbs.replaceChildren(breadcrumb(storage ? "Scan root" : "All items", null),
+          ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
         crumbs.scrollLeft = crumbs.scrollWidth;
       }
       paint();
       owner.tree = createRows(owner);
-      header.refresh();
+      refreshColumns();
       const offset = Math.max(0, Math.floor(top / 24) - 8);
       await readWindow(owner, owner.tree.beginWindowRequest(), offset, top);
     } catch {
@@ -436,7 +556,11 @@ export function createComparisonPanel(callbacks, detailsState) {
     else { detailsState.expanded = false; paint(); }
   });
   reload.addEventListener("click", () => change());
-  rescan.addEventListener("click", () => callbacks.compare(true));
+  rescan.addEventListener("click", () => storage ? callbacks.scanStorage(focusedPath()) : callbacks.compare(true));
+  compare.addEventListener("click", () => {
+    callbacks.editBrowse("a", focusedPath());
+    callbacks.browseHome(true);
+  });
   cancel.addEventListener("click", () => stopAttempt(visit.task)?.recovery?.canCheck
     ? callbacks.onCheckStop(visit.task) : callbacks.onStop(visit.task));
   blocker.addEventListener("click", () => callbacks.selectTask(visit.waiting));
@@ -455,9 +579,10 @@ export function createComparisonPanel(callbacks, detailsState) {
     if (visit?.task !== task) {
       suspend();
       visit = {task, browse:form(task).browse, view:null, busy:false, info};
-      const {source, target} = form(task).setup;
-      renderFilesystemText(a, "A   " + source.display);
-      renderFilesystemText(b, "B   " + target.display);
+      const {source, target, root} = form(task).setup;
+      if (storage) actions.insertBefore(rescan, compare);
+      renderFilesystemText(a, storage ? root.display : "A   " + source.display);
+      if (!storage) renderFilesystemText(b, "B   " + target.display);
       a.title = a.textContent;
       b.title = b.textContent;
     }

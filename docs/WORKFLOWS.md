@@ -72,8 +72,8 @@ state alone.
 ### Physical-disk scheduling keys
 
 `workflows/disk_scheduling.py` owns the scheduling-key reader that every
-production registration (plan, execution, inventory, baseline, verify and
-rebaseline) supplies to dispatcher. All six read or write their roots' disks.
+production registration supplies to dispatcher. Browse uses both comparison
+paths or the one Storage path.
 From the current checkpoint it takes the roots the next start touches: a plan's
 source and target paths, an execution's reviewed plan roots (read without
 materializing the continuation), and an inventory or integrity binding's
@@ -176,6 +176,38 @@ primitive service read/partial-commit views. The CLI's saved settings also carry
 History retention; those days never enter Setup, presets or a plan. Whatever
 interface commits the source-casing choice, review and commitment bind it rather
 than letting execution reinterpret filename spelling.
+
+## Disk usage
+
+The [Storage workflow](../namisync/workflows/storage.py) reserves its one
+volume for a [scanner walk](SCANNER.md#disk-usage-walk). Check cancellation
+between entries and during aggregation. Roll direct file counts and bytes
+backwards through parent indexes to obtain subtree bytes, file and folder
+counts. Propagate unreadable coverage to ancestors. An unlisted folder has
+unknown size, and its readable ancestors report partial sums. Publish only
+after the final cancellation check. Runtime releases the in-memory result
+on task retirement or close. This path uses no ledger, History or recents.
+
+A drive root adds used space from the caller's total and free counters.
+Subtract scanned logical bytes for the remainder. A negative difference
+or unavailable counters leave it unknown. Allocation, compression and
+multiple names for a file can all affect the difference.
+
+Focusing a folder keeps the snapshot child directories and reads only
+direct file rows again, without volume custody. Compare direct file counts
+and bytes and the set of child names to indicate drift. The comparison
+cannot detect all changes, including a same-size file rename. It never
+rewrites the census. The cooperative three-second deadline is checked
+between probes and entries. One native call may outlast the deadline.
+On failure discard all live rows and keep snapshot children and totals.
+
+Keep complete listings through 32,768 direct entries. Include retained
+child directories even when they have since vanished. Above the bound,
+retain every snapshot directory and the largest 4,096 files. Convert the
+existing file list to a bounded heap and break size ties by folded name
+then exact spelling. Unknown sizes rank last. Compute omitted counts and
+bytes only after the full enumeration succeeds. If any omitted size is
+unknown, the omitted total is unknown too.
 
 ## Folder comparison
 

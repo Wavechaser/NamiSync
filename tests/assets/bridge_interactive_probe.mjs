@@ -722,6 +722,35 @@ for (const invalid of [
   }
 }
 
+{
+  const previous = "8".repeat(32);
+  testWindow.queueResults("start_storage", sameTaskStart, freshTaskStart, sameTaskStart);
+  assert.throws(() => bridge.startStorage(taskId, null, ""), TypeError);
+  assert.deepEqual(await bridge.startStorage(taskId, null, "C:\\"), sameTaskStart);
+  assert.deepEqual(await bridge.startStorage(taskId, previous, "C:\\Photos"), freshTaskStart);
+  const before = testWindow.requests.length;
+  await assert.rejects(bridge.startStorage(taskId, previous, "C:\\Photos"), bridge.StartPlanUncertainError);
+  assert.equal(testWindow.requests.length, before + 1);
+  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[],
+    size:"9007199254740994", files:1, folders:0, used:null, volume:false, changed:false, unavailable:false, limited:false, unread:false};
+  testWindow.queueResults("open_storage_view", view);
+  assert.deepEqual(await bridge.openStorageView(taskId), view);
+  testWindow.queueResults("update_storage_view", {...view, limited:true});
+  await assert.rejects(bridge.updateStorageView(taskId, 1, {sortColumn:"size", sortDirection:"descending"}, null), bridge.BridgeTransportError);
+  const row = {node_id:"node-" + "3".repeat(32), display:"photo", kind:"file", size:view.size, modified:null,
+    files:0, folders:0, owned:false, cloud:true, unread:false, depth:0, visible_index:0, position_in_set:1,
+    set_size:1, is_container:false, expanded:null, first_child_visible_index:null, parent_visible_index:null};
+  const page = {view_revision:1, offset:0, total:1, rows:[row], anchor_node_id:null, anchor_visible_index:null};
+  testWindow.queueResults("get_storage_window", page);
+  const windowRead = () => bridge.getStorageWindow(taskId, 1, 0, 256);
+  assert.deepEqual(await windowRead(), page);
+  assert.throws(() => bridge.getStorageWindow(taskId, 1, 0, 257), TypeError);
+  for (const bad of [{...page, view_revision:2}, {...page, rows:[{...row, size:1}]}, {...page, rows:[{...row, is_container:true}]}]) {
+    testWindow.queueResults("get_storage_window", bad, bad);
+    await assert.rejects(windowRead(), bridge.BridgeTransportError);
+  }
+}
+
 const volume = { letter: "C", label: "Work", filesystem: "NTFS", state: "ready",
   medium: "SSD", connection: "NVMe", free: "9007199254740994", total: "18446744073709551615" };
 testWindow.queueResults("read_volumes", [volume, { letter: "N", state: "late" }]);

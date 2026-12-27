@@ -8,7 +8,7 @@ import {
   sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, closeRetired, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, executionSaveUncertain, observeRelease, planCommand,
-  currentSnapshot, needsOpenBeforeStop,
+  currentSnapshot, isBrowseScan, needsOpenBeforeStop,
 } from "./task_record.js";
 import { bulkControlAvailability, closeFinishedRule, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
@@ -159,7 +159,7 @@ export function createTaskCommands(commands) {
     ) {
       attachTaskDrain(task);
     }
-    if (task.snapshot.taskKind === "comparison") commands.setup.resumeComparison(task);
+    if (isBrowseScan(task.snapshot.taskKind)) commands.setup.resumeBrowseScan(task);
     readAdoptedReview(task, refreshExecution);
     return task;
   }
@@ -925,7 +925,7 @@ export function createTaskCommands(commands) {
     clearRecovery(task);
     taskMutation.renew();
     continuePendingClose(task);
-    if (task.snapshot.taskKind === "comparison") commands.setup.resumeComparison(task);
+    if (isBrowseScan(task.snapshot.taskKind)) commands.setup.resumeBrowseScan(task);
     refreshAfterRelease(task);
     // A Close that waited for this release is sent above, and takes the task with it.
     if (!closeHoldsReview(task)) readEndedSetup(task, sessionId);

@@ -410,7 +410,8 @@ def test_the_table_counts() -> None:
     # M2-C7 adds ResumeBlocked for desktop continuation readiness.
     # Only desktop folder slots can raise LiteralLocationChanged.
     # D4 adds LedgerChanged for the desktop-only adoption review and write.
-    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 35}
+    # D6 adds StorageLocationUnavailable for the desktop-only Storage scan.
+    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 36}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

@@ -19,6 +19,9 @@ from namisync.core.planning import (
     SyncOptions,
 )
 from namisync.workflows.recall import RecallSummary
+from namisync.workflows.storage import (
+    STORAGE_KIND, StorageFile, StorageFolder, StorageListing, StorageLocationUnavailable, StorageRequest, StorageSnapshot,
+)
 from namisync.workflows.volumes import VolumeOverview, read_volume, volume_roots
 from namisync.workflows.inventory import (
     IntegrityRequest,
@@ -210,6 +213,8 @@ __all__ = [
     "HistoryRunSummaryView",
     "HISTORY_ACTIVITY_KINDS",
     "COMPARISON_KIND", "ComparisonRequest", "ComparisonSnapshot",
+    "STORAGE_KIND", "StorageFile", "StorageFolder", "StorageListing", "StorageRequest", "StorageSnapshot",
+    "StorageLocationUnavailable",
     "INVENTORY_KIND",
     "IntegrityRequest",
     "RecallSummary",

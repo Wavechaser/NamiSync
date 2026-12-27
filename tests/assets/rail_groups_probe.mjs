@@ -26,7 +26,8 @@ const task = (fields = {}) => taskFixture({ taskId: "task", label: "Task", taskK
   sessionState: null, sessionReleased: false, review: null, inventoryReview: null, error: null, inventoryError: null,
   startMessage: null, close: null, executionExists: false, executionAttempt: null, workPane: "plan", planRequestId: null,
   snapshot: null, form: FORM, ...fields });
-const kindOf = (kind) => ["sync-plan", "sync-execution"].includes(kind) ? "sync-plan" : "inventory";
+const kindOf = (kind) => ["sync-plan", "sync-execution"].includes(kind) ? "sync-plan"
+  : ["comparison", "storage"].includes(kind) ? kind : "inventory";
 const live = (kind, state, fields = {}, snapshot = {}) => task({ taskKind: kindOf(kind), sessionKind: kind, sessionId: SESSION,
   sessionState: "active", planRequestId: PLAN, executionExists: kind === "sync-execution",
   snapshot: liveSnapshot(SESSION, state, snapshot), ...fields });
@@ -53,6 +54,9 @@ const STATES = [
   // Not sent, so not started; batchState still says that closing the task would drop them.
   ["batch pairs not sent", task(), "new", "not-started", { batchState: "queued" }],
   ["scan waiting", live("inventory", "pending"), "waiting", "active"],
+  ["storage waiting", live("storage", "pending"), "waiting", "active"],
+  ["storage scan", live("storage", "running"), "planning", "active"],
+  ["storage unread", ended("storage", "completed", {integrity:"not-run"}, {scanUnread:true}), "degraded", "attention"],
   ["scanning", live("inventory", "running"), "planning", "active"],
   ["planning", live("sync-plan", "running"), "planning", "active"],
   ["committed, waiting", live("sync-execution", "pending"), "waiting", "active"],

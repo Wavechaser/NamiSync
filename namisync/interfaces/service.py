@@ -51,7 +51,7 @@ from namisync.workflows import (
     HistoryRunPageView,
     HistoryRunSummaryView,
     HISTORY_ACTIVITY_KINDS,
-    COMPARISON_KIND, AdoptionResult, AdoptionReview, ComparisonRequest, ComparisonSnapshot,
+    COMPARISON_KIND, STORAGE_KIND, StorageRequest, StorageSnapshot, AdoptionResult, AdoptionReview, ComparisonRequest, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     PreservationPolicy,
@@ -202,7 +202,7 @@ from namisync.interfaces.task_port import (
     TaskSetupDraftView,
     TaskSetupLocationView,
     TaskSetupView,
-    TaskStartOutcome,
+    BROWSE_KINDS, TaskStartOutcome,
     TaskTerminalDelivery,
     TaskCapacityError,
     TaskSlotReservedError,
@@ -286,7 +286,7 @@ class _TaskSetup:
     task_kind: str
     folders: tuple[_AdmittedFolder, ...]
     options: SetupOptionsView | None
-    comparison_id: str | None = None
+    browse_id: str | None = None
     comparison_family: str | None = None
 
 
@@ -1349,7 +1349,7 @@ class NamiSyncService:
         gate counts what it lets in until the dispatcher holds its record.
         """
 
-        if kind == COMPARISON_KIND and type(request) is ComparisonRequest and not request.record:
+        if kind == STORAGE_KIND or (kind == COMPARISON_KIND and type(request) is ComparisonRequest and not request.record):
             return self._dispatcher.submit(kind, request, attach=attach)
         with self._forget_gate:
             if self._ledger_restores:
@@ -1612,35 +1612,56 @@ class NamiSyncService:
         self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,
         command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartOutcome | TaskStartView:
+        return self._start_browse(task_id, session_id, COMPARISON_KIND, (a, b), record,
+                                  command_id, signature, delivery_factory)
+
+    def start_task_storage(
+        self, task_id: str, session_id: str | None, path: str, *,
+        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+    ) -> TaskStartOutcome | TaskStartView:
+        return self._start_browse(task_id, session_id, STORAGE_KIND, (path,), False,
+                                  command_id, signature, delivery_factory)
+
+    def _start_browse(self, task_id, session_id, kind, paths, record, command_id, signature, delivery_factory):
+        effect = "task-" + kind
+
         def claim():
             if session_id is None:
-                return self._lifecycle.begin_task_shell_start(task_id, command_id, "task-comparison", signature)
-            if self._task_setup(task_id)[0].task_kind != COMPARISON_KIND:
+                return self._lifecycle.begin_task_shell_start(task_id, command_id, effect, signature)
+            if self._task_setup(task_id)[0].task_kind not in BROWSE_KINDS:
                 raise TaskUnavailableError("comparison is unavailable")
             return self._lifecycle.begin_task_replacement(
-                task_id, session_id, command_id, "task-comparison", signature,
+                task_id, session_id, command_id, effect, signature,
             )
 
         def build(claimed_task_id, attach, _):
-            request = ComparisonRequest(uuid4().hex, a, b, record)
+            request = (StorageRequest(uuid4().hex, *paths) if kind == STORAGE_KIND
+                       else ComparisonRequest(uuid4().hex, *paths, record))
             family = claimed_task_id if session_id is None else self._task_setup(task_id)[0].comparison_family
-            folders = (TaskSetupLocationView(a), TaskSetupLocationView(b))
+            folders = tuple(TaskSetupLocationView(path) for path in paths)
 
             def publish(receipt, session):
                 return TaskStartOutcome(TaskStartView(claimed_task_id, receipt.request_id, str(session)),
-                                        COMPARISON_KIND, folders, record=record)
+                                        kind, folders, record=record)
 
-            return _TaskSubmission(COMPARISON_KIND, request, request.request_id, attach(), publish,
-                                   setup=_TaskSetup(COMPARISON_KIND, (), None, request.request_id, family))
+            return _TaskSubmission(kind, request, request.request_id, attach(), publish,
+                                   setup=_TaskSetup(kind, (), None, request.request_id, family))
 
         return self._start_task_session(
-            command_id, "task-comparison", signature, replay=True,
+            command_id, effect, signature, replay=True,
             task_id=task_id if session_id is None else None,
             claim=self._mapped_claim(claim), build=build, delivery_factory=delivery_factory,
         )
 
+    def get_task_storage(self, task_id: str, request_id: str) -> StorageSnapshot:
+        setup = self._task_setup(task_id)[0]
+        if setup.task_kind != STORAGE_KIND or setup.browse_id != request_id:
+            raise TaskUnavailableError("Storage is unavailable")
+        return self._runtime.get_storage(request_id)
+
     def get_task_comparison(self, task_id: str, request_id: str) -> ComparisonSnapshot:
-        if self._task_setup(task_id)[0].comparison_id != request_id:
+        setup = self._task_setup(task_id)[0]
+        if setup.task_kind != COMPARISON_KIND or setup.browse_id != request_id:
             raise TaskUnavailableError("comparison is unavailable")
         return self._runtime.get_comparison(request_id)
 
@@ -1959,7 +1980,7 @@ class NamiSyncService:
         """
 
         setup, _request_id = self._task_setup(task_id)
-        if setup.task_kind == COMPARISON_KIND:
+        if setup.task_kind in BROWSE_KINDS:
             raise TaskUnavailableError("Use Browse to change comparison folders.")
         admitted = tuple(
             self._runtime.admit_saved_location(folder.volume_id, folder.relative_path)
@@ -2084,7 +2105,7 @@ class NamiSyncService:
 
         def prepare():
             setup, plan_request_id = self._task_setup(old_task_id)
-            if setup.task_kind != task_kind or task_kind == COMPARISON_KIND:
+            if setup.task_kind != task_kind or task_kind in BROWSE_KINDS:
                 raise TaskUnavailableError("Setup is unavailable")
             if not accept_loss and plan_request_id is not None:
                 with self._lock:
@@ -3846,7 +3867,7 @@ class NamiSyncService:
                 raise
             self._lifecycle.complete_admission_rollback(claim)
 
-        recovery = self._recovery if task_id is not None and kind != COMPARISON_KIND else None
+        recovery = self._recovery if task_id is not None and kind not in BROWSE_KINDS else None
         accepted: tuple[SessionId, StartReceipt] | None = None
 
         def retire() -> None:
@@ -4062,9 +4083,11 @@ class NamiSyncService:
                 dispatcher_truth_observed=dispatcher_truth_observed,
             )
             retired = True
-            comparison = self._lifecycle.settlement_binding(work).kind == "task-comparison"
-            if retire_plan and comparison:
-                self._runtime.drop_comparison(self._task_setup(task_id)[0].comparison_id)
+            effect = self._lifecycle.settlement_binding(work).kind
+            if retire_plan and effect == "task-storage":
+                self._runtime.drop_storage(self._task_setup(task_id)[0].browse_id)
+            elif retire_plan and effect == "task-comparison":
+                self._runtime.drop_comparison(self._task_setup(task_id)[0].browse_id)
             elif retire_plan and task_id is not None and self._recovery is not None:
                 try:
                     retired = self._recovery.retire(task_id, session_id)
@@ -4671,6 +4694,7 @@ def _workflow_registry(
         )
 
     return {
+        STORAGE_KIND: registration(runtime.prepare_storage, runtime.open_storage),
         COMPARISON_KIND: registration(runtime.prepare_comparison, runtime.open_comparison),
         PLAN_KIND: registration(runtime.prepare_plan, runtime.open_plan),
         EXECUTION_KIND: registration(

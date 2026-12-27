@@ -1,4 +1,4 @@
-"""Installed Browse controls, volume table, contrast and exit during a stalled read."""
+"""Installed Browse setup, comparison and storage journeys."""
 
 import json
 import shutil
@@ -15,6 +15,25 @@ from namisync.interfaces.web.paths import AppPaths
 from tests.interfaces.web._drain_fixtures import _wait_terminal
 
 
+def _browse_journey(
+    installed: HeadedInstalledWheel, name: str, data: Path, evidence: Path, screenshots: Path, **paths: Path,
+) -> dict:
+    token = uuid4().hex
+    title = f"NamiSync {name} {token}"
+    args = (
+        installed.python, Path(__file__).with_name(f"_{name.lower()}_headed_child.py"),
+        "--data-dir", data, "--evidence-dir", evidence, "--screenshot-dir", screenshots,
+        "--paths", json.dumps({key: str(path) for key, path in paths.items()}),
+        "--mutex", rf"Local\NamiSync.{name}.{token}", "--title", title,
+    )
+    with installed_page(installed, args, title, evidence, scenario_deadline(90)) as (_, initial):
+        report = initial["report"]
+    assert [row["requested"] for row in report["window"]] == [[1280, 800], [1024, 640]]
+    for window in report["window"]:
+        assert window["outer"] == [int(value * window["scale"]) for value in window["requested"]], window
+    return report
+
+
 @pytest.mark.headed
 @pytest.mark.background_headed
 def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path) -> None:
@@ -24,18 +43,7 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
     )
     for folder in (data, evidence, screenshots):
         folder.mkdir()
-    token = uuid4().hex
-    title = f"NamiSync Browse {token}"
-    args = (
-        headed_installed_wheel.python, Path(__file__).with_name("_browse_headed_child.py"),
-        "--data-dir", data, "--evidence-dir", evidence, "--screenshot-dir", screenshots,
-        "--paths", "{}", "--mutex", rf"Local\NamiSync.Browse.{token}", "--title", title,
-    )
-    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(90)) as (_, initial):
-        report = initial["report"]
-    assert [row["requested"] for row in report["window"]] == [[1280, 800], [1024, 640]]
-    for window in report["window"]:
-        assert window["outer"] == [int(value * window["scale"]) for value in window["requested"]], window
+    report = _browse_journey(headed_installed_wheel, "Browse", data, evidence, screenshots)
     assert all(a > b for a, b in zip(report["default"]["viewport"], report["minimum"]["viewport"])), report
     for size in ("default", "minimum"):
         row = report[size]
@@ -74,19 +82,7 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
     (a / "file.txt").write_text("a")
     (b / "File.txt").write_text("other")
     (b / "other").touch()
-    token = uuid4().hex
-    title = f"NamiSync Comparison {token}"
-    args = (
-        headed_installed_wheel.python, Path(__file__).with_name("_comparison_headed_child.py"),
-        "--data-dir", data, "--evidence-dir", evidence, "--screenshot-dir", screenshots,
-        "--paths", json.dumps({"a": str(a), "b": str(b)}),
-        "--mutex", rf"Local\NamiSync.Comparison.{token}", "--title", title,
-    )
-    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(90)) as (_, initial):
-        report = initial["report"]
-    assert [row["requested"] for row in report["window"]] == [[1280, 800], [1024, 640]]
-    for window in report["window"]:
-        assert window["outer"] == [int(value * window["scale"]) for value in window["requested"]], window
+    report = _browse_journey(headed_installed_wheel, "Comparison", data, evidence, screenshots, a=a, b=b)
     for size in ("default", "minimum"):
         result = report[size]
         assert result["send"] and result["fits"] and result["height"] >= 72 and not result["checkboxes"], result
@@ -112,3 +108,40 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
     draft = report["draft"]
     assert draft["source"] == str(a) and draft["target"] == str(b) and draft["editable"]
     assert sorted(draft["cards"]) == ["Comparison ready", "New task"], draft
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path) -> None:
+    data, evidence, screenshots, root, other = (
+        require_absolute_local_test_root(tmp_path.resolve() / name)
+        for name in ("data", "evidence", "screenshots", "First", "Second")
+    )
+    for folder in (data, evidence, screenshots, root, other):
+        folder.mkdir()
+    (root / "nested").mkdir()
+    (root / "nested" / "inside.bin").write_bytes(b"x" * 20)
+    (root / "direct.bin").write_bytes(b"small")
+    (other / "new.bin").write_bytes(b"new")
+    report = _browse_journey(headed_installed_wheel, "Storage", data, evidence, screenshots, root=root, other=other)
+    for size in ("default", "minimum"):
+        result = report[size]
+        assert result["fits"] and result["width"] > 0, result
+        assert result["columns"][:3] == ["Name", "Size", "Modified"], result
+        assert result["disclosure"] and "2 files, 1 folder" in result["totals"], result
+        assert "25 B" in result["totals"] and int(result["share"]) == 80, result
+        folder_row, file_row = result["rows"]
+        assert "nested" in folder_row and "20 B" in folder_row
+        assert "direct.bin" in file_row and "5 B" in file_row
+    assert "Contents" in report["default"]["columns"]
+    assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]
+    assert "nested" in report["folder"]["path"] and len(report["folder"]["rows"]) == 1
+    assert "direct.bin" in report["sorted"]["rows"][0] and "nested" in report["sorted"]["rows"][1]
+    assert report["draft"]["a"] == str(root / "nested")
+    replaced = report["replacement"]
+    assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 1, replaced
+    assert "new.bin" in replaced["rows"][0]
+    assert report["setup"] == {"path": str(other), "a": str(root / "nested")}
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        assert not service.list_history_page().runs and not service.list_locations().locations

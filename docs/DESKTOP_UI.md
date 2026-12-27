@@ -1824,12 +1824,19 @@ path fields with the Setup pickers and clear buttons, then Compare beside
 Record in Inventory (off by default). Storage has a path and Scan on one
 line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overview).
 Each draft retains its paths across mode switches. The task card shows
-its A and B folders while Browse is selected. Picker results are text only
+A and B for comparisons and the submitted folder or drive for Storage.
+Picker results are text only
 and apply to the unchanged draft on the same visit. No entry populates
-recents. Compare requires both paths. The Storage scan remains disabled.
+recents. Compare requires both paths. Scan requires a path. Selecting a
+volume row starts a [Storage scan](#storage-review) of that drive. The
+rows share one Tab stop and support Up, Down, Home, End and Enter.
+Unavailable media have no active button. A network location gets an
+explanation that Storage needs a local folder or drive.
 Record in Inventory applies to the next Compare and stays with its draft.
-Rescan repeats the submitted paths and switch, independent of pending
-edits on Browse home.
+Comparison Rescan repeats the submitted paths and switch, independent of
+pending edits on Browse home. Storage Rescan starts at the focused folder.
+Starting either scan keeps the other card's draft. Back to comparison or
+Back to storage returns to the task without submitting those edits.
 
 - Each row shows letter and label, space, disk type (SSD, HDD, optical,
   removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
@@ -1868,7 +1875,7 @@ admission or a reviewed choice. No action starts Sync.
   whether two current checksums agree. Keep checksum evidence out of the
   table. A prior size advisory refers to the earlier Inventory count.
 - A replacement explains a kept task's audit or Close problem. The old
-  task cannot rescan or submit another comparison while its replacement
+  task cannot start either scan while its replacement
   is listed.
 - A folder on one side only is one row ("Only in A, 12,345 items") that expands
   to its contents. One-sided rows follow the active sort. A Status filter (All,
@@ -1895,6 +1902,35 @@ admission or a reviewed choice. No action starts Sync.
   explain that the result is unknown and point to Inventory.
   The comparison remains a snapshot. Inventory marks adopted checksums
   in the list and Details. History lists **Checksum adoption** by direction.
+
+### Storage review
+
+Storage shares [comparison navigation and scan controls](#comparison-review).
+One Browse task holds one snapshot. Switching between the two scans follows
+the same cancellation, release and replacement rules as Rescan. A running
+Storage scan shows an indeterminate bar. The table opens after completion
+and release. **Compare folder** puts the focused path in A on Browse home.
+Review the other path and the recording switch before choosing Compare.
+
+- The card keeps Back, Forward, breadcrumbs and Rescan beside the folder's
+  scanned totals and its direct children. Press Enter or double-click a
+  folder to enter it. The shared table reads windows under the current
+  view revision. A reply for a previous folder or visit cannot replace
+  the visible rows.
+- Name starts with folders first. Size mixes files and folders, using
+  subtree totals for folders. The bar shows the share of the scanned
+  folder, with a percentage available to assistive technology. Modified
+  shows local time. Contents shows file and folder counts when there is
+  room. Missing sort values come last. Large listings explain why sorting
+  is restricted to descending size and group omitted files in one row.
+- Folder totals and names come from the scan. Files come from the focused
+  listing. A short notice explains listing lag and hard links. Rows mark
+  cloud files, NamiSync entries and unreadable areas. **Changed since scan**
+  offers Rescan. A missing or refused folder keeps its snapshot totals,
+  breadcrumbs and Rescan with an inline explanation.
+- At a volume root, show used space alongside the scan total. **Not scanned**
+  covers skipped and unreadable areas and the difference between file sizes
+  and space on disk. Show a dash for an unknown or negative remainder.
 
 ### History page
 

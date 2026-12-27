@@ -66,6 +66,10 @@ export const replaceTask = (...args) => globalThis.taskHarness.replaceTask(...ar
   export const mutatePlanScope = (...args) => globalThis.taskHarness.mutatePlanScope(...args);
   export const probeRecentPairs = () => { throw new Error("unused probeRecentPairs"); };
   export const startComparison = () => { throw new Error("unused startComparison"); };
+  export const startStorage = () => { throw new Error("unused startStorage"); };
+  export const getStorageWindow = () => { throw new Error("unused getStorageWindow"); };
+  export const openStorageView = () => { throw new Error("unused openStorageView"); };
+  export const updateStorageView = () => { throw new Error("unused updateStorageView"); };
   export const comparisonBlocker = () => { throw new Error("unused comparisonBlocker"); };
   export const getComparisonDetail = () => { throw new Error("unused getComparisonDetail"); };
   export const getComparisonWindow = () => { throw new Error("unused getComparisonWindow"); };

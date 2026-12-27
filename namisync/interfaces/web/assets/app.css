@@ -1868,7 +1868,7 @@ body {
   min-inline-size: 0;
 }
 
-.nami-comparison .nami-plan-review__summary,
+:is(.nami-comparison, .nami-storage) .nami-plan-review__summary,
 .nami-comparison__tools,
 .nami-comparison__crumbs {
   align-items: center;
@@ -1877,11 +1877,11 @@ body {
   min-inline-size: 0;
 }
 
-.nami-comparison .nami-plan-review__summary {
+:is(.nami-comparison, .nami-storage) .nami-plan-review__summary {
   flex-wrap: wrap;
 }
 
-.nami-comparison .nami-plan-review__status,
+:is(.nami-comparison, .nami-storage) .nami-plan-review__status,
 .nami-comparison__crumbs {
   flex: 1 1 6rem;
 }
@@ -1902,6 +1902,19 @@ body {
 
 .nami-comparison__tools .nami-input {
   min-inline-size: 0;
+}
+
+.nami-storage .nami-plan-review__content {
+  grid-row: 3;
+}
+
+.nami-storage .nami-plan-review__table-card {
+  grid-template-rows: auto auto auto minmax(var(--file-row-h), 1fr);
+}
+
+.nami-storage__totals {
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .nami-browse {
@@ -1944,6 +1957,15 @@ body {
 
 .nami-volumes .nami-plan-review__sort:focus-visible {
   outline-offset: -2px;
+}
+
+.nami-volumes [data-row-action] {
+  display: block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  padding-inline: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nami-history__table .nami-data-table__cell.nami-volumes__space {
@@ -2843,6 +2865,31 @@ body {
     var(--nami-file-column-b-size)
     var(--nami-file-column-a-modified)
     var(--nami-file-column-b-modified);
+}
+
+.nami-storage .nami-file-list__grid {
+  --nami-file-column-size: var(--storage-column-size-default);
+  --nami-file-column-modified: var(--storage-column-modified-default);
+  --nami-file-column-contents: var(--storage-column-contents-default);
+}
+
+.nami-storage .nami-file-list__grid :is(.nami-file-list__header, .nami-tree-row) {
+  grid-template-columns: minmax(9rem, 1fr) var(--nami-file-column-size)
+    var(--nami-file-column-modified) var(--nami-file-column-contents);
+}
+
+.nami-storage .nami-file-list__grid[data-narrow="true"] :is(.nami-file-list__header, .nami-tree-row) {
+  grid-template-columns: minmax(9rem, 1fr) var(--nami-file-column-size) var(--nami-file-column-modified);
+}
+
+.nami-storage .nami-file-list__grid[data-narrow="true"] .nami-tree-row > :last-child {
+  display: none;
+}
+
+.nami-storage .nami-file-row__cell.nami-storage__size {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: auto minmax(2rem, 1fr);
 }
 
 .nami-file-list__header {

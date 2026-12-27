@@ -327,6 +327,9 @@ TABLE: dict[str, Entry] = {
     "namisync.workflows.selection.SelectionRequestError": Site(
         ("_run_sync",), "names the unknown and left-out operation ids it carries",
     ),
+    "namisync.workflows.storage.StorageLocationUnavailable": Unreachable(
+        "only Browse on the desktop starts a Storage scan"
+    ),
     "namisync.workflows.sync.LedgerInstanceChanged": _IN_WORKER,
 }
 

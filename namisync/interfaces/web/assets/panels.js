@@ -1,7 +1,7 @@
 import * as record from "./task_record.js";
 import { renderText } from "./render.js";
 import { createSetupPanel } from "./setup.js";
-import { createComparisonPanel } from "./comparison.js";
+import { createBrowsePanel } from "./comparison.js";
 import { createPlanReviewPanel } from "./plan_review.js";
 import { createInventoryReviewPanel } from "./inventory_review.js";
 
@@ -22,6 +22,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
   settings.remove();
   settings.hidden = false;
   let comparison = null;
+  let storage = null;
   let content = null;
   let renderedTaskId = null;
 
@@ -29,6 +30,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     if (content === value) return;
     if (content === setup.element) setup.suspend();
     if (content === comparison?.element) comparison.suspend();
+    if (content === storage?.element) storage.suspend();
     value.hidden = false;
     content = value;
     body.replaceChildren(value);
@@ -73,12 +75,14 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       setup.render(record.form(task), view.setup);
       return;
     }
-    if (record.form(task)?.setup?.task_kind === "comparison" && !record.form(task).browse.home) {
+    const kind = record.form(task)?.setup?.task_kind;
+    if (record.isBrowseScan(kind) && !record.form(task).browse.home) {
       review.dispose();
       inventory.dispose();
-      comparison ??= createComparisonPanel(setupCallbacks, detailsState);
-      show(comparison.element);
-      comparison.render(task, view);
+      const page = kind === "storage" ? storage ??= createBrowsePanel(setupCallbacks, detailsState, kind)
+        : comparison ??= createBrowsePanel(setupCallbacks, detailsState, kind);
+      show(page.element);
+      page.render(task, view);
       return;
     }
     const starting = record.form(task)?.attempt?.kind;

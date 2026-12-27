@@ -18,7 +18,7 @@ from namisync.workflows import (
     RecoveryTask,
     BASELINE_KIND, REBASELINE_KIND, VERIFY_KIND,
     EXECUTION_KIND,
-    COMPARISON_KIND, AdoptionResult, AdoptionReview, ComparisonSnapshot,
+    COMPARISON_KIND, STORAGE_KIND, StorageSnapshot, AdoptionResult, AdoptionReview, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     ExecutionEvidenceWindow,
@@ -72,10 +72,12 @@ from namisync.workflows.views import (
 TASK_EFFECT_CAPACITY = MAX_RECOVERY_TASKS
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
-_TASK_KINDS = frozenset({PLAN_KIND, INVENTORY_KIND, COMPARISON_KIND})
+BROWSE_KINDS = frozenset({COMPARISON_KIND, STORAGE_KIND})
+_TASK_KINDS = BROWSE_KINDS | {PLAN_KIND, INVENTORY_KIND}
 _TASK_RECORD_PAUSE_SUPPORT = {
     PLAN_KIND: False,
     COMPARISON_KIND: False,
+    STORAGE_KIND: False,
     INVENTORY_KIND: False,
     EXECUTION_KIND: True,
     BASELINE_KIND: True, REBASELINE_KIND: True, VERIFY_KIND: True,
@@ -193,7 +195,7 @@ def released_run_facts(
     """B9 links prefer an execution that ran, then the latest run of the task."""
     if kind == COMPARISON_KIND:
         return (request_id, audit == "degraded", lost) if recorded_comparison else (last_run, degraded, lost)
-    if disposition != "ran" or kind == PLAN_KIND or (kind == INVENTORY_KIND and state == "canceled"):
+    if disposition != "ran" or kind in (PLAN_KIND, STORAGE_KIND) or (kind == INVENTORY_KIND and state == "canceled"):
         return last_run, degraded, lost
     if kind != EXECUTION_KIND:
         if audit == "degraded":
@@ -294,7 +296,9 @@ class TaskSetupSnapshotView:
             or self.options is not None or self.plan_again is not None or self.can_edit
         ):
             raise ValueError("comparison Setup snapshot is inconsistent")
-        if self.setup_state == "frozen" and self.task_kind == "inventory" and (
+        if self.task_kind == STORAGE_KIND and self.can_edit:
+            raise ValueError("Storage has no Edit setup draft")
+        if self.setup_state == "frozen" and self.task_kind in (INVENTORY_KIND, STORAGE_KIND) and (
             self.root is None
             or self.source is not None
             or self.target is not None
@@ -329,7 +333,7 @@ class TaskStartOutcome:
             raise ValueError("task start outcome kind is invalid")
         if (
             type(self.folders) is not tuple
-            or len(self.folders) != (1 if self.task_kind == INVENTORY_KIND else 2)
+            or len(self.folders) != (1 if self.task_kind in (INVENTORY_KIND, STORAGE_KIND) else 2)
             or any(type(item) is not TaskSetupLocationView for item in self.folders)
         ):
             raise TypeError("task start outcome has invalid folders")
@@ -456,7 +460,7 @@ class TaskSummaryView:
             raise ValueError("released task requires terminal session truth")
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
             raise ValueError("task summary kind is invalid")
-        if self.task_kind == COMPARISON_KIND or self.session_kind == COMPARISON_KIND:
+        if self.task_kind in BROWSE_KINDS or self.session_kind in BROWSE_KINDS:
             if (self.task_kind != self.session_kind or self.restore_state is not None
                     or self.check_unanswered
                     or self.scan_unread and (not self.session_released or self.session_state != "completed")):
@@ -770,6 +774,13 @@ class TaskLifecyclePort(Protocol):
         signature: tuple[object, ...],
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView | TaskStartOutcome: ...
+
+    def start_task_storage(
+        self, task_id: str, session_id: str | None, path: str, *,
+        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+    ) -> TaskStartView | TaskStartOutcome: ...
+
+    def get_task_storage(self, task_id: str, request_id: str) -> StorageSnapshot: ...
 
     def start_task_comparison(
         self, task_id: str, session_id: str | None, a: str, b: str, record: bool, *,

@@ -1701,6 +1701,28 @@ without changing the current dialog. After confirmation the write owns the
 hold until its reply or a communication failure. Losing the reply leaves the
 outcome unknown even if cleanup succeeds.
 
+### Storage scans
+
+Storage shares [comparison](#folder-comparison) admission, waiting,
+cancellation, release and replacement in both directions. A task starts
+with a single local path. The frozen Setup root is display text. A new
+scan admits it afresh. Storage uses no ledger, recents, History or saved
+task. Carry the original Browse family across a Storage scan for any
+later recorded comparison. Keep unread scans out of Close finished.
+
+Running scans support Cancel. Pause all holds waiting scans, Resume all
+releases holds, and Stop all cancels both running and waiting scans.
+Resource waits show the local blocker where known or a separate process
+wait. No continuation survives exit. Back to Browse preserves the result
+until another scan is admitted. Close and replacement retire its tree.
+
+Only full scans acquire volume custody. A [focused listing](PRESENTATION.md#storage-table)
+rechecks the captured root and directory chain. A native read can stall
+past the workflow deadline. The desktop waits up to four seconds for the
+worker outside task locks. A late result cannot update the view. Outstanding
+workers, including any from closed tabs, share a process limit equal to
+task capacity. At capacity or on timeout, show the unavailable state.
+
 ### Volume overview
 
 [Browse Setup](DESKTOP_UI.md#browse-setup) reads lettered volumes

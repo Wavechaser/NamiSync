@@ -379,7 +379,10 @@ see one [Comparison run](docs/HISTORY.md#recorded-comparisons) in History.
 From a recorded comparison, [adopt checksums](docs/WORKFLOWS.md#checksum-adoption)
 for matching files in the whole tree or a folder, even offline. Run Verify
 on the receiving folder to check its contents.
-Disk usage scans remain pending.
+Scan a local folder or drive in [Storage](docs/INTERFACES.md#storage-scans)
+to see what takes up space, including NamiSync trash and temporary files.
+Folder totals come from the scan. File sizes come from directory listings
+and may lag writes. Storage leaves Inventory, History and recents unchanged.
 
 ### M2 Segment C
 

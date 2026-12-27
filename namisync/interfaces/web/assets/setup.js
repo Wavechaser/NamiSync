@@ -251,7 +251,7 @@ function createBrowse(callbacks) {
   const start = createButton("Compare", "nami-button nami-button--primary");
   const record = createToggle("Record in Inventory", "record", callbacks.editBrowse);
   const scan = createButton("Scan", "nami-button nami-button--primary");
-  scan.disabled = true;
+  scan.addEventListener("click", () => callbacks.scanStorage());
   const swap = createButton("Swap", "nami-button nami-button--clear");
   const back = createButton("Back to comparison");
   swap.addEventListener("click", () => callbacks.swapBrowse());
@@ -262,7 +262,10 @@ function createBrowse(callbacks) {
   actions.append(back, swap, start, record.label);
   compare.append(actions);
   fields[2].line.append(scan);
-  const volumes = createVolumeTable(callbacks.readVolumes);
+  const volumes = createVolumeTable(callbacks.readVolumes, path => {
+    callbacks.editBrowse("storage", path);
+    callbacks.scanStorage(path);
+  });
   storage.append(volumes.tools, volumes.viewport);
   const message = document.createElement("p");
   message.setAttribute("role", "status");
@@ -272,12 +275,17 @@ function createBrowse(callbacks) {
     compare, storage, suspend: volumes.suspend,
     render(model, editable, text) {
       const check = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
-      back.hidden = model.setup.task_kind !== "comparison";
+      const storageTask = model.setup.task_kind === "storage";
+      back.hidden = !storageTask && model.setup.task_kind !== "comparison";
+      renderText(back, storageTask ? "Back to storage" : "Back to comparison");
       swap.disabled = !editable;
       record.input.disabled = !editable;
       record.input.checked = model.browse.record;
-      start.disabled = !check && (!editable || !model.browse.a || !model.browse.b);
-      renderText(start, check ? "Check outcome" : "Compare");
+      const checkingStorage = check && (model.attempt.scan?.kind ?? model.attempt.kind) === "storage";
+      start.disabled = check ? checkingStorage : !editable || !model.browse.a || !model.browse.b;
+      scan.disabled = check ? !checkingStorage : !editable || !model.browse.storage;
+      renderText(start, check && !checkingStorage ? "Check outcome" : "Compare");
+      renderText(scan, checkingStorage ? "Check outcome" : "Scan");
       for (const { field, input, clear, picker } of fields) {
         const value = model.browse[field.dataset.purpose];
         if (input.value !== value) input.value = value;
@@ -286,7 +294,7 @@ function createBrowse(callbacks) {
       }
       message.hidden = !text;
       renderText(message, text);
-      volumes.show(model);
+      volumes.show(model, editable);
     },
   };
 }
@@ -803,8 +811,8 @@ export function createSetupPanel(callbacks) {
     const locked = model.attempt !== null;
     const controlsEditable = editable && !locked && !view.batchRunning
       && !view.closePending;
-    const comparison = setup.task_kind === "comparison";
-    const selectedMode = comparison ? "browse" : setup.task_kind ?? model.mode;
+    const browseTask = setup.task_kind === "comparison" || setup.task_kind === "storage";
+    const selectedMode = browseTask ? "browse" : setup.task_kind ?? model.mode;
     const recents = setup.recents ?? { sources: [], targets: [], pairs: [] };
     const nextLocationContext = `${selectedMode}\u0000${controlsEditable}\u0000${model.source.text}\u0000${model.target.text}`;
     if (renderedModel !== null && (renderedModel !== model || locationContext !== nextLocationContext)) {
@@ -825,13 +833,13 @@ export function createSetupPanel(callbacks) {
     const feedback = selectedMode === "browse" ? model.browse.actionMessage : model.actionMessage;
     const actionText = wording(model.attempt?.recovery?.message
       ?? view.startRecovery?.message ?? feedback ?? view.startNotice ?? view.batchMessage) ?? "";
-    if (selectedMode === "browse" && (starts || comparison)) {
+    if (selectedMode === "browse" && (starts || browseTask)) {
       browse ??= createBrowse(callbacks);
       if (browse.compare.parentElement !== root) {
         presets?.suspend();
         root.replaceChildren(browse.compare, browse.storage);
       }
-      browse.render(model, (editable || comparison) && !view.replaced && !locked && !view.batchRunning && !view.closePending, actionText);
+      browse.render(model, (editable || browseTask) && !view.replaced && !locked && !view.batchRunning && !view.closePending, actionText);
       return;
     }
     if (setupCard.parentElement !== root) {

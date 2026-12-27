@@ -626,6 +626,24 @@ succeeds. Rebuilds preserve concurrent view gestures and advance the view revisi
 Visibility changes introduce no ordinary-integrity overlay; selection remains
 the separate revisioned presentation state described above.
 
+## Storage table
+
+The flat Storage view shares the table and visible window bounds. Keep
+the folder census and one focused listing separate. Entering a folder
+reads its direct files and uses snapshot rows for child folders. Sorting,
+scrolling and returning from Browse home reuse that listing. A changed
+count, byte sum or child folder set can reveal drift. Matching aggregates
+do not prove freshness. An unavailable folder retains its totals, crumbs
+and snapshot children. Never substitute another folder's files.
+
+Name groups folders first. Size mixes files and folder subtree totals.
+Contents ranks folders by the sum of descendant file and folder counts.
+Missing values follow known ones in either direction. Ties use folded then
+original name. Past the [listing limit](DEFENSE.md#13-stage-6-scalar-and-retention-walls) keep
+descending size order and show a summary for omitted files. At a drive
+root append Not scanned, even if the remainder is unknown or negative.
+Neither summary is a filesystem item.
+
 ## Search, filters, sorting, and follow
 
 Plan and inventory search use backend literal case-folded projection display matching. Inventory retains full relative-path matching even though its wire labels are basenames. They have no regex, trimming, normalization, marker decoding, or path authority. The helper admits at most the 65,536-byte ingress limit; actual bridge query capacity is smaller when JSON overhead is included. The Plan renderer's fixed 150 ms trailing debounce keeps the field editable during an in-flight view refresh; only the latest newer query is retained for sequential dispatch after the current receipt. Client-side search is incorrect because the client owns only a window.

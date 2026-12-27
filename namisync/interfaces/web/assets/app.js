@@ -162,7 +162,7 @@ const {
 const setup = createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   currentReviewTask, retainedReviewTask, renewReviewAction,
-  stopComparison: (task) => stopTask(task),
+  stopBrowseScan: (task) => stopTask(task),
   confirmReplacement: (request) => replaceConfirmation.show(request),
   ...taskCommands.setupActions,
 });

@@ -44,6 +44,10 @@ SETUP_FORM_SCENARIOS = (
     "history-origin",
 )
 SETUP_APP_SCENARIOS = (
+    "storage-view",
+    "storage-lost",
+    "storage-resubmit",
+    "storage-handoff",
     "comparison-lost",
     "comparison-resubmit",
     "comparison-view",

@@ -50,7 +50,7 @@ const render = (sessionKind, state, extra = {}) => card.render({ owner: "owner-1
 const pauseSupport = new Function(`return ${/const TASK_SESSION_PAUSE_SUPPORT = Object\.freeze\((\{[\s\S]*?\})\);/
   .exec(await source("bridge.js"))[1]};`)();
 assert.deepEqual(Object.keys(pauseSupport).sort(),
-  ["baseline", "comparison", "inventory", "rebaseline", "sync-execution", "sync-plan", "verify"], "bridge.js session kinds");
+  ["baseline", "comparison", "inventory", "rebaseline", "storage", "sync-execution", "sync-plan", "verify"], "bridge.js session kinds");
 for (const [kind, arms] of Object.entries(pauseSupport)) {
   for (const state of ["running", "paused", "pending"]) {
     controls.length = 0;

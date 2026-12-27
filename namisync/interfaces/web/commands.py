@@ -125,6 +125,7 @@ from namisync.workflows.database_maintenance import (
     RestoreReview,
 )
 from .plan_review import PLAN_FILTERS
+from .storage_review import COLUMNS as STORAGE_COLUMNS
 from .comparison_review import COLUMNS as COMPARISON_COLUMNS, FILTERS as COMPARISON_FILTERS
 from .inventory_review import INVENTORY_FILTERS
 from namisync.workflows.inventory import (
@@ -431,6 +432,10 @@ class TaskAuthority(Protocol):
 
     def start_replacement(self, *args, **kwargs) -> TaskStartView | ExecutionAdmissionView: ...
 
+    def start_storage(self, *args, **kwargs) -> TaskStartView: ...
+
+    def read_storage(self, *args, **kwargs) -> dict[str, object]: ...
+
     def start_comparison(self, *args, **kwargs) -> TaskStartView: ...
 
     def comparison_blocker(self, task_id: str, session_id: str) -> str | None: ...
@@ -637,6 +642,14 @@ class _AdmitLocationPayload:
     candidate: LocationCandidate | None
     continuation_id: str | None = None
     mount_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _StartStoragePayload:
+    task_id: str
+    session_id: str | None
+    command_id: str
+    path: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1795,6 +1808,21 @@ def production_command_specs(
             raise RuntimeError("planning service returned invalid data")
         return result
 
+    def start_storage(payload: object) -> object:
+        if type(payload) is not _StartStoragePayload:
+            raise TypeError("start_storage received an unvalidated payload")
+        args = (payload.task_id, payload.session_id, payload.path)
+        try:
+            result = registry.start_storage(*args, command_id=payload.command_id,
+                                            wire_intent=("storage", *args))
+        except (CommandIdConflictError, TaskIntentConflictError) as error:
+            raise CommandConflictError("Storage command intent changed") from error
+        except (OSError, ValueError) as error:
+            raise PlanningRefusedError("Storage location is unavailable") from error
+        if not _is_valid_task_start(result):
+            raise RuntimeError("Storage service returned invalid data")
+        return result
+
     def start_comparison(payload: object) -> object:
         if type(payload) is not _StartComparisonPayload:
             raise TypeError("start_comparison received an unvalidated payload")
@@ -1808,11 +1836,12 @@ def production_command_specs(
             raise RuntimeError("comparison service returned invalid data")
         return result
 
-    def comparison_read(action, expected_type):
+    def browse_read(kind, action, expected_type):
         def read(payload):
             if type(payload) is not expected_type:
                 raise TypeError("comparison received an unvalidated payload")
-            return registry.read_comparison(action=action, **asdict(payload))
+            reader = registry.read_storage if kind == "storage" else registry.read_comparison
+            return reader(action=action, **asdict(payload))
         return read
 
     def start_inventory(payload: object) -> object:
@@ -2784,6 +2813,12 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
                 work=CommandWork.ASYNC_SMALL,
             ),
+            "start_storage": CommandSpec(
+                validate_payload=_validate_start_storage, handler=start_storage,
+                access=CommandAccess.MUTATING, command_id=FieldRequirement.REQUIRED,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
+                retry=CommandRetry.NONE, work=CommandWork.ASYNC_SMALL,
+            ),
             "start_comparison": CommandSpec(
                 validate_payload=_validate_start_comparison, handler=start_comparison,
                 access=CommandAccess.MUTATING, command_id=FieldRequirement.REQUIRED,
@@ -2797,26 +2832,44 @@ def production_command_specs(
                 revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
             ),
+            "open_storage_view": CommandSpec(
+                validate_payload=_validate_open_plan_view, handler=browse_read("storage", "summary", _OpenPlanViewPayload),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
+            "update_storage_view": CommandSpec(
+                validate_payload=_validate_update_storage, handler=browse_read("storage", "update", _StorageUpdate),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "get_storage_window": CommandSpec(
+                validate_payload=_validate_inventory_window, handler=browse_read("storage", "window", _InventoryWindowPayload),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
             "open_comparison_view": CommandSpec(
-                validate_payload=_validate_open_plan_view, handler=comparison_read("summary", _OpenPlanViewPayload),
+                validate_payload=_validate_open_plan_view, handler=browse_read("comparison", "summary", _OpenPlanViewPayload),
                 access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
             ),
             "update_comparison_view": CommandSpec(
-                validate_payload=_validate_update_comparison, handler=comparison_read("update", _ComparisonUpdate),
+                validate_payload=_validate_update_comparison, handler=browse_read("comparison", "update", _ComparisonUpdate),
                 access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
             "get_comparison_window": CommandSpec(
-                validate_payload=_validate_inventory_window, handler=comparison_read("window", _InventoryWindowPayload),
+                validate_payload=_validate_inventory_window, handler=browse_read("comparison", "window", _InventoryWindowPayload),
                 access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
             ),
             "get_comparison_detail": CommandSpec(
-                validate_payload=_validate_plan_detail, handler=comparison_read("detail", _PlanDetailPayload),
+                validate_payload=_validate_plan_detail, handler=browse_read("comparison", "detail", _PlanDetailPayload),
                 access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
@@ -3305,13 +3358,27 @@ def _validate_admit_location(value: object) -> _AdmitLocationPayload:
     raise CommandPayloadError("admit_location payload is invalid")
 
 
-def _validate_start_comparison(value: object) -> _StartComparisonPayload:
-    if (type(value) is not dict or set(value) != {"task_id", "session_id", "command_id", "a", "b", "record"}
-            or type(value["record"]) is not bool
+def _validate_browse_start(value, fields):
+    if (type(value) is not dict or set(value) != {"task_id", "session_id", "command_id", *fields}
             or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
             or type(value["command_id"]) is not str or not _OPAQUE_ID.fullmatch(value["command_id"])
             or value["session_id"] is not None and (
                 type(value["session_id"]) is not str or not _OPAQUE_ID.fullmatch(value["session_id"]))):
+        raise CommandPayloadError("Browse start payload is invalid")
+
+
+def _validate_start_storage(value: object) -> _StartStoragePayload:
+    _validate_browse_start(value, ("path",))
+    try:
+        LocationCandidate.literal(value["path"])
+    except (TypeError, ValueError) as error:
+        raise CommandPayloadError("Storage path is invalid") from error
+    return _StartStoragePayload(**value)
+
+
+def _validate_start_comparison(value: object) -> _StartComparisonPayload:
+    _validate_browse_start(value, ("a", "b", "record"))
+    if type(value["record"]) is not bool:
         raise CommandPayloadError("start_comparison payload is invalid")
     try:
         for name in ("a", "b"):
@@ -4089,6 +4156,30 @@ def _validate_adoption_commit(value: object) -> _AdoptionCommit:
             or value["direction"] not in ("a-to-b", "b-to-a")):
         raise CommandPayloadError("commit_adoption payload is invalid")
     return _AdoptionCommit(**value)
+
+
+@dataclass(frozen=True, slots=True)
+class _StorageUpdate:
+    task_id: str
+    expected_revision: int
+    sort_column: str
+    sort_direction: str
+    focus_node_id: str | None
+
+
+def _validate_update_storage(value: object) -> _StorageUpdate:
+    if type(value) is not dict or set(value) != {
+        "task_id", "expected_revision", "sort_column", "sort_direction", "focus_node_id",
+    }:
+        raise CommandPayloadError("Storage view is invalid")
+    focus = value["focus_node_id"]
+    if (type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
+            or not _is_javascript_safe_integer(value["expected_revision"]) or value["expected_revision"] < 0
+            or value["sort_column"] not in STORAGE_COLUMNS
+            or value["sort_direction"] not in ("ascending", "descending")
+            or focus is not None and (type(focus) is not str or not re.fullmatch(r"node-[0-9a-f]{32}", focus))):
+        raise CommandPayloadError("Storage gesture is invalid")
+    return _StorageUpdate(**value)
 
 
 @dataclass(frozen=True, slots=True)

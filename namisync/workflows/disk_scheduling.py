@@ -35,6 +35,7 @@ from namisync.workflows.inventory import (
     LocationBinding,
 )
 from namisync.workflows.models import ExecutionCheckpoint, PlanRequest
+from namisync.workflows.storage import StorageCheckpoint
 
 DISK_KEY = "disk"
 
@@ -64,6 +65,8 @@ def _volume_names(checkpoint: object) -> tuple[str, ...]:
         roots = (checkpoint.source_path, checkpoint.target_path)
     elif kind is ComparisonCheckpoint:
         roots = (checkpoint.request.a, checkpoint.request.b)
+    elif kind is StorageCheckpoint:
+        roots = (checkpoint.request.path,)
     elif kind is ExecutionCheckpoint:
         plan = checkpoint.plan
         roots = (plan.source_root.path, plan.target_root.path)

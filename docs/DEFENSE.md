@@ -175,6 +175,15 @@ The following population and process-live admission walls are active now:
 - A standalone-integrity candidate admits at most 150,000 unique inventory-
   domain rows before selection retention or verifier start. This count is
   independent of any inventory-tree population.
+- Storage admits 100,000 directories including root, queued and unreadable
+  entries. The scanner refuses the first excess before append. No partial
+  tree is published on refusal. File visits do not accumulate file rows in
+  the snapshot. A focused listing admits up to 32,768 direct entries in
+  full, counting both live entries and the combination of snapshot children
+  with live files. On either excess it keeps the snapshot children and at
+  most 4,096 live files. The workflow finishes counting or discards the live
+  result. These [count limits](PERFORMANCE.md#disk-usage-study) imply no
+  elapsed-time or process memory guarantee.
 - One dispatcher session admits at most 300,000 ordered reliable result-item
   occurrences across its complete process-live paused/resumed lifetime. A
   repeated reference remains a retained occurrence. Admission precedes event

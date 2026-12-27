@@ -97,7 +97,7 @@ _BRIDGE_PLAN_AGAIN_ORIGINAL = r'''export function planAgain(taskId, sourceMount 
 _BRIDGE_VALIDATE = r'''  const validateResult = (value) => (
     validateStartPlanResult(value)
     && (!["refresh_inventory", "start_inventory_integrity"].includes(command) || value.request_id !== payload.request_id)
-    && (command === "plan_again" || (command === "start_comparison" && payload.session_id !== null)
+    && (command === "plan_again" || (["start_comparison", "start_storage"].includes(command) && payload.session_id !== null)
       ? value.task_id !== payload.task_id
       : value.task_id === payload.task_id)
   );
@@ -106,7 +106,7 @@ _BRIDGE_VALIDATE_TRACE = r'''  const validateResult = (value) => {
     const shapeValid = validateStartPlanResult(value);
     const identityValid = shapeValid
       && (!["refresh_inventory", "start_inventory_integrity"].includes(command) || value.request_id !== payload.request_id)
-      && (command === "plan_again" || (command === "start_comparison" && payload.session_id !== null)
+      && (command === "plan_again" || (["start_comparison", "start_storage"].includes(command) && payload.session_id !== null)
       ? value.task_id !== payload.task_id
       : value.task_id === payload.task_id);
     if (command === "plan_again") {

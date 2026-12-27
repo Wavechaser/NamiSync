@@ -824,7 +824,7 @@ def outcome_settled(
     """
 
     if result is None or kind not in {
-        "sync-plan", "comparison", "inventory", "sync-execution", "baseline", "verify", "rebaseline",
+        "sync-plan", "comparison", "storage", "inventory", "sync-execution", "baseline", "verify", "rebaseline",
     }:
         return False
     if result.recording != RecordingStatus.OK or result.audit != RecordingStatus.OK:
