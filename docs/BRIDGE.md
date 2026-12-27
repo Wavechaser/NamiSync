@@ -1067,7 +1067,10 @@ by their complete All population. It follows search/filter independently of
 collapse/window; population semantics are owned by PRESENTATION.
 
 `PlanViewSummary` has an exact key set, checked by `validatePlanViewSummary` in
-`bridge.js`. The view disposition is `opened|current|applied|noop|conflict|in-flight|frozen`;
+`bridge.js`. Its `insufficient_space` flag comes from the Plan's preflight
+refusal codes, including refusals outside the visible window. It remains
+independent of any later execution refusal or disk failure.
+The view disposition is `opened|current|applied|noop|conflict|in-flight|frozen`;
 selection state is `reviewing|committing|committed|save_uncertain`.
 The last state preserves the frozen review across a lost reply without
 claiming a session or authorizing a second start. `PlanWindowRow` is the exact
@@ -1372,10 +1375,22 @@ expected revision, nullable `focus_node_id` (null for root), `sort_column`
 descending). A stale gesture only returns the current summary. It carries
 revision, sort, breadcrumbs, visible row count, scanned bytes and counts,
 volume flag and used bytes, unread, unavailable, changed and limited flags.
+It also carries the chart and trash shortcut described below.
 `get_storage_window` uses the Inventory window request and requires the
 current revision. Its flat rows identify a folder, file, omitted group or
 remainder, with nullable decimal size and modified time, counts and owned,
 cloud and unread flags. Only snapshot folders can be navigation targets.
+
+In the Storage summary, `trash_node_id` is the id of a direct `.synctrash` folder at the scan
+root, otherwise null. Each block of `chart` carries `node_id`, `parent_id`,
+`name`, zero-based `depth`, `offset`, `size` and Boolean `unread`.
+The focus is the null parent. A neutral remainder has null id and name.
+Offsets from the top of the whole chart and positive sizes are decimal
+byte strings. The browser checks unique ids, parentage, depth and exact
+partitions using integer bytes before converting to screen coordinates.
+It accepts at most one window's worth of blocks (256). The server owns
+[density and ordering](PRESENTATION.md#storage-icicle). Chart clicks and
+the shortcut use the same folder gesture as the table.
 
 `open_comparison_view` takes the task id. `update_comparison_view` uses
 the tree gesture and expected revision with a nullable folder node id

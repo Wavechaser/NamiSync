@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Explore folder sizes in the Storage icicle (2026-12-27)
+
+Click a folder block to open it. The chart and table share highlights,
+breadcrumbs and navigation history. Small blocks keep details on hover.
+When space runs short, Plan can open a separate Storage scan of its
+target. A shortcut at the scan root opens `.synctrash` when present.
+
 #### Inspect local folder and drive totals in Storage (2026-12-27)
 
 Browse now scans a local folder or drive and shows subtree totals alongside

@@ -238,7 +238,7 @@ const createPlanReviewPanel = (...args) => {
 
 const calls = [];
 const callbacks = Object.fromEntries([
-  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain", "onEditSetup", "onCheckPlan",
+  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain", "onEditSetup", "onCheckPlan", "onTargetSpace",
   "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt",
 ].map((name) => [name, (...args) => calls.push([name, ...args])]));
 
@@ -303,6 +303,7 @@ const summary = {
   scope_selected_operation_count: 1,
   scope_selectable_operation_count: 2,
   preflight_ready: false,
+  insufficient_space: false,
   preflight_refusal_count: 1,
   warning_count: 1,
   requires_destructive_confirmation: true,
@@ -401,9 +402,27 @@ const tierStatus = findByClass(panel.element, "nami-plan-review__status-title");
 const executeButton = findByClass(panel.element, "nami-button--primary");
 assert.equal(tierStatus.textContent, "Plan ready");
 assert.equal(executeButton.disabled, true);
+const spaceButton = findAction(panel.element, "target-space");
+assert.equal(spaceButton.hidden, true, "a refusal count alone does not establish a shortfall");
+review.summary = {...summary, insufficient_space:true};
+panel.render(task);
+assert.equal(spaceButton.hidden, false, "the refusal row need not be in the painted window");
+assert.equal(spaceButton.textContent, "See what’s using target space");
+panel.render(task, {setup:{batchRunning:true}});
+assert.equal(spaceButton.disabled, true);
+panel.render(task, {creatingTask:true});
+assert.equal(spaceButton.disabled, true);
+panel.render(task);
+assert.equal(spaceButton.disabled, false);
+spaceButton.dispatch("click");
+assert.deepEqual(calls.pop(), ["onTargetSpace", review]);
 review.summary = { ...summary, preflight_ready: true, preflight_refusal_count: 0,
   selected_operation_count: 0 };
 panel.render(task);
+assert.equal(spaceButton.hidden, true);
+panel.render(taskWith(task, {review:{...review,
+  message:cause("execution_refused", {origin:"preflight", codes:["insufficient_space"]})}}));
+assert.equal(spaceButton.hidden, false, "an admission refusal has no execution session yet");
 assert.equal(tierStatus.textContent, "Plan ready");
 assert.equal(executeButton.disabled, true);
 review.summary = { ...summary, preflight_ready: true, preflight_refusal_count: 0 };
@@ -2125,6 +2144,7 @@ const paneTask = taskWith(executionTask, { taskKind:"sync-plan", workPane:"plan"
   executionSessionId:executionSummary.session_id, sessionId:executionSummary.session_id,
   sessionKind:"sync-execution", sessionReleased:true });
 executionPanel.render(paneTask);
+assert.equal(findAction(executionPanel.element, "target-space").hidden, false, "mixed failure keeps the space link");
 assert.equal(findAction(executionPanel.element, "plan-again").hidden, false, "terminal execution restores Plan again");
 
 const liveTerminalReview = { ...executionReviewState, window: {
@@ -2448,6 +2468,8 @@ executionPanel.render(taskWith(executionTask, {
   snapshot: terminalPageSnapshot(capacityResult),
 }));
 assert.ok(findText(executionPanel.element, "Needs target space"));
+const executionSpace = findAction(executionPanel.element, "target-space");
+assert.equal(executionSpace.hidden, false);
 executionPanel.render(taskWith(executionTask, {
   review: capacityReview, sessionId: "9".repeat(32), executionSessionId: "9".repeat(32),
   snapshot: terminalPageSnapshot(terminalResult, {
@@ -2457,8 +2479,19 @@ executionPanel.render(taskWith(executionTask, {
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-title").textContent,
   "Execution needs review",
   "a different session's capacity counts cannot replace snapshot result");
+assert.equal(executionSpace.hidden, true);
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__execution-trash").hidden, true,
   "a different session's trash location is not current guidance");
+const refusedResult = {...quietResult, disposition:"unrun", filesystem:"refused", headline:"refused"};
+for (const code of ["insufficient_space", "source_drift"]) {
+  const execution = {...executionSummary, result:refusedResult, failed_operation_count:0, disk_capacity_failure_count:0,
+    refusal:{origin:"preflight", codes:[code]}};
+  executionPanel.render(taskWith(executionTask, {
+    review:{...capacityReview, window:{...capacityReview.window, execution}}, sessionId:executionSummary.session_id,
+    snapshot:terminalPageSnapshot(refusedResult),
+  }));
+  assert.equal(executionSpace.hidden, code !== "insufficient_space");
+}
 executionPanel.render(taskWith(executionTask, {
   review: capacityReview, sessionId: executionSummary.session_id,
   sessionState: "active",
@@ -2468,6 +2501,7 @@ executionPanel.render(taskWith(executionTask, {
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-title").textContent,
   "Execution in progress",
   "active snapshot does not inherit the retained terminal window result");
+assert.equal(executionSpace.hidden, true);
 executionPanel.render(taskWith(executionTask, {
   review: capacityReview, sessionId: executionSummary.session_id,
   snapshot: terminalPageSnapshot(capacityResult),

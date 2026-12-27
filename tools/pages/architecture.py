@@ -254,7 +254,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("visible", G1, "Visible sequence and windows", "host.review", ["page.plan", "page.inv"], "interfaces/web/visible_sequence.py", "Compact visibility indexes over a projection; collapse and search never reinterpret membership or selection.",
         ["collapsed_node_ids, search_query ≤ 64 KiB", "VisibleWindow ≤ 256 rows", "expected_revision → current | conflict"])
     con("docchan", G1, "Document channel posts", "host.channel", ["page.look"], "interfaces/web/document_channel.py", "The only host-to-page sink; it rechecks document currency in its UI callback.",
-        ["post ≤ 64 KiB, ≤ 64 queued commands", "kinds: required | replaceable | command", "namisync.readiness.v1 {challenge: 32 hex}", "namisync.appearance.v3"])
+        ["post ≤ 64 KiB, ≤ 64 queued commands", "kinds: required | replaceable | command", "namisync.readiness.v1 {challenge: 32 hex}", "namisync.appearance.v4"])
     con("taskport", G2, "TaskLifecyclePort", "app.port", ["host.drain", "app.service"], "interfaces/task_port.py", "The narrow protocol the desktop adapter may call. It exposes no raw unsubscribe, dispatcher close, plan drop or rollback.",
         ["create_task_shell, close_task", "start_task_setup_plan | _setup_inventory | _plan_again | _execution | _inventory_integrity …", "pause / resume / cancel_task_session, pause_all, resume_all, cancel_all", "get_plan_projection, read_task_execution_items …", "release_task_session"], ["tasklife"])
     con("service", G2, "NamiSyncService", "app.service", ["cli.cli", "host.drain"], "interfaces/service.py", "The facade both adapters share, in primitive typed views.",

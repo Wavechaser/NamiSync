@@ -731,12 +731,34 @@ for (const invalid of [
   const before = testWindow.requests.length;
   await assert.rejects(bridge.startStorage(taskId, previous, "C:\\Photos"), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1);
-  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[],
+  const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", unread:false};
+  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart:[neutral], trash_node_id:null,
     size:"9007199254740994", files:1, folders:0, used:null, volume:false, changed:false, unavailable:false, limited:false, unread:false};
   testWindow.queueResults("open_storage_view", view);
   assert.deepEqual(await bridge.openStorageView(taskId), view);
-  testWindow.queueResults("update_storage_view", {...view, limited:true});
-  await assert.rejects(bridge.updateStorageView(taskId, 1, {sortColumn:"size", sortDirection:"descending"}, null), bridge.BridgeTransportError);
+  const update = () => bridge.updateStorageView(taskId, 1, {sortColumn:"size", sortDirection:"descending"}, null);
+  const parent = {...neutral, node_id:"node-" + "1".repeat(32), name:".synctrash", size:"9007199254740993", unread:true};
+  const tail = {...neutral, offset:parent.size, size:"1"};
+  const child = {...parent, node_id:"node-" + "2".repeat(32), name:"old", depth:1, parent_id:parent.node_id};
+  const nested = {...view, chart:[parent, tail, child], folders:2, total:2, unread:true, trash_node_id:parent.node_id};
+  for (const valid of [nested, {...view, size:"0", chart:[]}, {...view, size:null, chart:[]}]) {
+    testWindow.queueResults("update_storage_view", valid);
+    assert.deepEqual(await update(), valid);
+  }
+  const oversized = Array.from({length:257}, (_, i) => ({...parent, name:String(i), node_id:"node-" + i.toString(16).padStart(32, "0"),
+    offset:String(i), size:"1"}));
+  for (const bad of [
+    {...view, limited:true}, {...view, chart:[]}, {...view, size:null}, {...view, trash_node_id:"../root"},
+    {...nested, crumbs:[{name:"sub", node_id:child.node_id}]}, {...nested, chart:[parent]},
+    {...nested, chart:[parent, {...tail, offset:"9007199254740992"}]},
+    {...nested, chart:[parent, {...tail, size:"2"}]}, {...view, chart:[{...neutral, name:"folder"}]},
+    {...view, size:"257", chart:oversized},
+    ...[{name:"../other"}, {depth:2}, {parent_id:null}, {node_id:parent.node_id}, {offset:0}, {size:"0"},
+      {size:"-1"}, {unread:1}, {extra:0}].map(patch => ({...nested, chart:[parent, tail, {...child, ...patch}]})),
+  ]) {
+    testWindow.queueResults("update_storage_view", bad);
+    await assert.rejects(update(), bridge.BridgeTransportError);
+  }
   const row = {node_id:"node-" + "3".repeat(32), display:"photo", kind:"file", size:view.size, modified:null,
     files:0, folders:0, owned:false, cloud:true, unread:false, depth:0, visible_index:0, position_in_set:1,
     set_size:1, is_container:false, expanded:null, first_child_visible_index:null, parent_visible_index:null};

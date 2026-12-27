@@ -123,7 +123,35 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     (root / "nested" / "inside.bin").write_bytes(b"x" * 20)
     (root / "direct.bin").write_bytes(b"small")
     (other / "new.bin").write_bytes(b"new")
-    report = _browse_journey(headed_installed_wheel, "Storage", data, evidence, screenshots, root=root, other=other)
+    wide = root.parent / "Wide"
+    wide.mkdir()
+    for i in range(260):
+        (wide / f"empty-{i}").mkdir()
+    (wide / "Zebra").mkdir()
+    (wide / "Zebra" / "end.bin").write_bytes(b"end")
+    studio = root.parent / "Studio"
+    for name, kib in {
+        "Projects/Film/Camera/Day 01": 220, "Projects/Film/Camera/Day 02": 100,
+        "Projects/Film/Audio": 90, "Projects/Film": 35, "Projects/Posters": 80,
+        "Photos/2026/Coast/Originals": 120, "Photos/2026/City": 45, "Photos/2025": 75,
+        "Music/Sessions/Mix": 110, "Music": 15, "Reference material and notes": 65,
+        "Exports": 24, ".synctrash": 12, "": 9,
+    }.items():
+        directory = studio / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "sample.dat").write_bytes(bytes(kib * 1024))
+    report = _browse_journey(headed_installed_wheel, "Storage", data, evidence, screenshots,
+                             root=root, other=other, studio=studio, wide=wide)
+    chart = report["chart"]
+    icicle = report["icicle"]
+    assert icicle["linked"] and icicle["compact"] and icicle["labels"] == [True, True], icicle
+    assert 0 < icicle["gap"] < 25, icicle
+    assert "nested" in report["keyboard"]["path"]
+    assert chart["fits"] and chart["hidden"] == "true" and chart["depths"] == 4, chart
+    assert chart["path"] == 4 and "Projects" in chart["match"], chart
+    assert "Day 01" in report["deep"]["path"] and "sample.dat" in report["deep"]["first"]
+    assert ".synctrash" in report["trash"]["path"]
+    assert "Contents" in report["full"]["columns"]
     for size in ("default", "minimum"):
         result = report[size]
         assert result["fits"] and result["width"] > 0, result
@@ -133,7 +161,8 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         folder_row, file_row = result["rows"]
         assert "nested" in folder_row and "20 B" in folder_row
         assert "direct.bin" in file_row and "5 B" in file_row
-    assert "Contents" in report["default"]["columns"]
+    assert report["minimum"]["collapsed"]
+    assert report["forced_chart"] == {"outlined": True, "legend": True, "contrast": True}
     assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]
     assert "nested" in report["folder"]["path"] and len(report["folder"]["rows"]) == 1
     assert "direct.bin" in report["sorted"]["rows"][0] and "nested" in report["sorted"]["rows"][1]
@@ -142,6 +171,9 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 1, replaced
     assert "new.bin" in replaced["rows"][0]
     assert report["setup"] == {"path": str(other), "a": str(root / "nested")}
+    window = report["window_match"]
+    assert window["offscreen"] and "Zebra" in window["match"] and window["away"], window
+    assert "end.bin" in report["last"]["row"] and not report["last"]["highlighted"]
     paths = AppPaths.from_root(data)
     with NamiSyncService(paths.ledger, paths.history) as service:
         assert not service.list_history_page().runs and not service.list_locations().locations

@@ -3,6 +3,7 @@
 from dataclasses import replace
 from threading import BoundedSemaphore, Event
 from time import monotonic, sleep
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -11,7 +12,7 @@ from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY, TaskCapacityErro
 from namisync.interfaces.web.commands import CommandPayloadError, PlanningRefusedError, production_command_specs
 from namisync.interfaces.web import storage_review
 from namisync.interfaces.web.storage_review import StorageReview
-from namisync.workflows import StorageFile, StorageListing, StorageSnapshot, storage
+from namisync.workflows import StorageFile, StorageFolder, StorageListing, StorageSnapshot, storage
 from tests.interfaces.web._drain_fixtures import _recovery_desktop, _release_terminal, _wait_terminal_snapshot
 
 
@@ -74,10 +75,17 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             summary = send("open_storage_view", task_id=task)
             assert (summary["size"], summary["files"], summary["folders"]) == ("7", 2, 2)
             assert not summary["changed"] and not summary["volume"]
+            assert summary["trash_node_id"] is None
             window = dict(task_id=task, expected_revision=0, offset=0, limit=256, anchor_node_id=None)
             rows = send("get_storage_window", **window)["rows"]
             assert [row["display"] for row in rows] == ["empty", "large", "abc"]
             folder = rows[1]["node_id"]
+            assert summary["chart"] == [
+                {"node_id": folder, "parent_id": None, "name": "large", "depth": 0,
+                 "offset": "0", "size": "4", "unread": False},
+                {"node_id": None, "parent_id": None, "name": None, "depth": 0,
+                 "offset": "4", "size": "3", "unread": False},
+            ]
             update = dict(task_id=task, expected_revision=0, sort_column="size",
                           sort_direction="descending", focus_node_id=None)
             for wrong in ({"sort_column": "other"}, {"expected_revision": True},
@@ -86,7 +94,7 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
                     send("update_storage_view", **(update | wrong))
             with pytest.raises(CommandPayloadError):
                 send("get_storage_window", **(window | {"limit": 257}))
-            send("update_storage_view", **update)
+            assert send("update_storage_view", **update)["chart"] == summary["chart"]
             with pytest.raises(ValueError):
                 send("get_storage_window", **window)
             ordered = send("get_storage_window", **(window | {"expected_revision": 1, "anchor_node_id": folder}))
@@ -97,11 +105,13 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             assert send("update_storage_view", **go)["view_revision"] == 1
             focused = send("update_storage_view", **(go | {"expected_revision": 1}))
             assert focused["changed"] and focused["size"] == "4"
+            assert focused["chart"] == [summary["chart"][1] | {"offset": "0", "size": "4"}]
             assert send("get_storage_window", **(window | {"expected_revision": 2}))["rows"][0]["size"] == "7"
             send("update_storage_view", **(update | {"expected_revision": 2}))
             sub.rename(root / "moved")
             gone = send("update_storage_view", **(go | {"expected_revision": 3}))
             assert gone["unavailable"] and gone["size"] == "4" and gone["total"] == 0
+            assert gone["chart"] == focused["chart"]
             with pytest.raises(PlanningRefusedError):
                 send("start_storage", **(start | {"session_id": run.session_id,
                      "command_id": uuid4().hex, "path": str(sub)}))
@@ -124,6 +134,81 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
                 service._runtime.get_storage(child.request_id)
             assert not calls
         assert not store.read() and service.remembered_locations() == before
+
+
+def test_storage_points_to_root_trash_even_when_too_small_to_chart(tmp_path):
+    root = tmp_path / "folder"
+    (root / ".SyncTrash" / ".synctrash").mkdir(parents=True)
+    (root / "large").write_bytes(b"abc")
+    with _recovery_desktop(tmp_path) as (_, registry, _):
+        run = _start(registry, root)
+        _finish(registry, run)
+        send = _commands(registry)
+        sort = dict(task_id=run.task_id, sort_column="size", sort_direction="descending")
+        view = send("update_storage_view", **sort, expected_revision=0, focus_node_id=None)
+        assert view["chart"][0]["node_id"] is None
+        trash = view["trash_node_id"]
+        assert trash is not None
+        focused = send("update_storage_view", **sort, expected_revision=1, focus_node_id=trash)
+        assert focused["crumbs"] == [{"name": ".SyncTrash", "node_id": trash}]
+        assert focused["trash_node_id"] is None
+
+
+def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch):
+    # One remainder per expanded parent, including the focus. Stay inside
+    # the bridge's one-window bound even when tuning both dimensions.
+    assert 1 + (2 * storage_review.CHART_LEVELS - 1) * storage_review.CHART_FOLDERS_PER_LEVEL <= 256
+    unit = 10**16
+
+    def folder(parent, name, size, *, unread=False):
+        return StorageFolder(parent, name, None, False, False, listed=size is not None,
+                             size=size, unread=unread, incomplete=size is None)
+
+    folders = (
+        folder(None, "root", 100 * unit, unread=True),
+        folder(0, "one", 43 * unit, unread=True), folder(0, "two", 25 * unit),
+        folder(0, "three", 12 * unit), folder(0, "four", 6 * unit),
+        folder(0, "Beta", 5 * unit), folder(0, "alpha", 5 * unit),
+        folder(1, "large", 20 * unit), folder(1, "medium", 11 * unit),
+        folder(1, "small", 8 * unit), folder(1, "sixth", 3 * unit),
+        folder(1, "unlisted", None, unread=True),
+        folder(2, "large", 10 * unit), folder(2, "small", 7 * unit),
+        folder(5, "hidden parent", 5 * unit),
+        folder(7, "exact", 2 * unit), folder(7, "below", 2 * unit - 1),
+        folder(15, "last", 2 * unit), folder(17, "too deep", 2 * unit),
+    )
+    monkeypatch.setattr(StorageSnapshot, "listing", StorageSnapshot.unavailable_listing)
+    view = StorageReview(StorageSnapshot(SimpleNamespace(volume=True), folders, 110 * unit))
+    summary = view.summary()
+    assert summary["unavailable"] and summary["unread"]
+    chart = summary["chart"]
+    assert [(b["depth"], b["name"], b["offset"], b["size"]) for b in chart] == [
+        (depth, name, str(start * unit), str(size * unit)) for depth, name, start, size in (
+            (0, "one", 0, 43), (0, "two", 43, 25), (0, "three", 68, 12),
+            (0, "four", 80, 6), (0, "alpha", 86, 5), (0, None, 91, 9),
+            (1, "large", 0, 20), (1, "medium", 20, 11), (1, "small", 31, 8), (1, None, 39, 4),
+            (1, "large", 43, 10), (1, "small", 53, 7), (1, None, 60, 8),
+            (2, "exact", 0, 2), (2, None, 2, 18), (3, "last", 0, 2),
+        )
+    ]
+    assert [i for i, block in enumerate(chart) if block["unread"]] == [0, 9]
+    assert [b["parent_id"] for b in chart] == [
+        None if i is None else chart[i]["node_id"]
+        for i in [None] * 6 + [0] * 4 + [1] * 3 + [6] * 2 + [13]
+    ]
+    sort = dict(sort_column="size", sort_direction="descending")
+    with monkeypatch.context() as patch:
+        patch.setattr(storage_review, "_chart", lambda *_: pytest.fail("sort rebuilt the chart"))
+        assert view.update(expected_revision=0, focus_node_id=None, **sort)["chart"] == chart
+    deeper = view.update(expected_revision=1, focus_node_id=chart[13]["node_id"], **sort)
+    assert [b["name"] for b in deeper["chart"]] == ["last", "too deep"]
+    assert [c["name"] for c in deeper["crumbs"]] == ["one", "large", "exact"]
+    unknown = view.update(expected_revision=2, focus_node_id=f"node-{11:032x}", **sort)
+    assert unknown["size"] is None and unknown["chart"] == []
+    monkeypatch.setattr(storage_review, "CHART_LEVELS", 5)
+    monkeypatch.setattr(storage_review, "CHART_FOLDERS_PER_LEVEL", 2)
+    tuned = StorageReview(view.snapshot).summary()["chart"]
+    assert [b["name"] for b in tuned if b["node_id"]] == ["one", "two", "large", "medium", "exact", "last", "too deep"]
 
 
 def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
@@ -185,6 +270,7 @@ def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
         view = StorageReview(replace(snapshot, used=80))
         summary = view.summary()
         assert summary["limited"] and summary["sort_column"] == "size" and summary["used"] == "80"
+        assert summary["chart"] == []
         rows = view.window(expected_revision=0, offset=0, limit=4, anchor_node_id=None)["rows"]
         assert [row["kind"] for row in rows] == ["file", "file", "omitted", "remainder"]
         assert rows[0]["cloud"] and rows[0]["owned"] and rows[1]["unread"]

@@ -60,6 +60,19 @@ def test_recall_projection_uses_scan_evidence_and_survives_selection():
     assert (changed.source_recall, changed.target_recall) == (projection.source_recall, projection.target_recall)
 
 
+def test_space_shortfall_uses_review_verdict_and_survives_selection():
+    copied = operation(OperationKind.COPY, source_path="file", target_path="file", source=file_stat())
+    drift = Refusal(RefusalCode.SOURCE_DRIFT, detail="insufficient_space")
+    projection = build_plan_projection(REQUEST_ID, _artifact(copied, refusals=(drift,)))
+    assert projection.insufficient_space is False
+    projection = build_plan_projection(REQUEST_ID, _artifact(
+        copied, refusals=(drift, Refusal(RefusalCode.INSUFFICIENT_SPACE)),
+    ))
+    assert projection.insufficient_space is True
+    changed = apply_plan_projection_selection(projection, selected_operation_ids=frozenset(), exclusion_reasons={})
+    assert changed.insufficient_space is True
+
+
 def test_recall_directory_flag_requires_its_own_observation():
     from namisync.core.models import MetadataSnapshot
     copied = operation(OperationKind.COPY, source_path=r"parent\cloud\leaf", target_path=r"parent\cloud\leaf", source=file_stat())

@@ -1710,6 +1710,14 @@ scan admits it afresh. Storage uses no ledger, recents, History or saved
 task. Carry the original Browse family across a Storage scan for any
 later recorded comparison. Keep unread scans out of Close finished.
 
+Plan's target space link requests a new task and sends the displayed target
+path through normal Storage admission. It checks the location currently at
+that path. It neither resolves moved drives nor transfers the Plan's root
+authority or changes its selection. Bind the scan to the new, untouched
+Setup even if the user changes tabs. Leave edits intact. If batch submission
+starts during creation, keep the path and offer an explicit Scan afterward.
+A full rail uses the ordinary task creation refusal.
+
 Running scans support Cancel. Pause all holds waiting scans, Resume all
 releases holds, and Stop all cancels both running and waiting scans.
 Resource waits show the local blocker where known or a separate process

@@ -469,6 +469,7 @@ def test_plan_review_state_derives_revisioned_filters_windows_and_anchor() -> No
     )
     assert state.summary()["visible_row_count"] == 3
     assert state.summary()["preflight_ready"] is True
+    assert state.summary()["insufficient_space"] is False
     assert state.summary()["preflight_refusal_count"] == 0
     assert state.summary()["warning_count"] == 0
     changed = state.update(

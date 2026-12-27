@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-27).** Segments A, G, S, B and C are closed.
 Segment D is open. D1–D6 are complete.
-D7–D9, G25 and release remain proposed.
+D7 is active. D8–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1092,11 +1092,23 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   the final wording and Sync hard-link test. All 13 import contracts and 29
   installed private journeys passed. Volume accounting and cloud attributes
   used fixtures. No chart, shell actions or restart recovery.
-- **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
-  to the left of the location and table card. Check shared hover, folder
-  navigation, totals and remainder, keyboard access, narrow windows,
-  accent shades and forced colors. Tune the [chart](#chart) on real trees.
-  Decide whether to include the [Plan link](#open-questions) at acceptance.
+- **M2-D7 Navigate space by folder** (active, accepted 2026-12-27 on
+  `ee3ada01`). Ship the [chart](#chart) and the user's Plan link.
+  StorageReview owns bounded snapshot geometry and the two tuning constants
+  for levels and folders per level (user, 2026-12-27). The web bridge checks its
+  wire shape, appearance owns accent pairs and the Browse panel shares
+  existing focus, history and windows between SVG and table. A Plan shortfall
+  offers a separate read-only Storage task for its target, pointing out
+  `.synctrash` when present. Reuse task admission and preserve the Plan.
+  No D6 scan changes, mutation, shell actions, restoration or progressive view.
+  Check conservation with skewed and partial trees, delayed navigation and
+  offscreen rows, target identity, task limits and return to Plan. Tune on
+  real fixture trees at both widths across accents, themes and forced colors.
+  One gate covers direct Python and JS consumers, installed journeys,
+  ordinary tests, imports, docs and independent diff and integrated review.
+  Commit the chart and Plan entry with their tests and owning docs, then
+  close the register and handoff. Revisit scope if a new filesystem
+  authority or change to Sync is needed. Repository stops apply.
 - **M2-D8 Shell actions across pages** (proposed, after A6b). Start with Plan
   and Inventory. Settle the [side and missing-item rules](#shell-actions-detail)
   first. Test bounded server-owned identities, both sides, a changed drive
@@ -1641,8 +1653,6 @@ page. Properties reports size on disk separately from Storage's logical size.
 
 ### Open Questions
 
-1. Whether Plan's capacity link ("See what's using target space", opening this
-   view on the target with `.synctrash` highlighted) belongs in the first slice.
-2. Level count, *N*, threshold, shading and collapse width, tuned on real volumes.
+Level count, *N*, threshold, shading and collapse width, tuned on real trees.
 
 The proposed sequence is in [Segment D](#segment-d--look-before-syncing).

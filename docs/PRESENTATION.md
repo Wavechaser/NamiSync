@@ -644,6 +644,30 @@ descending size order and show a summary for omitted files. At a drive
 root append Not scanned, even if the remainder is unknown or negative.
 Neither summary is a filesystem item.
 
+### Storage icicle
+
+The [icicle](DESKTOP_UI.md#storage-review) uses the folder census alone.
+`StorageReview` caches its layout until focus changes. Sorting the table
+does not move blocks. The denominator is the focused folder's scanned
+bytes, even at a volume root. Zero or unknown totals give no blocks.
+
+Tune `CHART_LEVELS` and `CHART_FOLDERS_PER_LEVEL` together in
+[storage_review.py](../namisync/interfaces/web/storage_review.py).
+At each level, consider children of the folders drawn at the previous
+level, starting with the focus. Keep the largest eligible folders across
+that whole level. Each must reach 2% of the focus. Break ties by folded
+name, original name and parent position. At most 50 disjoint subtrees
+can qualify at once, so each level needs only a pass over the census.
+
+Each parent with drawn children gets one neutral **Other** block for any
+bytes left after those children, including direct files and omitted folders.
+A branch ends when it has no drawn children. At the focus, a lone remainder
+leaves the table full width. Unknown sizes contribute no invented bytes.
+Unread flags distinguish incomplete totals. At most one remainder for
+the focus and one per drawn parent before the last level brings the
+default layout to at most 36 blocks. Keep the worst case within the
+[bridge limit](BRIDGE.md#browse-values) when tuning.
+
 ## Search, filters, sorting, and follow
 
 Plan and inventory search use backend literal case-folded projection display matching. Inventory retains full relative-path matching even though its wire labels are basenames. They have no regex, trimming, normalization, marker decoding, or path authority. The helper admits at most the 65,536-byte ingress limit; actual bridge query capacity is smaller when JSON overhead is included. The Plan renderer's fixed 150 ms trailing debounce keeps the field editable during an in-flight view refresh; only the latest newer query is retained for sequential dispatch after the current receipt. Client-side search is incorrect because the client owns only a window.

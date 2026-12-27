@@ -184,6 +184,7 @@ class PlanReviewState:
                        "target": recall_summary_wire(self.projection.target_recall)},
             "preflight_ready": self.projection.preflight_ready,
             "preflight_refusal_count": self.projection.preflight_refusal_count,
+            "insufficient_space": self.projection.insufficient_space,
             "warning_count": self.projection.warning_count,
             "requires_destructive_confirmation": self.requires_destructive_confirmation,
             "irreversible_update_count": self.irreversible_update_count,

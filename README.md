@@ -381,6 +381,10 @@ for matching files in the whole tree or a folder, even offline. Run Verify
 on the receiving folder to check its contents.
 Scan a local folder or drive in [Storage](docs/INTERFACES.md#storage-scans)
 to see what takes up space, including NamiSync trash and temporary files.
+Click a folder in the [icicle chart](docs/DESKTOP_UI.md#storage-review)
+or press Enter on its table row to explore it. When Plan reports a space
+shortfall, **See what’s using target space** scans the displayed target
+path in a separate Storage task.
 Folder totals come from the scan. File sizes come from directory listings
 and may lag writes. Storage leaves Inventory, History and recents unchanged.
 

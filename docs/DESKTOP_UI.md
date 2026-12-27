@@ -186,7 +186,12 @@ overrides ordinary unverified/modified but never stronger mismatch/error truth.
 Stored evidence, live progress and latest ordinary results remain separate.
 
 Native appearance supplies observed Accent, AccentLight1–3 and AccentDark1–3;
-the page receives semantic accent-fill/text-fill roles. Neutral/scales use the
+the page receives semantic accent-fill/text-fill roles. Appearance v4 also
+supplies four `storageDepth` fill and text pairs for the icicle. Keep the
+lightest and darkest shades and choose two intermediate shades to maximize
+the smallest lightness step. Reverse the ramp for dark mode. Choose black
+or white text for higher contrast. Repeated shades can share a fill.
+Neutral/scales use the
 pinned Fluent token subset, independently tested from the authored palette.
 Its source is `@fluentui/tokens@1.0.0-alpha.24`, commit
 `32b42a5bf79c1836047dfc7fae07b1320731bce4`; fixtures retain exact source hashes.
@@ -1912,6 +1917,23 @@ Storage scan shows an indeterminate bar. The table opens after completion
 and release. **Compare folder** puts the focused path in A on Browse home.
 Review the other path and the recording switch before choosing Compare.
 
+- On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
+  folders by scanned bytes. Read deeper levels from left to right and
+  compare heights within a column. Click any colored block to enter its
+  folder. Neutral **Other** blocks group files and omitted folders.
+  They do not open. Hover shows the path, size and share of the focused
+  folder and outlines the branch. A tooltip gives exact bytes. As blocks
+  shrink, omit the size and then the name without changing the proportions.
+- The chart and table share Back, Forward and the focused folder. Hover
+  or activate a charted table row to highlight its block. A deep block
+  highlights the direct child's row when visible, without moving the
+  table. The SVG is hidden from assistive technology. All navigation
+  remains available through the table. Forced colors use system outlines.
+  **Show chart** and **Hide chart** adjust the split. Start collapsed
+  below 860 px of content width. Keep Name and Size in the narrow table,
+  then add Modified and Contents as space allows.
+- At the scan root, **View .synctrash** opens the marked folder even
+  when it is outside the chart or current window.
 - The card keeps Back, Forward, breadcrumbs and Rescan beside the folder's
   scanned totals and its direct children. Press Enter or double-click a
   folder to enter it. The shared table reads windows under the current
@@ -2660,6 +2682,11 @@ selection change again, even while a failed refresh still shows the
 pre-execution review. Pre-execution/queued capacity refusal
 keeps task without execution/retry/automatic Close; planner population refusal may
 have no Plan, review-preflight refusal may keep a complete negative Plan.
+
+**See what’s using target space** opens a [Storage scan](INTERFACES.md#storage-scans)
+when Plan reports insufficient space at preflight or execution, including
+mixed failures. The link leaves severity, Retry and Plan Again unchanged.
+It stays disabled during task creation, batch submission or pending close.
 
 Plan Again freshly resolves reviewed identities/current ambiguity, creates a new
 task with frozen options/default selection and no copied authorization. Changed Setup

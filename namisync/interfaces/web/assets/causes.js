@@ -397,6 +397,7 @@ const CAUSES = Object.freeze({
   compare_starting: { text: "Starting comparison…" },
   storage_refused: { text: "Choose an available local folder or drive. Network locations aren’t supported." },
   storage_starting: { text: "Starting storage scan…" },
+  storage_after_batch: { text: "A batch was running. Select Scan when it finishes." },
   compare_waiting: { text: "Waiting for the previous scan to finish…" },
   setup_from_browse: { text: "Folders from Browse. Review the direction before creating a plan." },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },

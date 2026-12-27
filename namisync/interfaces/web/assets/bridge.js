@@ -909,17 +909,48 @@ const storageBytes = value => value === null || isScalar64(value);
 const storageSort = (column, direction) => ["filename", "size", "modified", "contents"].includes(column)
   && ["ascending", "descending"].includes(direction);
 
+function storageFolder(item) {
+  return isNodeId(item.node_id) && isBoundedPath(item.name) && !/[\\/\0]/.test(item.name)
+    && ![".", ".."].includes(item.name);
+}
+
+function storageChart(chart, size) {
+  // Limit the DOM to one window's worth. StorageReview picks the density.
+  if (!Array.isArray(chart) || chart.length > 256) return false;
+  if (size === null || size === "0") return chart.length === 0;
+  const parents = new Map([[null, {depth:-1, start:0n, next:0n, end:BigInt(size)}]]);
+  for (const block of chart) {
+    if (!isExactObject(block, ["node_id", "parent_id", "name", "depth", "offset", "size", "unread"])
+        || typeof block.unread !== "boolean" || !isScalar64(block.offset)
+        || !isScalar64(block.size) || block.size === "0") return false;
+    const parent = parents.get(block.parent_id);
+    if (!parent || block.depth !== parent.depth + 1
+        || BigInt(block.offset) !== parent.next) return false;
+    const end = parent.next + BigInt(block.size);
+    if (end > parent.end) return false;
+    if (block.node_id === null) {
+      if (block.name !== null || end !== parent.end || (block.depth && parent.next === parent.start)) return false;
+    } else {
+      if (!storageFolder(block) || parents.has(block.node_id)) return false;
+      parents.set(block.node_id, {depth:block.depth, start:parent.next, next:parent.next, end});
+    }
+    parent.next = end;
+  }
+  return chart.length > 0 && [...parents.values()].every(p => p.next === p.start || p.next === p.end);
+}
+
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
-    "folders", "size", "volume", "used", "changed", "unavailable", "limited", "unread"])
+    "folders", "size", "volume", "used", "changed", "unavailable", "limited", "unread", "chart", "trash_node_id"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
     && [value.volume, value.changed, value.unavailable, value.limited, value.unread].every(v => typeof v === "boolean")
     && storageBytes(value.size) && storageBytes(value.used) && (value.volume || value.used === null)
     && storageSort(value.sort_column, value.sort_direction)
     && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
     && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
-      && isNodeId(item.node_id) && isBoundedPath(item.name) && !/[\\/\0]/.test(item.name)
-      && ![".", ".."].includes(item.name));
+      && storageFolder(item))
+    && (value.trash_node_id === null || !value.crumbs.length && isNodeId(value.trash_node_id))
+    && storageChart(value.chart, value.size);
 }
 
 export function openStorageView(taskId) {
@@ -4410,7 +4441,7 @@ function validatePlanViewSummary(value) {
     "selected_operation_count", "selectable_operation_count", "operation_count",
     "filter_counts", "recall",
     "scope_selected_operation_count", "scope_selectable_operation_count",
-    "preflight_ready", "preflight_refusal_count", "warning_count",
+    "preflight_ready", "preflight_refusal_count", "insufficient_space", "warning_count",
     "requires_destructive_confirmation", "destructive_operation_count",
     "destructive_operation_counts", "irreversible_operation_count",
     "irreversible_update_count", "required_bytes",
@@ -4449,6 +4480,8 @@ function validatePlanViewSummary(value) {
     && value.operation_count <= value.filter_counts.all
     && typeof value.preflight_ready === "boolean"
     && isNonnegativeInteger(value.preflight_refusal_count)
+    && typeof value.insufficient_space === "boolean"
+    && (!value.insufficient_space || (!value.preflight_ready && value.preflight_refusal_count > 0))
     && isNonnegativeInteger(value.warning_count)
     && typeof value.requires_destructive_confirmation === "boolean"
     && isNonnegativeInteger(value.destructive_operation_count)

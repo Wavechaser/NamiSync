@@ -329,7 +329,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "component": (
             "about calendar close_finished comparison data data_table execution_confirmation file_row filter_menu history icons integrity "
             "inventory_review page_parts panels plan plan_review presets rail render review_details "
-            "review_status review_surface review_toolbar row_menu settings setup "
+            "review_status review_surface review_toolbar row_menu settings setup storage_chart "
             "table_columns table_controller theme view_selector volumes"
         ),
     }
@@ -412,7 +412,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./comparison.js", "./plan_review.js", "./inventory_review.js"],
         "comparison.js": ["./causes.js", "./data_table.js", "./execution_confirmation.js", "./filter_menu.js", "./format.js",
                           "./page_parts.js", "./render.js", "./review_details.js", "./review_toolbar.js",
-                          "./row_menu.js", "./task_record.js", "./task_status.js"],
+                          "./row_menu.js", "./storage_chart.js", "./task_record.js", "./task_status.js"],
+        "storage_chart.js": ["./format.js", "./page_parts.js", "./render.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "calendar.js": ["./icons.js", "./render.js"],
         "format.js": [],
@@ -899,7 +900,7 @@ def test_br_g_32_packaged_assets_exclude_active_markup_and_code_sinks(
     assert ".cssText" not in appearance
     assert ".postMessage" not in appearance
     properties = re.findall(
-        r'root\.style\.setProperty\(\s*"(--[a-z-]+)"', appearance
+        r'root\.style\.setProperty\(\s*"(--[a-z0-9-]+)"', appearance
     )
     assert appearance.count("root.style.setProperty(") == len(properties)
     assert set(properties) == {
@@ -908,6 +909,8 @@ def test_br_g_32_packaged_assets_exclude_active_markup_and_code_sinks(
         "--color-accent-fill-pressed",
         "--color-accent-fill-foreground",
         "--color-accent-text-fill",
+        *(f"--storage-depth-{depth}" for depth in range(1, 5)),
+        *(f"--storage-depth-{depth}-ink" for depth in range(1, 5)),
     }
 
 
@@ -956,6 +959,14 @@ def test_supplemental_node_appearance_receiver_accepts_latest_envelope() -> None
             "--color-accent-fill-pressed": "#123456CC",
             "--color-accent-fill-foreground": "#FFFFFF",
             "--color-accent-text-fill": "#003E92",
+            "--storage-depth-1": "#001A68",
+            "--storage-depth-1-ink": "#FFFFFF",
+            "--storage-depth-2": "#0067C0",
+            "--storage-depth-2-ink": "#FFFFFF",
+            "--storage-depth-3": "#0091F8",
+            "--storage-depth-3-ink": "#000000",
+            "--storage-depth-4": "#99EBFF",
+            "--storage-depth-4-ink": "#000000",
         },
         "resolvedBeforeValidMessage": False,
         "resolvedAfterValidMessage": True,

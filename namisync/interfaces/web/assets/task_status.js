@@ -448,6 +448,7 @@ export function selectTaskExecution(task) {
       ended_at: snapshot.ended_at,
       failed_operation_count: terminalWindow ? retained.failed_operation_count : 0,
       disk_capacity_failure_count: terminalWindow ? retained.disk_capacity_failure_count : 0,
+      refusal: terminalWindow ? retained.refusal : null,
       trash_location: terminalWindow ? retained.trash_location ?? null : null,
       gap: sameSession ? retained.gap ?? null : null,
     },

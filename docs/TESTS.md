@@ -251,7 +251,9 @@ exit with a scan and a held execution, Setup, the three-launch Presets journey, 
 tree, Browse Setup, comparison, Storage and the component gallery.
 The installed Storage journey checks both window sizes, forced colors,
 keyboard travel, double-click, sorting, handoff to Compare folder and
-snapshot replacement on isolated folders. Scanner and workflow fixtures
+snapshot replacement on isolated folders. It follows a four-level icicle
+branch, checks label fitting, linked highlights across row windows,
+narrow collapse and the root trash shortcut. Scanner and workflow fixtures
 cover whole-volume accounting without enumerating a user's drive.
 Invoking pytest with the marker alone still creates windows on the caller's
 desktop. This route was exercised in a signed-in interactive session. The

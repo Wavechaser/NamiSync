@@ -356,6 +356,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     details: { task: [globalStatus, planDiagnostics, planBreakdown, executionReview, executionIssues, executionTrash] },
   }, detailsState);
   const { element, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
+  const targetSpace = button("See what’s using target space", "nami-button nami-hyperlink-button");
+  targetSpace.dataset.action = "target-space";
+  reviewStatus.element.append(targetSpace);
   const diagnostics = details.element;
 
   let current = null;
@@ -387,6 +390,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   function disableActions() {
     execute.disabled = true;
     planAgain.disabled = true;
+    targetSpace.hidden = true;
   }
   disableActions();
   const viewChange = (patch) => {
@@ -589,6 +593,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   });
   planAgain.addEventListener("click", () => {
     if (current !== null && !planAgain.hidden && !planAgain.disabled) callbacks.onPlanAgain(current);
+  });
+  targetSpace.addEventListener("click", () => {
+    if (current !== null && !targetSpace.hidden && !targetSpace.disabled) callbacks.onTargetSpace(current);
   });
   retry.addEventListener("click", () => {
     if (!retry.hidden && !retry.disabled && retry.ariaDisabled !== "true") callbacks.onRetry?.(currentTask, retry);
@@ -1085,6 +1092,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     updateText(planBreakdown, `Plan actions: ${breakdown.join(" · ")}`);
     planBreakdown.hidden = linkedVerify || breakdown.length === 0;
     const { snapshot, sessionState, execution } = selectTaskExecution(task);
+    const refusal = record.executionExists(task) ? execution.refusal
+      : review.message?.code === "execution_refused" ? review.message.params : null;
+    targetSpace.hidden = linkedVerify || !(review.summary.insufficient_space
+      || refusal?.codes.includes("insufficient_space") || execution.disk_capacity_failure_count > 0);
+    targetSpace.disabled = record.closePending(task) || Boolean(view?.creatingTask || view?.setup?.batchRunning);
     const executionState = record.executionExists(task) ? sessionState : null;
     const missingResult = record.sessionKind(task) === "verify" && record.executionExists(task)
       && execution.result == null;

@@ -343,9 +343,9 @@ export function createTaskCommands(commands) {
       && !closeHoldsReview(task);
   }
 
-  // New task, and History's Open in Setup (M2-B6 O3) through the same attempt:
-  // entry is that run's folders for the new task's Setup (setup_commands.js
-  // enterFolders), or null for a blank one. report words the attempt's delays
+  // New task, History's Open in Setup and Plan's target space link share an
+  // attempt. entry holds the folders for Setup or the Storage target, or
+  // null for a blank task. report words the attempt's delays
   // and refusals, on the host status line unless History gives its own place.
   // Answers whether the task was created and handed its entry.
   async function createBlankTask(entry = null, report = renderHostCause) {

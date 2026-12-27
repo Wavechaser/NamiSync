@@ -188,6 +188,9 @@ const panel = createWorkPanel({
     void controlReviewedExecution(review, action);
   },
   onPlanAgain: (review) => { void planAgainFromReview(review); },
+  onTargetSpace: (review) => {
+    if (currentReviewTask(review) !== null) return createBlankTask({storage:review.summary.target_path, browse:true});
+  },
   onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
   onRetry: (task, returnFocus) => { void retryTask(task, returnFocus); },
   onCheckRetry: (task) => { void checkReplacement(task); },
@@ -315,6 +318,7 @@ function taskView(task) {
     batchState: batchTaskState(task.id),
     batchPaused: batchPausedMessage(task.id),
     canPlanAgain: canStartPlanAgain(task),
+    creatingTask: taskCommands.createAttempt?.running === true,
     canEditSetup: canEditSetup(task),
     canRetry: canRetry(task),
     replaced: successor !== null,

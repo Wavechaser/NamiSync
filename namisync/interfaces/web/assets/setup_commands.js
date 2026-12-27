@@ -796,9 +796,8 @@ export function createSetupCommands({
       : startComparison(task.id, sessionId, scan.a, scan.b, scan.record, delayed);
   }
 
-  async function submitBrowse(scan) {
-    const task = currentTask();
-    const form = currentForm();
+  async function submitBrowse(scan, task = currentTask()) {
+    const form = task === null ? null : formOf(task);
     if (form?.mode !== "browse" || form.browse.adopting) return;
     if (form.attempt !== null) return retryFormAttempt(form, form.attempt.kind);
     if (blocked(task, scan.kind)) return;
@@ -895,17 +894,22 @@ export function createSetupCommands({
     return loadTaskSetup(task);
   }
 
-  // An untouched editable form takes the entry once, with a note saying where
-  // its folders came from (form.origin, shown until the form changes). Such a
-  // form is Sync: a mode switch is a change. A form the user already changed
-  // (a list read can show the task before the create answers) keeps the
-  // user's work, and the run's folders go nowhere, silently.
+  // Only an untouched editable form takes the entry. A list read can show
+  // the task before create answers. Never overwrite an edit or scan it.
   function applyEntry(task) {
     const entry = entries.get(task);
     const form = task.attempts.start.form;
     if (entry === undefined || form === null) return;
     entries.delete(task);
     if (!formIsEditable(form) || form.revision !== 0) return;
+    if (entry.storage) {
+      form.mode = "browse";
+      form.browse.storage = entry.storage;
+      form.revision += 1;
+      if (batchRunning()) form.browse.actionMessage = cause("storage_after_batch");
+      else void submitBrowse({kind:"storage", path:entry.storage}, task);
+      return;
+    }
     typeLocation(form.source, entry.source);
     typeLocation(form.target, entry.target);
     form.revision += 1;

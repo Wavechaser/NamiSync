@@ -9,6 +9,8 @@ import sys
 import winreg
 from ctypes import wintypes
 from dataclasses import dataclass, replace
+from itertools import combinations, pairwise
+from math import cbrt
 from threading import Lock
 from typing import Callable, Literal, Protocol
 
@@ -48,7 +50,7 @@ _DEFAULT_ACCENT_LIGHT_3 = "#99EBFF"
 _DEFAULT_ACCENT_DARK_1 = "#0067C0"
 _DEFAULT_ACCENT_DARK_2 = "#003E92"
 _DEFAULT_ACCENT_DARK_3 = "#001A68"
-_APPEARANCE_MESSAGE_KIND = "namisync.appearance.v3"
+_APPEARANCE_MESSAGE_KIND = "namisync.appearance.v4"
 
 _MONITOR_DEFAULTTONEAREST = 2
 _QDC_ONLY_ACTIVE_PATHS = 2
@@ -235,6 +237,31 @@ class SystemAppearance:
     @property
     def accent_fill_foreground(self) -> str:
         return _contrast_foreground(self.accent_fill)
+
+    @property
+    def storage_depth(self) -> tuple[tuple[str, str], ...]:
+        shades = (
+            self.accent_dark_3, self.accent_dark_2, self.accent_dark_1,
+            self.accent,
+            self.accent_light_1, self.accent_light_2, self.accent_light_3,
+        )
+        # Windows rungs can bunch up or coincide. Keep the endpoints and
+        # maximize the smallest step in approximate perceptual lightness.
+        lightness = {shade: cbrt(_luminance(shade)) for shade in shades}
+        first, *middle, last = sorted(shades, key=lightness.__getitem__)
+
+        def separation(pair: tuple[str, str]) -> list[float]:
+            # When a repeated shade is inevitable, compare the next step.
+            return sorted(
+                lightness[b] - lightness[a]
+                for a, b in pairwise((first, *pair, last))
+            )
+
+        second, third = max(combinations(middle, 2), key=separation)
+        ramp = (first, second, third, last)
+        if self.dark:
+            ramp = ramp[::-1]
+        return tuple((fill, _contrast_foreground(fill)) for fill in ramp)
 
 
 _UNREPORTED = object()
@@ -1493,6 +1520,7 @@ class WindowAppearanceController:
             "accentFillPressed": system.accent_fill_pressed,
             "accentFillForeground": system.accent_fill_foreground,
             "accentTextFill": system.accent_text_fill,
+            "storageDepth": system.storage_depth,
             "advancedColor": presentation.advanced_color,
         }
 
@@ -1811,7 +1839,7 @@ def _subscribe_color_values(
     return unsubscribe
 
 
-def _contrast_foreground(background: str) -> str:
+def _luminance(background: str) -> float:
     red, green, blue = _hex_components(background)
 
     def channel(value: int) -> float:
@@ -1822,11 +1850,15 @@ def _contrast_foreground(background: str) -> str:
             else ((normalized + 0.055) / 1.055) ** 2.4
         )
 
-    luminance = (
+    return (
         0.2126 * channel(red)
         + 0.7152 * channel(green)
         + 0.0722 * channel(blue)
     )
+
+
+def _contrast_foreground(background: str) -> str:
+    luminance = _luminance(background)
     white_contrast = 1.05 / (luminance + 0.05)
     black_contrast = (luminance + 0.05) / 0.05
     return "#FFFFFF" if white_contrast >= black_contrast else "#000000"

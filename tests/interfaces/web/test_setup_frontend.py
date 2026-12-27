@@ -48,6 +48,7 @@ SETUP_APP_SCENARIOS = (
     "storage-lost",
     "storage-resubmit",
     "storage-handoff",
+    "plan-target-space",
     "comparison-lost",
     "comparison-resubmit",
     "comparison-view",

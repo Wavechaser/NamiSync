@@ -12,6 +12,7 @@ from typing import Mapping
 from namisync.core.models import DirRecord, EntryKind, FileStat, ScanWarning
 from namisync.core.pathing import fold_validated_path
 from namisync.core.planning import OpId, OperationKind, Plan, PlanOperation, cancelable
+from namisync.core.preflight import RefusalCode
 from namisync.core.scalars import MAX_SIGNED_64
 
 from .models import PlanArtifact
@@ -146,6 +147,7 @@ class PlanProjection:
     warning_count: int = 0
     source_recall: RecallSummary = RecallSummary()
     target_recall: RecallSummary = RecallSummary()
+    insufficient_space: bool = False
 
     def __post_init__(self) -> None:
         nodes = tuple(self.nodes)
@@ -155,6 +157,10 @@ class PlanProjection:
             raise TypeError("plan projection preflight readiness must be a bool")
         if type(self.preflight_refusal_count) is not int or self.preflight_refusal_count < 0:
             raise ValueError("plan projection refusal count must be nonnegative")
+        if type(self.insufficient_space) is not bool:
+            raise TypeError("plan projection insufficient space must be a bool")
+        if self.insufficient_space and (self.preflight_ready or not self.preflight_refusal_count):
+            raise ValueError("insufficient space requires a preflight refusal")
         if type(self.warning_count) is not int or self.warning_count < 0:
             raise ValueError("plan projection warning count must be nonnegative")
         if len(positions) != len(nodes):
@@ -329,7 +335,7 @@ def build_plan_projection(
         return _materialize_projection(
             request_id, drafts, selected, operation_draft_by_id,
             source_recall=RecallSummary(), target_recall=RecallSummary(),
-            preflight_ready=False, preflight_refusal_count=0, warning_count=0,
+            preflight_ready=False, preflight_refusal_count=0, insufficient_space=False, warning_count=0,
             checkpoint=checkpoint,
         )
     target_paths = {
@@ -459,6 +465,9 @@ def build_plan_projection(
         target_recall=scan_recall_summary(artifact.target_scan),
         preflight_ready=artifact.verdict.ok,
         preflight_refusal_count=len(artifact.verdict.refusals),
+        insufficient_space=any(
+            refusal.code is RefusalCode.INSUFFICIENT_SPACE for refusal in artifact.verdict.refusals
+        ),
         warning_count=(
             len(artifact.source_scan.warnings) + len(artifact.target_scan.warnings)
         ),
@@ -642,6 +651,7 @@ def apply_plan_projection_selection(
         projection.preflight_refusal_count,
         projection.warning_count,
         projection.source_recall, projection.target_recall,
+        projection.insufficient_space,
     )
 
 
@@ -1077,6 +1087,7 @@ def _materialize_projection(
     *,
     preflight_ready: bool,
     preflight_refusal_count: int,
+    insufficient_space: bool,
     warning_count: int,
     source_recall: RecallSummary,
     target_recall: RecallSummary,
@@ -1145,6 +1156,7 @@ def _materialize_projection(
         preflight_refusal_count,
         warning_count,
         source_recall, target_recall,
+        insufficient_space,
     )
 
 

@@ -417,6 +417,8 @@ cases.set("storage-view", async () => {
   installFakeDom();
   const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
   const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[],
+    chart:[{node_id:"photos", parent_id:null, name:"phot\u202Eos", depth:0, offset:"0", size:"80", unread:false},
+      {node_id:null, parent_id:null, name:null, depth:0, offset:"80", size:"20", unread:false}],
     size:"100", files:12, folders:1, volume:true, used:"150", total:3};
   const pages = [], scans = [], moves = [];
   let current = root;
@@ -425,7 +427,7 @@ cases.set("storage-view", async () => {
     updateStorageView:async (_task, revision, sort, focus) => {
       moves.push([revision, sort.sortColumn, focus]);
       const next = {...root, view_revision:revision+1, sort_column:sort.sortColumn, sort_direction:sort.sortDirection};
-      if (focus) Object.assign(next, {crumbs:[{node_id:focus,name:"photos"}], files:11, folders:0,
+      if (focus) Object.assign(next, {crumbs:[{node_id:focus,name:"photos"}], files:11, folders:0, chart:[],
         volume:false, used:null, size:"80", limited:true, changed:true, sort_column:"size", sort_direction:"descending", total:2});
       if (revision === 2) Object.assign(next, {unavailable:true, total:0});
       return current = next;
@@ -465,6 +467,22 @@ cases.set("storage-view", async () => {
   assert.match(rows.textContent, /NamiSync.*Cloud.*Not scanned/);
   assert.match(panel.element.textContent, /100 B scanned.*150 B used on drive/);
   assert.equal(rows.querySelector(".nami-progress").ariaValueNow, "80");
+  const chart = panel.element.querySelector(".nami-icicle");
+  assert.ok(chart.hidden && !button("Show chart").hidden);
+  button("Show chart").dispatch("click");
+  assert.ok(!chart.hidden && chart.ariaHidden === "true");
+  assert.match(chart.textContent, /phot⟦U\+202E⟧os/);
+  const [folderBlock, otherBlock] = chart.querySelectorAll("g");
+  const row = rows.querySelector(".nami-tree-row");
+  row.dispatch("pointerenter");
+  assert.ok(folderBlock.classList.contains("on-path"));
+  row.dispatch("pointerleave");
+  assert.ok(!folderBlock.classList.contains("on-path"));
+  folderBlock.dispatch("pointerenter");
+  assert.ok(row.classList.contains("nami-storage__match"));
+  folderBlock.dispatch("pointerleave");
+  otherBlock.dispatch("click");
+  assert.equal(moves.length, 0);
   assert.ok(!button("Adopt checksums") && !button("Send to Sync"));
   const sizeSort = panel.element.querySelector("[data-sort-column=size]");
   sizeSort.dispatch("click");
@@ -472,11 +490,12 @@ cases.set("storage-view", async () => {
   respond(2, file, folder, remainder);
   await turns();
   assert.deepEqual(moves, [[0, "size", null]]);
-  rows.querySelectorAll(".nami-tree-row")[1].dispatch("click", {detail:2});
+  chart.querySelector("g").dispatch("click");
   await turns();
   respond(3, ["file", "big", "60"], ["omitted", "Other files", "21", {files:10}]);
   await turns();
   assert.ok(sizeSort.disabled);
+  assert.ok(chart.hidden && !chart.querySelector("g"));
   assert.match(panel.element.textContent, /Changed since scan.*only descending size order/);
   assert.match(rows.textContent, /10 other files.*21 B/);
   button("Rescan").dispatch("click");
@@ -595,6 +614,62 @@ cases.set("storage-handoff", async () => {
   await until(() => h.model?.setup.task_kind === "storage", "admitted storage");
   assert.deepEqual([h.model.browse.a, h.model.browse.b, h.model.browse.record, h.model.browse.back],
     ["C:\\A", "C:\\B", true, undefined]);
+});
+
+cases.set("plan-target-space", async () => {
+  const plan = completedPlan(TASK_A);
+  const target = "D:\\Reviewed target";
+  const h = await loadScenario({snapshot:frozenPlan, initialSummary:plan});
+  const original = h.task;
+  const review = original.review.review = {
+    summary:{task_id:TASK_A, request_id:plan.request_id, target_path:target, insufficient_space:true},
+    action:slot("review-action"), windowRequest:slot("window-request"), highlightRun:slot("highlight-run"),
+    pending:null, window:{rows:[]},
+  };
+  const open = () => h.pages["sync-plan"].onTargetSpace(review);
+  const scans = [];
+  const create = h.createTask;
+  h.createTask = async () => { throw Object.assign(new Error("full"), {code:"task_slot_reserved"}); };
+  assert.equal(await open(), false);
+  assert.equal(document.querySelector("#host-status").textContent, RAIL_FULL);
+  assert.equal(h.task, original);
+  h.createTask = create;
+  const read = h.readSetup;
+  const child = {...scanningStorage, task_id:TASK_B};
+  const pending = deferred();
+  let started = false;
+  h.readSetup = async id => id !== TASK_B ? read(id) : {task_id:id, recents:null,
+    snapshot:started ? {...storageForm(), root:{display:target}} : await pending.promise};
+  h.listTasks = async () => ({tasks:[plan, child]});
+  h.startStorage = async (...args) => {
+    scans.push(args.slice(0,3));
+    started = true;
+    return child;
+  };
+  assert.equal(await open(), true);
+  assert.equal(h.task.id, TASK_B);
+  h.railCallbacks.onSelect(TASK_A);
+  pending.resolve(defaultSnapshot());
+  await until(() => h.railTasks.some(t => t.id === TASK_B && t.snapshot.taskKind === "storage"), "target scan admitted");
+  assert.equal(h.task, original);
+  assert.equal(original.review.review, review);
+  assert.equal(original.snapshot.sessionId, plan.session_id);
+  assert.deepEqual(scans, [[TASK_B, null, target]]);
+  assert.deepEqual(h.calls, [["create"]]);
+  h.railCallbacks.onSelect(TASK_B);
+  await until(() => h.model?.setup.task_kind === "storage", "target Storage visible");
+  assert.equal(h.model.setup.root.display, target);
+  assert.equal(await open(), undefined, "an old Plan link cannot open from a different task");
+  assert.equal(scans.length, 1);
+  h.railCallbacks.onSelect(TASK_A);
+  h.createTask = async () => ({task_id:TASK_C});
+  h.readSetup = async id => id === TASK_C ? {task_id:id, snapshot:defaultSnapshot(), recents:null} : read(id);
+  h.startStorage = async () => { throw Object.assign(new Error("unavailable"), {code:"planning_refused"}); };
+  await open();
+  await until(() => h.model?.browse.actionMessage?.code === "storage_refused", "rejected target scan");
+  assert.equal(h.task.id, TASK_C);
+  assert.equal(h.model.browse.storage, target);
+  assert.equal(original.review.review, review);
 });
 
 cases.set("comparison-lost", async () => {

@@ -1,4 +1,4 @@
-"""A single flat window over snapshot folders and the current listing."""
+"""A snapshot folder chart and a flat window over the current listing."""
 
 from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock, Thread
@@ -12,6 +12,8 @@ from .visible_sequence import visible_window_range
 
 
 COLUMNS = ("filename", "size", "modified", "contents")
+CHART_LEVELS = 4
+CHART_FOLDERS_PER_LEVEL = 5
 # A stuck native read can outlive its tab. Bound those workers across replacements.
 _READS = BoundedSemaphore(TASK_EFFECT_CAPACITY)
 
@@ -44,6 +46,52 @@ def _id(index):
 
 def _number(value):
     return None if value is None else str(value)
+
+
+def _chart(folders, focus):
+    total = folders[focus].size
+    if not total:
+        return []
+    blocks = []
+    parents = {focus: 0}
+    for depth in range(CHART_LEVELS):
+        # At most 50 disjoint subtrees can meet the 2% threshold. Keep no
+        # second index of the census and break cross-parent ties by position.
+        candidates = []
+        # Attribute gaps to the remainder only if they are outside a drawn child.
+        unread = {p: int(folders[p].incomplete) for p in parents}
+        for i, d in enumerate(folders):
+            if d.parent in parents:
+                unread[d.parent] += d.unread
+                if d.size and d.size * 50 >= total:
+                    candidates.append((-d.size, checked_path_key(d.name), d.name, parents[d.parent], i))
+        children = {p: [] for p in parents}
+        for *_, i in sorted(candidates)[:CHART_FOLDERS_PER_LEVEL]:
+            d = folders[i]
+            children[d.parent].append(i)
+            unread[d.parent] -= d.unread
+
+        next_parents = {}
+        for p, start in parents.items():
+            if depth and not children[p]:
+                continue
+            parent_id = None if p == focus else _id(p)
+            offset = start
+            for i in children[p]:
+                d = folders[i]
+                next_parents[i] = offset
+                blocks.append({"node_id": _id(i), "parent_id": parent_id, "name": d.name,
+                               "depth": depth, "offset": str(offset), "size": str(d.size), "unread": d.unread})
+                offset += d.size
+            remainder = start + folders[p].size - offset
+            if remainder:
+                blocks.append({"node_id": None, "parent_id": parent_id, "name": None,
+                               "depth": depth, "offset": str(offset), "size": str(remainder),
+                               "unread": bool(unread[p])})
+        if not next_parents:
+            break
+        parents = next_parents
+    return blocks
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,8 +137,11 @@ class StorageReview:
         if listing.limited:
             column, direction = "size", "descending"
         rows = []
+        trash = None
         for i in listing.children:
             d = snapshot.folders[i]
+            if index == 0 and d.owned:
+                trash = _id(i)
             rows.append(_Row(i, "folder", d.name, d.size, d.modified, d.files, d.folders,
                              d.owned, d.cloud, d.unread))
         start = len(snapshot.folders)
@@ -113,6 +164,9 @@ class StorageReview:
                              listing.omitted_bytes, files=listing.omitted_files))
         if index == 0 and snapshot.volume:
             rows.append(_Row(start + len(listing.files) + 1, "remainder", "Not scanned", snapshot.remainder))
+        if index != self.focus:
+            self.chart = _chart(snapshot.folders, index)
+        self.trash_node_id = trash
         self.focus, self.listing, self.rows = index, listing, rows
         self.column, self.direction = column, direction
 
@@ -133,6 +187,7 @@ class StorageReview:
             "folders": folder.folders, "size": _number(folder.size), "volume": volume,
             "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
             "limited": self.listing.limited, "unavailable": self.listing.unavailable, "unread": folder.unread,
+            "chart": self.chart, "trash_node_id": self.trash_node_id,
         }
 
     def update(self, *, expected_revision, sort_column, sort_direction, focus_node_id):

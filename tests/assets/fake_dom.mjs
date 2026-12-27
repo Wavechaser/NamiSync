@@ -161,6 +161,7 @@ export class FakeDocument {
     this.documentElement.append(this.body);
   }
   createElement(tagName) { return new FakeElement(tagName, this); }
+  createElementNS(namespace, tagName) { return new FakeElement(tagName, this); }
   createDocumentFragment() { return new FakeElement("#fragment", this); }
   addEventListener(name, callback) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), callback]); }
   removeEventListener(name, callback) { this.listeners.set(name, (this.listeners.get(name) ?? []).filter((item) => item !== callback)); }

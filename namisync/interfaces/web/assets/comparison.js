@@ -8,6 +8,7 @@ import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { createReviewDetails } from "./review_details.js";
 import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
+import { createStorageChart } from "./storage_chart.js";
 import { currentSnapshot, form, sessionReleased, sessionState, stopAttempt } from "./task_record.js";
 import { comparisonRecording, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
 
@@ -72,6 +73,7 @@ function progressBar() {
 
 function storageRow(node, row, view) {
   const name = fileName(node, row);
+  if (row.node_id === view.trash_node_id) node.classList.add("nami-storage__trash");
   if (row.kind === "omitted") renderText(name, count(row.files, "other file"));
   const notes = [row.owned && "NamiSync", row.cloud && "Cloud", row.unread && "Unreadable"].filter(Boolean);
   if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
@@ -128,6 +130,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const send = button("Send to Sync", "nami-button nami-button--primary");
   const actions = element("div", "nami-plan-review__control-group");
   const compare = button("Compare folder");
+  const chartToggle = button("Show chart", "nami-button nami-button--clear");
+  if (storage) actions.append(chartToggle);
   actions.append(home, rescan);
   if (storage) actions.append(compare);
   else actions.append(adopt, send);
@@ -163,17 +167,25 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const grid = element("div", "nami-file-list__grid nami-table-layout");
   const columns = element("div");
   const rows = element("div", "nami-table__body nami-plan-review__rows");
+  const chart = storage ? createStorageChart(rows, navigate) : null;
   rows.ariaLabel = storage ? "Folder contents" : "Compared items";
   const makeHeader = specs => createTableHeader(columns, grid, specs.map(([name, label, minimum]) =>
     ({name, label, minimum, flexible:name === "filename", sort:name})),
     patch => change(patch.sortColumn === "path" ? {...patch, sortColumn:"filename"} : patch));
   let header = makeHeader(storage ? STORAGE_COLUMNS : COLUMNS);
   const totals = element("div", "nami-storage__totals");
+  const trash = button("View .synctrash", "nami-button nami-hyperlink-button");
+  trash.addEventListener("click", () => navigate(visit.view.trash_node_id));
   grid.append(columns, rows);
   list.append(grid);
   card.append(tools);
-  if (storage) card.append(totals, element("div", "nami-field__hint",
-    "Listing sizes can lag behind writes, especially for hard links. Each path counts separately."));
+  if (storage) {
+    const stats = element("div", "nami-storage__stats");
+    stats.append(totals, trash);
+    card.append(stats, element("div", "nami-field__hint",
+      "Listing sizes can lag behind writes, especially for hard links. Each path counts separately."));
+    content.append(chart.card);
+  }
   card.append(list);
   content.append(card);
   const details = storage ? null : createReviewDetails();
@@ -200,18 +212,28 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     return names?.length ? root.replace(/[\\/]$/, "") + "\\" + names.join("\\") : root;
   }
 
+  const chartFits = () => content.clientWidth >= 860;
   function refreshColumns() {
-    if (storage && list.clientWidth) {
-      const narrow = list.clientWidth < 720;
-      if (narrow !== (columns.children.length === 3)) {
+    if (storage && visit?.view) {
+      const visible = !chartToggle.hidden && (visit.browse.chart ?? chartFits());
+      chart.card.hidden = !visible;
+      chartToggle.ariaExpanded = String(visible);
+      renderText(chartToggle, visible ? "Hide chart" : "Show chart");
+      const width = list.clientWidth;
+      const count = width < 490 ? 2 : width < 720 ? 3 : 4;
+      if (columns.children.length !== count) {
         header.dispose();
-        grid.dataset.narrow = String(narrow);
-        header = makeHeader(narrow ? STORAGE_COLUMNS.slice(0, 3) : STORAGE_COLUMNS);
+        grid.dataset.columns = String(count);
+        header = makeHeader(STORAGE_COLUMNS.slice(0, count));
         paint();
       }
     }
     header.refresh();
   }
+  chartToggle.addEventListener("click", () => {
+    visit.browse.chart = chart.card.hidden === chartFits() ? null : chart.card.hidden;
+    refreshColumns();
+  });
 
   function clearPage() {
     if (visit.tree) {
@@ -260,6 +282,9 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
     if (storage) {
+      chartToggle.hidden = !view?.chart.some(block => block.node_id);
+      trash.hidden = !view?.trash_node_id;
+      trash.disabled = visit.busy;
       compare.hidden = !view;
       compare.disabled = Boolean(rescan.disabled || model.attempt || view?.unavailable);
       progressBarNode.hidden = !live;
@@ -363,11 +388,14 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     return createTree(rows, {
       initialActive:owner.browse.active, viewportRecord:() => owner.browse,
       emptyText:owner.view.unavailable ? "Folder unavailable." : "No items to show.",
-      decorateRow:storage ? (node, row) => storageRow(node, row, owner.view) : decorateRow, resized:refreshColumns,
+      decorateRow:storage ? (node, row) => {
+        storageRow(node, row, owner.view);
+        chart.decorate(node, row);
+      } : decorateRow, resized:refreshColumns,
       interactionAllowed:() => visit === owner && owner.page !== null && !owner.busy,
       requestIndex: (_index, generation, offset) => readWindow(owner, generation, offset),
       toggle: (id, expanded) => change({collapseNodeId:id, collapsed:!expanded}),
-      activeChanged: id => { if (!storage) void readDetail(id); },
+      activeChanged: id => { if (storage) chart.focus(id); else void readDetail(id); },
       activate(id, event) {
         if (currentRow(id)?.is_container && (!event || event.detail === 2)) navigate(id);
         else if (!event && !storage) showDetails(id);
@@ -523,6 +551,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
           ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
         crumbs.scrollLeft = crumbs.scrollWidth;
       }
+      chart?.render(next, browse.active);
       paint();
       owner.tree = createRows(owner);
       refreshColumns();

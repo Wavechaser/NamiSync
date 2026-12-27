@@ -213,7 +213,7 @@ const revealSummary = {
     target: {file_count: 0, size: "0", size_overflow: false, size_partial: false}},
   filter_counts: Object.fromEntries(["all", "copy", "mkdir", "move", "rename", "update", "move_update",
     "trash", "delete", "noop", "blocked", "unsupported", "error", "notice", "recall"].map((key) => [key, key === "all" || key === "copy" ? 1 : 0])),
-  preflight_ready: true, preflight_refusal_count: 0, warning_count: 0,
+  preflight_ready: true, preflight_refusal_count: 0, insufficient_space: false, warning_count: 0,
   requires_destructive_confirmation: false, destructive_operation_count: 0,
   destructive_operation_counts: { update: 0, move_update: 0, trash: 0, delete: 0 },
   irreversible_operation_count: 0, irreversible_update_count: 0, required_bytes: "0",
@@ -225,6 +225,12 @@ const revealStart = requests.length;
 const revealed = await bridge.revealPlanMove(taskId, 0, groupRow.node_id);
 if (revealed.index !== 400 || requests.length !== revealStart + 1
     || requests.at(-1).command !== "reveal_plan_move") throw new Error("move reveal did not use one compact command");
+for (const insufficient_space of [undefined, 1, true]) {
+  responseResult = {...revealed, summary:{...revealSummary, insufficient_space}};
+  if (await bridge.revealPlanMove(taskId, 0, groupRow.node_id).then(() => null, error => error) === null) {
+    throw new Error("invalid plan shortfall flag accepted on a ready plan");
+  }
+}
 responseResult = {...responseResult, summary: {...revealSummary,
   filter_counts: {...revealSummary.filter_counts, recall: 2},
   recall: {...revealSummary.recall, source: {file_count: 1, size: "9007199254740993", size_overflow: false, size_partial: false}}}};
