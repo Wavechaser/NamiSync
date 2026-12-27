@@ -271,8 +271,11 @@ For restart coverage, run `test_recovery.py`, `test_integrity_recovery.py`
 and `test_mixed_recovery.py` in `tests/interfaces/web/`. The process cases
 distinguish death during Execute or linked Verify from death at the exit
 decision after a saved pause. Compare the restored rail with files, ledger
-and History before and after an explicit action. The installed journeys
-above cover the corresponding desktop gestures.
+and History before and after an explicit action. For Browse, interrupt
+between the two inventory writes or exit with a pending checksum review.
+Check that the old Storage row and approval are unusable, then compare
+again and confirm one fresh adoption. The installed journeys above cover
+the corresponding desktop gestures.
 
 The [path action witness](../tests/interfaces/web/test_native_shell.py)
 opens and dismisses a real fixture Properties window on a private desktop.
