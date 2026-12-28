@@ -10,6 +10,7 @@ from namisync.core.recovery import (
 from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.connections import DatabaseLocationError
+from namisync.db.contracts import is_damage as is_database_damage
 from namisync.workflows.comparison import (
     COMPARISON_KIND, AdoptionRefusal, AdoptionResult, AdoptionReview, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot,
 )
@@ -188,6 +189,7 @@ __all__ = [
     "DatabasePairContract",
     "DatabaseAdmissionError",
     "DatabaseLocationError",
+    "is_database_damage",
     "EXECUTION_KIND",
     "ExecutionDetails",
     "ExecutionRefusalView",

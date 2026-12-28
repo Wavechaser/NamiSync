@@ -999,6 +999,25 @@ def test_each_unreadable_reason_is_in_band(error: Exception, reason: str) -> Non
             "state": "unreadable", "reason": reason, field: None}
 
 
+def test_data_reports_damage_found_after_schema_admission(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    _location(ledger, "Photos")
+    with closing(sqlite3.connect(ledger)) as db:
+        page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='locations'").fetchone()
+        size, = db.execute("PRAGMA page_size").fetchone()
+    # Leave the schema intact. Only reading the locations table sees damage.
+    with ledger.open("r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(b"\x00")
+    with NamiSyncService(ledger, history) as service:
+        with pytest.raises(sqlite3.DatabaseError) as error:
+            service.list_locations()
+        assert error.value.sqlite_errorcode & 0xff == sqlite3.SQLITE_CORRUPT
+        dispatcher = _dispatcher(TaskRegistry(service))
+        assert _call(dispatcher, "list_locations", {"after": None}) == {
+            "state": "unreadable", "reason": "damaged", "page": None}
+
+
 def test_a_commit_that_fails_midway_is_never_reported_as_a_refusal() -> None:
     # Only a typed refusal says nothing was deleted; the page treats any other
     # failure as unknown and looks again.

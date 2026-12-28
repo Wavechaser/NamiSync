@@ -1931,6 +1931,9 @@ the four verification states add up to `rows`. `PurgeReview` is exactly
 `ForgetReview` `{text,rows,mappings,removed_mappings,correspondence_pairs,run_rows,history_problem,token}`,
 both warnings null or text. `gone` says the ledger holds no such location.
 `LedgerUnreadable` has `HistoryUnreadable`'s four codes, about the ledger.
+On the Data page, SQLite damage found while reading locations, counts
+or a deletion review after admission also gives `damaged`. An access
+failure still gives `unavailable`.
 
 `LocationCommit` is exactly `{state,refusal,task_ids,other_tasks,result}`.
 `done` carries

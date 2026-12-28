@@ -95,6 +95,7 @@ from namisync.workflows.views import (
 )
 from namisync.workflows import (
     HISTORY_ACTIVITY_KINDS,
+    is_database_damage,
     ShellPath,
     DatabaseAdmissionError,
     ExecutionRefusalView,
@@ -1488,7 +1489,7 @@ def production_command_specs(
                 "next_after": str(shown[-1].location_id) if more else None,
             }
 
-        return _read_database(read, "page")
+        return _read_database(read, "page", ledger=True)
 
     def read_location_counts(payload: object) -> object:
         if type(payload) is not _LocationPayload:
@@ -1511,7 +1512,7 @@ def production_command_specs(
                 "mappings": counts.mappings,
             }
 
-        return _read_database(read, "counts")
+        return _read_database(read, "counts", ledger=True)
 
     def read_prune_days(payload: object) -> object:
         if payload is not None:
@@ -1631,7 +1632,7 @@ def production_command_specs(
                 "token": review.token,
             }
 
-        return _read_database(read, "review")
+        return _read_database(read, "review", ledger=True)
 
     def review_forget(payload: object) -> object:
         if type(payload) is not _LocationPayload:
@@ -1654,7 +1655,7 @@ def production_command_specs(
                 "token": review.token,
             }
 
-        return _read_database(read, "review")
+        return _read_database(read, "review", ledger=True)
 
     def commit_purge(payload: object) -> object:
         if type(payload) is not _LocationCommitPayload:
@@ -3994,11 +3995,16 @@ def _unreadable_reason(error: Exception) -> str | None:
     return None
 
 
-def _read_database(read: Callable[[], tuple[str, object]], field: str) -> dict[str, object]:
+def _read_database(
+    read: Callable[[], tuple[str, object]], field: str, *, ledger: bool = False,
+) -> dict[str, object]:
     try:
         state, value = read()
     except Exception as error:
-        reason = _unreadable_reason(error)
+        if ledger and isinstance(error, sqlite3.Error) and is_database_damage(error):
+            reason = "damaged"
+        else:
+            reason = _unreadable_reason(error)
         if reason is None:
             raise
         # No diagnostic text or path crosses: the code says what to do next.

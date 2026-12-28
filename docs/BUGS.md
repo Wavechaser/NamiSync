@@ -5442,13 +5442,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0446"></a>
 
-- MINOR - OPEN (2026-12-20). Damaged ledger access misdirection. With some
-  pages of `ledger.db` damaged, the Data page's location list says the ledger's
-  files could not be read and to check access to the data folder, and Refresh
-  does not clear it, while Check databases below it says the records look
-  damaged and gives the right command. Cause: a page read SQLite finds
-  malformed reaches the page as `unavailable`, whose text is about access
-  (`data.js`). Display only. Found at M2-B3b's checkpoint review.
+- MINOR - FIXED (2026-12-28). Damaged ledger access misdirection.
+  A malformed locations page passed schema admission and then produced
+  access advice because the bridge grouped raw SQLite errors together.
+  Data reads now use the database damage classifier for locations, counts
+  and deletion reviews. A damaged table page and denied access exercise
+  the distinction. Commits, History and CLI behavior are unchanged.
 
 <a id="bug-0445"></a>
 
