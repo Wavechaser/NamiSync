@@ -140,6 +140,34 @@ def test_sync_plan_only_then_commit_keeps_hostile_names_exact(tmp_path: Path) ->
     assert "[U+" not in _texts(committed)
 
 
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("verify", [False, True])
+def test_sync_commit_verifies_only_on_request_despite_saved_setting_change(
+    tmp_path: Path, saved: bool, verify: bool,
+) -> None:
+    source, target = _roots(tmp_path)
+    (source / "one.bin").write_bytes(b"payload")
+    settings = SemanticSettingsStore(tmp_path / "settings.json")
+    sync = ("sync", str(source), str(target), "--json", *_databases(tmp_path))
+    settings.commit(SemanticSettingsPatch(verify_after_execute=saved))
+    assert settings.read().verify_after_execute is saved
+    code, planned, _ = _json(*sync, "--plan-only")
+    assert code == EXIT_SUCCESS, planned
+
+    settings.commit(SemanticSettingsPatch(verify_after_execute=not saved))
+    assert settings.read().verify_after_execute is not saved
+    flags = ("--verify-after-copy",) if verify else ()
+    code, committed, _ = _json(*sync, "--commit", planned["token"], *flags)
+    assert code == EXIT_SUCCESS, committed
+    assert committed["commit"] == {"outcome": "match", "executing": 1}
+    assert (target / "one.bin").read_bytes() == b"payload"
+    result = committed["result"]
+    assert result["integrity"] == ("verified" if verify else "not-run")
+    assert [(p["phase"], p["status"]) for p in result["phases"]] == (
+        [("execute", "completed"), ("verify", "completed")] if verify else []
+    )
+
+
 def test_sync_json_needs_plan_only_or_commit_and_reads_no_input(tmp_path: Path) -> None:
     source, target = _roots(tmp_path)
     (source / "a.txt").write_text("alpha", encoding="utf-8")

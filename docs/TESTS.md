@@ -183,8 +183,9 @@ staged wheel builds and Node directories. Shared constraints remain:
   only between two suite runs at the same time, never within one run.
 - A test gives a session up to 60 seconds to settle (`_drain_fixtures.py`), as
   it queues for volume custody behind every other suite on the machine; waits
-  of 25 seconds were measured (2026-12-25). Copied Verify admission waits
-  separately for the injected Gap to reach the observer. These containment
+  of 25 seconds were measured (2026-12-25). The copied Verify pause test uses
+  one such deadline for volume admission, delivery of the injected Gap to the
+  observer, release of the worker and reaching Paused. These containment
   deadlines leave product timing and all outcome assertions unchanged.
 - Workers send reports as strict UTF-8. `tests/conftest.py` therefore escapes
   lone surrogates in captured output on workers, but a failure message that

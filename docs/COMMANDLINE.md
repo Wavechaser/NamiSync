@@ -54,11 +54,13 @@ the null reason and separate detail.
 
 `sync` accepts a one-plan `--deletion-policy trash|additive` override,
 `--verify-after-copy`, `--database PATH`, and `--history-database PATH`.
-Omitting deletion policy uses the complete saved semantic snapshot; an
-explicit override replaces only that plan's deletion policy and does not
-change its filters, trash-on-update, preservation, or casing settings.
+By default, planning uses the saved settings. A deletion policy override
+replaces only that plan's deletion policy and leaves its filters,
+trash-on-update, preservation, and casing settings unchanged.
 `--verify-after-copy` keeps successfully published copy/update/move-update
 files under the same session and volume custody for immediate readback.
+CLI sync requests that readback only with the flag, regardless of the
+saved desktop `verify_after_execute` setting.
 `--plan-only` and `--commit TOKEN` are described under [Commit
 tokens](#commit-tokens), the selection options and the other per-run plan
 options under [Selection and per-run options](#selection-and-per-run-options),

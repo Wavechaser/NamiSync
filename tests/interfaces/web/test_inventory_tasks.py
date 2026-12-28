@@ -20,6 +20,7 @@ from namisync.workflows import LocationCandidate, PlanSortColumn, SortDirection
 from namisync.workflows.views import SessionEventView
 from tests.interfaces.web._drain_fixtures import (
     SETUP_OPTIONS,
+    _TERMINAL_SECONDS,
     _wait_terminal_snapshot,
     _release_terminal,
     _event,
@@ -1859,7 +1860,7 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
             context.run.checkpoint()
             if selection.completed_count == completed_before_pause and len(calls) == 1:
                 started.set()
-                assert release.wait(5)
+                assert release.wait(pause_deadline - monotonic())
                 context.run.checkpoint()
         return original(selection,
             replace(context, run=RunContext(context.run.emit, pause_after_first)), recorder)
@@ -1903,12 +1904,11 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
             return original_start(task_id, execution_session_id, **{**kwargs, "delivery_factory": delivery})
         monkeypatch.setattr(service, "start_task_inventory_integrity", lossy_start)
         view = registry.open_inventory_view(planned.task_id)
+        # Volume admission and the independent Gap observer share one pause deadline.
+        pause_deadline = monotonic() + _TERMINAL_SECONDS
         manual = registry.start_inventory_integrity(planned.task_id, execution.request_id,
             expected_revision=view["view_revision"], mode="verify", scope="copied",
             accept_current_evidence=False, command_id="3" * 32, wire_intent=("copied",))
-        owner = registry._tasks[planned.task_id].ordinary_integrity
-        assert owner is not None and len(owner.copied_scope.path_keys) == 2
-        subject_index = owner.copied_scope
 
         def browse_live(search_query):
             view = registry.open_inventory_view(planned.task_id)
@@ -1943,13 +1943,18 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
                     wire_intent=("verify-live",))
 
         try:
-            # Admission waits for volume custody. The observer runs independently.
-            assert started.wait(10)
-            assert gap_delivered.wait(5)
+            owner = registry._tasks[planned.task_id].ordinary_integrity
+            assert owner is not None and len(owner.copied_scope.path_keys) == 2
+            subject_index = owner.copied_scope
+            assert started.wait(pause_deadline - monotonic())
+            assert gap_delivered.wait(pause_deadline - monotonic())
             browse_live("txt")
             assert registry.control_integrity(planned.task_id, manual.session_id, "pause").accepted
             release.set()
-            _wait_for(service._dispatcher, manual.session_id, SessionState.PAUSED)
+            _wait_for(
+                service._dispatcher, manual.session_id, SessionState.PAUSED,
+                timeout=pause_deadline - monotonic(),
+            )
             browse_live("")
             assert registry.control_integrity(planned.task_id, manual.session_id, action).accepted
             finish(manual)

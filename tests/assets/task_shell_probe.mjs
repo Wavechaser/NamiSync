@@ -1164,11 +1164,16 @@ if (startupScenario !== undefined) {
         await turns();
         assert.equal(outcomeChecks, 1);
         assert.equal(creates.length, 1, "Check observes the original command");
+        creates[0].notify({ state: "unavailable", checking: true, message: cause("outcome_checking") });
+        assert.equal(status.hidden, false);
+        assert.equal(status.textContent, wording(cause("outcome_checking")));
+        creates[0].notify({ state: "settled", checking: false, canCheck: false, message: null });
       }
       creates[0].resolve({ task_id: TASK_A });
       await until(() => taskButtons().length === 1);
       await turns();
       assert.equal(taskButton("Task 1").ariaCurrent, "page");
+      assert.equal(status.hidden, true, "opening the confirmed task clears the outcome check");
       walk(app).find((element) => element.ariaLabel === "Close Task 1").click();
       await until(() => closes.length === 1);
       closes[0].resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
