@@ -425,7 +425,9 @@ def test_source_records_and_mapping_pair_validate_each_path_once(
         None,
     )
 
-    assert model_calls == ["file.txt", "folder", "other"]
+    paths = ["z", "a/file", r"A\FILE"]
+    assert model_contracts.ScanScope.selected(paths).selected_paths == (r"A\FILE", "z")
+    assert model_calls == ["file.txt", "folder", "other", *paths]
     assert path_calls == []
     assert planning_calls == ["target.txt"]
 
@@ -1040,6 +1042,8 @@ def test_scan_scope_combined_source_population_has_exact_preallocation_wall(
 ) -> None:
     exact = ("a",) * 150_000
     assert model_contracts.ScanScope.selected(exact).selected_paths == ("a",)
+    with pytest.raises(ValueError, match="150000-entry limit"):
+        model_contracts.ScanScope.selected([".."] * 150_001)
 
     def forbidden_normalize(*_args, **_kwargs):
         raise AssertionError("excess scope must not normalize any path")

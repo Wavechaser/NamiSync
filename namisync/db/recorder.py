@@ -934,12 +934,12 @@ class LedgerRecorder:
                 unsupported_rows[start : start + 400],
             )
 
+        if not command.scan.complete:
+            return len(observed_keys), 0
+
         missing = 0
         scope_kind = command.scan.scope.kind
-        if (
-            command.scan.complete
-            and scope_kind in {ScanScopeKind.FULL, ScanScopeKind.SUBTREES}
-        ):
+        if scope_kind in {ScanScopeKind.FULL, ScanScopeKind.SUBTREES}:
             connection.execute(
                 "CREATE TEMP TABLE IF NOT EXISTS current_scan_keys(rel_path_key TEXT PRIMARY KEY) WITHOUT ROWID"
             )
@@ -948,7 +948,7 @@ class LedgerRecorder:
                 "INSERT INTO current_scan_keys(rel_path_key) VALUES (?)",
                 ((key,) for key in observed_keys),
             )
-        if command.scan.complete and scope_kind is ScanScopeKind.FULL:
+        if scope_kind is ScanScopeKind.FULL:
             cursor = connection.execute(
                 """UPDATE inventory
                       SET presence = 'missing',
@@ -975,44 +975,13 @@ class LedgerRecorder:
             )
             missing = cursor.rowcount
             connection.execute("DELETE FROM current_scan_keys")
-        elif command.scan.complete and scope_kind is ScanScopeKind.PATHS:
+        elif scope_kind in {ScanScopeKind.PATHS, ScanScopeKind.SUBTREES}:
             observed = set(observed_keys)
-            absent = [
+            selected_keys = (
                 normalize_relative_path(path)
                 for path in command.scan.scope.selected_paths
-                if normalize_relative_path(path) not in observed
-            ]
-            for start in range(0, len(absent), QUERY_SUBJECT_BATCH_SIZE):
-                chunk = absent[start : start + QUERY_SUBJECT_BATCH_SIZE]
-                placeholders = ",".join("?" for _ in chunk)
-                cursor = connection.execute(
-                    f"""UPDATE inventory
-                           SET presence = 'missing',
-                               missing_since = COALESCE(missing_since, ?),
-                               scope_token = ?,
-                               verification_invalidated_at = CASE
-                                   WHEN content_algorithm IS NOT NULL
-                                   THEN COALESCE(verification_invalidated_at, ?)
-                                   ELSE verification_invalidated_at END,
-                               verification_invalidated_reason = CASE
-                                   WHEN content_algorithm IS NOT NULL
-                                   THEN COALESCE(
-                                       verification_invalidated_reason,
-                                       'metadata-drift'
-                                   )
-                                   ELSE verification_invalidated_reason END
-                         WHERE location_id = ? AND rel_path_key IN ({placeholders})
-                           AND presence IN ('present', 'unsupported')""",
-                    (at, command.scope_token, at, command.location_id, *chunk),
-                )
-                missing += cursor.rowcount
-        elif command.scan.complete and scope_kind is ScanScopeKind.SUBTREES:
-            observed = set(observed_keys)
-            absent_exact = [
-                normalize_relative_path(path)
-                for path in command.scan.scope.selected_paths
-                if normalize_relative_path(path) not in observed
-            ]
+            )
+            absent_exact = [key for key in selected_keys if key not in observed]
             for start in range(0, len(absent_exact), QUERY_SUBJECT_BATCH_SIZE):
                 chunk = absent_exact[start : start + QUERY_SUBJECT_BATCH_SIZE]
                 placeholders = ",".join("?" for _ in chunk)
@@ -1038,6 +1007,7 @@ class LedgerRecorder:
                     (at, command.scope_token, at, command.location_id, *chunk),
                 )
                 missing += cursor.rowcount
+        if scope_kind is ScanScopeKind.SUBTREES:
             for root in command.scan.scope.subtree_roots:
                 root_key = normalize_relative_path(root)
                 cursor = connection.execute(

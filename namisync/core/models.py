@@ -421,7 +421,7 @@ class ScanScope:
     @classmethod
     def selected(cls, paths: tuple[str, ...] | list[str]) -> ScanScope:
         _require_scope_population(paths, (), "selected scan")
-        return cls(ScanScopeKind.PATHS, _canonical_scope_paths(paths))
+        return cls(ScanScopeKind.PATHS, tuple(paths))
 
     @classmethod
     def subtrees(

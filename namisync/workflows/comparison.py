@@ -413,6 +413,13 @@ def review_adoption(
     return AdoptionSelection(review, recording.ledger_instance, tuple(forward), tuple(reverse))
 
 
+def _has_unavailable_warning(scan: ScanResult) -> bool:
+    return any(
+        warning.code in (ScanWarningCode.ROOT_UNAVAILABLE, ScanWarningCode.VOLUME_UNAVAILABLE)
+        for warning in scan.warnings
+    )
+
+
 class ComparisonInvocation:
     def __init__(self, checkpoint: ComparisonCheckpoint, scanner: WalkingScanner,
                  resolve_volume: Callable[[str], VolumeId],
@@ -453,8 +460,7 @@ class ComparisonInvocation:
                     admission, row_limit=_LIMIT,
                 )
                 if (scan.root != root or not scan.is_full_scan or scan.volume_id != volume
-                        or any(w.code in (ScanWarningCode.ROOT_UNAVAILABLE, ScanWarningCode.VOLUME_UNAVAILABLE)
-                               for w in scan.warnings)):
+                        or _has_unavailable_warning(scan)):
                     return unavailable
                 scans.append(scan)
             context.checkpoint()
@@ -514,8 +520,7 @@ class ComparisonInvocation:
                         phase=None if prior_large or admission.large else f"compare-{side}",
                     )
                     scan = command.scan
-                    if any(w.code in (ScanWarningCode.ROOT_UNAVAILABLE, ScanWarningCode.VOLUME_UNAVAILABLE)
-                           for w in scan.warnings):
+                    if _has_unavailable_warning(scan):
                         raise ValueError(f"Folder {side.upper()} is unavailable or changed.")
                     ctx.checkpoint()
                     name = phases[i].phase

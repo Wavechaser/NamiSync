@@ -640,6 +640,8 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
     ("write", ["completed", "failed"]),
     ("lost-receipt", ["completed", "failed"]),
     ("readback", ["completed", "incomplete"]),
+    (ScanWarningCode.ROOT_UNAVAILABLE, ["completed", "incomplete"]),
+    (ScanWarningCode.VOLUME_UNAVAILABLE, ["completed", "incomplete"]),
     ("union", ["completed", "completed"]),
 ])
 def test_recorded_comparison_failure_keeps_confirmed_writes(tmp_path, monkeypatch, fault, expected):
@@ -666,6 +668,16 @@ def test_recorded_comparison_failure_keeps_confirmed_writes(tmp_path, monkeypatc
 
         with monkeypatch.context() as patch:
             patch.setattr(LedgerRecorder, "record_inventory", write)
+            if isinstance(fault, ScanWarningCode):
+                deps = service._runtime._inventory_deps
+
+                def scan(root, *args, **kwargs):
+                    result = deps.scanner(root, *args, **kwargs)
+                    if root.path == str(b):
+                        return replace(result, complete=False, warnings=(ScanWarning(fault, None),))
+                    return result
+
+                patch.setattr(service._runtime, "_inventory_deps", replace(deps, scanner=scan))
             if fault == "readback":
                 patch.setattr(LedgerRepository, "get_inventory", unreadable)
             if fault == "union":
@@ -679,6 +691,8 @@ def test_recorded_comparison_failure_keeps_confirmed_writes(tmp_path, monkeypatc
         assert len(committed) == (2 if fault in ("union", "lost-receipt") else 1)
         assert all(len(service.list_inventory(location)) == 2 for location in committed)
         assert not service._runtime._comparisons
+        if isinstance(fault, ScanWarningCode):
+            assert "Folder B is unavailable or changed" in summary.error
         if fault == "union":
             assert "ComparisonLimit" in summary.error
         registry.close_task(run.task_id, run.session_id)

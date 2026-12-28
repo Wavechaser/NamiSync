@@ -865,6 +865,7 @@ def test_br_g_26_one_incomplete_root_withholds_all_multi_root_inference(
                 (
                     _file(r"A\gone.bin", 1),
                     _file(r"B\unreadable.bin", 2),
+                    _file("exact.bin", 3),
                 )
             ),
             "seed-multi-root",
@@ -881,7 +882,7 @@ def test_br_g_26_one_incomplete_root_withholds_all_multi_root_inference(
                         "access denied",
                     ),
                 ),
-                scope=ScanScope.subtrees(("A", "B")),
+                scope=ScanScope.subtrees(("A", "B"), selected_paths=("exact.bin",)),
                 complete=False,
             ),
             "incomplete-multi-root",
