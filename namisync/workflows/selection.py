@@ -9,6 +9,7 @@ from typing import Mapping
 from namisync.core.evidence import Outcome
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.planning import (
+    COMPLETE_SCAN_REQUIRED_KINDS,
     BlockedReason,
     OpId,
     OperationKind,
@@ -118,13 +119,6 @@ class ExecutionSelection:
     def requires_destructive_confirmation(self) -> bool:
         return self.destructive_operation_count > 0
 
-
-_INCOMPLETE_SCAN_UNSAFE = {
-    OperationKind.MOVE,
-    OperationKind.MOVE_UPDATE,
-    OperationKind.TRASH,
-    OperationKind.DELETE,
-}
 
 def derive_execution_selection(
     plan: Plan,
@@ -437,7 +431,7 @@ def _derive_safety_exclusions(
         for operation in plan.operations:
             if (
                 operation.op_id not in exclusions
-                and operation.kind in _INCOMPLETE_SCAN_UNSAFE
+                and operation.kind in COMPLETE_SCAN_REQUIRED_KINDS
             ):
                 exclusions[operation.op_id] = OperationExclusion(
                     operation.op_id,

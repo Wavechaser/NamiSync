@@ -1611,11 +1611,29 @@ def _mode_world(xset: ExecutionReview, plan_review: bool) -> ObservedWorld:
     ("source_complete", "target_complete"),
     [(False, True), (True, False), (False, False)],
 )
-def test_incomplete_scan_allows_selected_copy_work(
+def test_incomplete_scan_allows_selected_guarded_work(
     source_complete: bool, target_complete: bool, plan_review: bool
 ) -> None:
-    xset = _xset(source_complete=source_complete, target_complete=target_complete)
+    xset = _xset(
+        source_files=(
+            _file("copy.bin"), _file("update.bin", index=2),
+            _file("SAME.bin", index=3), _file("noop.bin", index=4),
+        ),
+        source_directories=(_dir("new"),),
+        target_files=(
+            _file("update.bin", size=7, volume="DST"),
+            _file("same.bin", volume="DST", index=2),
+            _file("noop.bin", volume="DST", index=3),
+        ),
+        options=SyncOptions(propagate_source_casing=True),
+        source_complete=source_complete,
+        target_complete=target_complete,
+    )
 
+    assert {op.kind for op in xset.remaining()} == {
+        OperationKind.COPY, OperationKind.UPDATE, OperationKind.RECASE,
+        OperationKind.MKDIR, OperationKind.NOOP,
+    }
     assert preflight(xset, _mode_world(xset, plan_review), plan_review=plan_review).ok
 
 
@@ -1641,15 +1659,30 @@ def test_incomplete_scan_refuses_selected_destructive_work(
     expected: set[RefusalCode],
     plan_review: bool,
 ) -> None:
-    xset = _xset(
+    removals = _xset(
         source_files=(),
         target_files=(_file("target-only.bin", volume="DST"),),
+        target_directories=(_dir("empty"),),
         source_complete=source_complete,
         target_complete=target_complete,
     )
-    verdict = preflight(xset, _mode_world(xset, plan_review), plan_review=plan_review)
+    assert {op.kind for op in removals.remaining()} == {OperationKind.TRASH, OperationKind.DELETE}
+    moves = (
+        _move_review(
+            changed=changed,
+            new="new.bin",
+            old="old.bin",
+            source_complete=source_complete,
+            target_complete=target_complete,
+        )
+        for changed in (False, True)
+    )
+    for xset in (removals, *moves):
+        verdict = preflight(xset, _mode_world(xset, plan_review), plan_review=plan_review)
 
-    assert expected <= {refusal.code for refusal in verdict.refusals}
+        assert set(verdict.refusals) == {
+            Refusal(code, op_id) for op_id in xset.selection for code in expected
+        }
 
 
 @pytest.mark.parametrize("plan_review", (False, True))
@@ -2316,15 +2349,21 @@ def _move_review(
     new: str = r"new\data.bin",
     old: str = r"old\data.bin",
     target_profile: CapabilityProfile = PROFILE,
+    source_complete: bool = True,
+    target_complete: bool = True,
 ) -> ExecutionReview:
     folders = (_dir("new"), _dir("old"))
-    source = _scan("source", SOURCE_VOLUME, files=(_file(new),), directories=folders)
+    source = _scan(
+        "source", SOURCE_VOLUME, files=(_file(new),), directories=folders,
+        complete=source_complete,
+    )
     target = _scan(
         "target",
         TARGET_VOLUME,
         files=(_file(old, size=7 if changed else 10, volume="DST", index=2),),
         directories=folders,
         profile=target_profile,
+        complete=target_complete,
     )
     pair = MappingPair(
         normalize_relative_path(new),

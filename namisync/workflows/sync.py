@@ -63,8 +63,8 @@ from namisync.core.pathing import (
     to_extended_length_path,
 )
 from namisync.core.planning import (
+    COPY_LIKE_KINDS,
     MappingSnapshot,
-    OperationKind,
     Plan,
     PlanOperation,
     SyncOptions,
@@ -2549,15 +2549,6 @@ def _iter_ordered_operation_results(
         )
 
 
-_BYTE_PRODUCING_KINDS = frozenset(
-    {
-        OperationKind.COPY,
-        OperationKind.UPDATE,
-        OperationKind.MOVE_UPDATE,
-    }
-)
-
-
 def _verify_continuation(
     xset: ExecutionSet,
     filesystem_status: SessionState,
@@ -2570,7 +2561,7 @@ def _verify_continuation(
     for operation in xset.plan.operations:
         if (
             operation.op_id not in xset.selection
-            or operation.kind not in _BYTE_PRODUCING_KINDS
+            or operation.kind not in COPY_LIKE_KINDS
             or xset.status.get(operation.op_id) is not Outcome.SUCCEEDED
         ):
             continue
@@ -2682,13 +2673,13 @@ def _execute_continuation_phase(
         operation.content_bytes
         for operation in xset.plan.operations
         if operation.op_id in xset.selection
-        and operation.kind in _BYTE_PRODUCING_KINDS
+        and operation.kind in COPY_LIKE_KINDS
     )
     committed_bytes = sum(
         operation.content_bytes
         for operation in xset.plan.operations
         if xset.status.get(operation.op_id) is Outcome.SUCCEEDED
-        and operation.kind in _BYTE_PRODUCING_KINDS
+        and operation.kind in COPY_LIKE_KINDS
     )
     bytes_done = max(committed_bytes, xset.bytes_done_high_water)
     return PhaseResult(

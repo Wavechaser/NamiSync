@@ -871,7 +871,10 @@ def test_derived_selection_retains_canonical_digest_for_empty_and_changed_scope(
     assert len({item.selection_digest for item in (pristine, deselected, empty)}) == 3
 
 
-def test_incomplete_scan_keeps_guarded_work_but_withholds_destructive_and_moves() -> None:
+@pytest.mark.parametrize("incomplete", [("source",), ("target",), ("source", "target")])
+def test_incomplete_scan_keeps_guarded_work_but_withholds_destructive_and_moves(
+    incomplete: tuple[str, ...],
+) -> None:
     operations = (
         _operation(1, OperationKind.MKDIR, "folder", source="folder"),
         _operation(2, OperationKind.COPY, "copy.bin", source="copy.bin"),
@@ -903,7 +906,11 @@ def test_incomplete_scan_keeps_guarded_work_but_withholds_destructive_and_moves(
     )
 
     decision = derive_execution_selection(
-        _plan_with(operations, source_complete=False)
+        _plan_with(
+            operations,
+            source_complete="source" not in incomplete,
+            target_complete="target" not in incomplete,
+        )
     )
     selected_kinds = {
         operation.kind
@@ -930,6 +937,8 @@ def test_incomplete_scan_keeps_guarded_work_but_withholds_destructive_and_moves(
             OperationKind.MOVE_UPDATE,
         }
     } == {ExclusionReason.INCOMPLETE_SCAN}
+    assert all(item.detail["incomplete_sides"] == incomplete for item in decision.exclusions)
+    assert decision.destructive_operation_count == decision.destructive_operation_counts.update == 1
 
     complete_decision = derive_execution_selection(_plan_with(operations))
     assert complete_decision.selection == frozenset(

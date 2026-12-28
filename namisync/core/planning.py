@@ -101,10 +101,14 @@ class OperationKind(StrEnum):
     NOOP = "noop"
 
 
-# Kinds whose success publishes copied bytes at the operation's target path:
-# the files a run "copied", for run-scoped verification and its ledger count.
+# Kinds whose success publishes copied bytes at the operation's target path.
 COPY_LIKE_KINDS = frozenset(
     {OperationKind.COPY, OperationKind.UPDATE, OperationKind.MOVE_UPDATE}
+)
+
+# Selection and preflight each require both scans to be complete for these kinds.
+COMPLETE_SCAN_REQUIRED_KINDS = frozenset(
+    {OperationKind.MOVE, OperationKind.MOVE_UPDATE, OperationKind.TRASH, OperationKind.DELETE}
 )
 
 
@@ -745,11 +749,7 @@ def calculate_required_bytes(
         for operation in operations:
             if operation.blocked:
                 continue
-            if operation.kind in {
-                OperationKind.COPY,
-                OperationKind.UPDATE,
-                OperationKind.MOVE_UPDATE,
-            }:
+            if operation.kind in COPY_LIKE_KINDS:
                 required = checked_add_signed_64(
                     required,
                     operation.content_bytes,

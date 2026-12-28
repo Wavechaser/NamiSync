@@ -40,8 +40,6 @@ from .models import (
 )
 
 
-_COPY_LIKE = COPY_LIKE_KINDS
-
 RETAINED_EXECUTION_READ_LIMIT = 256
 
 
@@ -110,7 +108,7 @@ def build_retained_execution_review(
         item for item in operations.values() if item.outcome is Outcome.FAILED
     )
     applicable_operations = tuple(operation for operation in plan.operations
-        if str(operation.op_id) in selected and operation.kind in _COPY_LIKE)
+        if str(operation.op_id) in selected and operation.kind in COPY_LIKE_KINDS)
     return RetainedExecutionReview(
         binding,
         result,
@@ -157,7 +155,7 @@ def is_successful_copy(item: object) -> bool:
     """Whether a result item is a successful copy, update or move-update."""
     return (
         type(item) is ItemOutcome
-        and item.kind in _COPY_LIKE
+        and item.kind in COPY_LIKE_KINDS
         and item.outcome is Outcome.SUCCEEDED
     )
 
@@ -287,7 +285,7 @@ def read_execution_evidence(
     admit_execution_evidence_subjects(run_token, subjects)
     eligible: list[tuple[ExecutionEvidenceSubject, str]] = []
     for subject in subjects:
-        if subject.item.kind in _COPY_LIKE and subject.item.outcome is Outcome.SUCCEEDED:
+        if is_successful_copy(subject.item):
             eligible.append((subject, normalize_relative_path(subject.item.path)))
 
     snapshot = repository.read_execution_evidence(
@@ -302,7 +300,7 @@ def read_execution_evidence(
     results: list[ExecutionEvidenceResult] = []
     for subject in subjects:
         item = subject.item
-        if item.kind not in _COPY_LIKE or item.outcome is not Outcome.SUCCEEDED:
+        if not is_successful_copy(item):
             results.append(_result(item.item_id, ExecutionEvidenceState.NOT_APPLICABLE))
             continue
         target_key = normalize_relative_path(item.path)

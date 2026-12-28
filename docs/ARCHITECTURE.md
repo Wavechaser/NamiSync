@@ -455,6 +455,13 @@ Workflow-owned typed checkpoints and interface wire views are not core
 contracts. Their owning workflow or interface source defines exact shape,
 subject to the meanings and invariants established here.
 
+Core planning's `COPY_LIKE_KINDS` identifies operations that publish copied
+bytes for capacity, execution progress, settlement evidence and Verify.
+Capacity also accounts for displaced content separately.
+`COMPLETE_SCAN_REQUIRED_KINDS` identifies work that needs both scans to be
+complete. Selection excludes it on incomplete scans and preflight independently
+refuses it if selected. Destructive confirmation has its own counts.
+
 Execution-evidence database facts are owned by
 `namisync/db/repositories.py`; the bounded subjects, five-state public result,
 and classification are owned by `namisync/workflows/models.py` and
@@ -473,8 +480,7 @@ A past run's copied-file scope (`RunScope`, with its `RunScopeRefusal` reasons)
 is owned by `namisync/workflows/models.py` and resolved by
 `LocalWorkflowRuntime.resolve_run_scope`: its files from History's pages, its
 location and copy count from the ledger's run record (`read_run_record` in
-`namisync/db/repositories.py`), with the copy-like kinds both read owned by
-`COPY_LIKE_KINDS` in `namisync/core/planning.py`. The service's
+`namisync/db/repositories.py`). Both use `COPY_LIKE_KINDS`. The service's
 `start_run_verify` starts verify by that location id, in the ledger that id was
 read from, only for a scope with files; the CLI renders the scope's refusal or
 counts and decides neither.

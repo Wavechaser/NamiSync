@@ -833,6 +833,34 @@ def test_terminal_progress_sink_failure_remains_secondary_to_policy_escape(
     )
 
 
+def test_resumed_progress_counts_only_successful_bytes_before_pending_work(
+    tmp_path: Path,
+) -> None:
+    source, target = _roots(tmp_path)
+    fs = NativeFileSystem()
+    moved, _ = _reviewed_byte_operation(OperationKind.MOVE_UPDATE, source, target, fs)
+    copy = _reviewed_progress_copy(source, target, fs, b"next")
+    pending = replace(copy, op_id=OpId("2" * 32))
+    failed = replace(
+        copy,
+        op_id=OpId("3" * 32),
+        kind=OperationKind.UPDATE,
+        source_rel_path="failed.bin",
+        target_rel_path="failed.bin",
+        target_expected=moved.prior_target_expected,
+    )
+    xset = _xset(_plan(source, target, (moved, failed, pending)))
+    xset.status.update({moved.op_id: Outcome.SUCCEEDED, failed.op_id: Outcome.FAILED})
+
+    _, events, _ = _run(xset, fs=fs)
+
+    progress = [event for event in events if isinstance(event, Progress)]
+    assert (progress[0].items_done, progress[0].bytes_done) == (2, moved.content_bytes)
+    assert (progress[-1].items_done, progress[-1].bytes_done) == (3, moved.content_bytes + 4)
+    assert {event.bytes_total for event in progress} == {moved.content_bytes + 8}
+    assert _item_outcome(events).item_id == pending.op_id
+
+
 def test_partial_copy_pause_forces_latest_snapshot_and_resume_stays_monotonic(
     tmp_path: Path,
 ) -> None:

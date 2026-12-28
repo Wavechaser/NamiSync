@@ -23,7 +23,7 @@ from namisync.core.integrity import (
     snapshot_post_copy_selection_authority,
 )
 from namisync.core.models import ScanResult, VolumeId
-from namisync.core.planning import FilterSet, OperationKind, Plan, SyncOptions
+from namisync.core.planning import COPY_LIKE_KINDS, FilterSet, Plan, SyncOptions
 from namisync.core.preflight import RefusalCode, Verdict
 from namisync.core.scalars import bounded_utf8_text, require_safe_int
 from namisync.core.session import OperationResult, PhaseResult, PhaseStatus, SessionState
@@ -496,16 +496,11 @@ class VerifyContinuation:
         if len(self.missing_evidence_ids) != len(set(self.missing_evidence_ids)):
             raise ValueError("missing evidence ids must be unique")
 
-        byte_kinds = {
-            OperationKind.COPY,
-            OperationKind.UPDATE,
-            OperationKind.MOVE_UPDATE,
-        }
         successful_ids = tuple(
             str(operation.op_id)
             for operation in self.execution_set.plan.operations
             if operation.op_id in self.execution_set.selection
-            and operation.kind in byte_kinds
+            and operation.kind in COPY_LIKE_KINDS
             and self.execution_set.status.get(operation.op_id) is Outcome.SUCCEEDED
         )
         candidate_ids = tuple(

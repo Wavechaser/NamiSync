@@ -26,8 +26,8 @@ from .models import (
 )
 from .pathing import normalize_relative_path
 from .planning import (
+    COPY_LIKE_KINDS,
     OpId,
-    OperationKind,
     Plan,
     PlanFingerprint,
     PlanOperation,
@@ -538,15 +538,10 @@ class ExecutionSet:
             self.omitted_detail_count,
             "execution omitted_detail_count",
         )
-        byte_kinds = {
-            OperationKind.COPY,
-            OperationKind.UPDATE,
-            OperationKind.MOVE_UPDATE,
-        }
         if initialize_selected_bytes_bound:
             selected_bytes_bound = 0
             for operation in operations.values():
-                if operation.op_id in self.selection and operation.kind in byte_kinds:
+                if operation.op_id in self.selection and operation.kind in COPY_LIKE_KINDS:
                     selected_bytes_bound = checked_add_signed_64(
                         selected_bytes_bound,
                         operation.content_bytes,
@@ -567,7 +562,7 @@ class ExecutionSet:
         for op_id, evidence in self.published_evidence.items():
             _validate_published_evidence_shape(evidence)
             operation = operations[op_id]
-            if operation.kind not in byte_kinds:
+            if operation.kind not in COPY_LIKE_KINDS:
                 raise ValueError(
                     "published evidence belongs to a non-byte-producing operation"
                 )

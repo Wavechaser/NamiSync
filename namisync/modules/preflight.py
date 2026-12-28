@@ -40,6 +40,7 @@ from namisync.core.pathing import (
     validate_relative_path,
 )
 from namisync.core.planning import (
+    COMPLETE_SCAN_REQUIRED_KINDS,
     OperationKind,
     PlanOperation,
     calculate_required_bytes,
@@ -1253,12 +1254,7 @@ def preflight(
     }
     for operation in remaining:
         incomplete_target_refused = False
-        if operation.kind in {
-            OperationKind.MOVE,
-            OperationKind.MOVE_UPDATE,
-            OperationKind.TRASH,
-            OperationKind.DELETE,
-        }:
+        if operation.kind in COMPLETE_SCAN_REQUIRED_KINDS:
             if not plan.source_complete:
                 refusals.append(
                     Refusal(RefusalCode.INCOMPLETE_SOURCE_SCAN, operation.op_id)

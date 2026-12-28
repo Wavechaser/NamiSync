@@ -47,6 +47,7 @@ from namisync.core.pathing import (
     normalize_relative_path,
 )
 from namisync.core.planning import (
+    COPY_LIKE_KINDS,
     OpId,
     OperationKind,
     OperationReason,
@@ -696,25 +697,18 @@ class _ProgressTracker:
             "executor items_done",
         )
         self.bytes_total = 0
-        byte_kinds = {
-            OperationKind.COPY,
-            OperationKind.UPDATE,
-            OperationKind.MOVE_UPDATE,
-        }
         for operation in xset.plan.operations:
-            if operation.op_id in xset.selection and operation.kind in byte_kinds:
+            if operation.op_id in xset.selection and operation.kind in COPY_LIKE_KINDS:
                 self.bytes_total = checked_add_signed_64(
                     self.bytes_total,
                     operation.content_bytes,
                     "executor selected bytes",
                 )
-        settled_ids = set(xset.status)
         self._committed_bytes = 0
         for operation in xset.plan.operations:
             if (
-                operation.op_id in settled_ids
-                and xset.status[operation.op_id] is Outcome.SUCCEEDED
-                and operation.kind in byte_kinds
+                xset.status.get(operation.op_id) is Outcome.SUCCEEDED
+                and operation.kind in COPY_LIKE_KINDS
             ):
                 self._committed_bytes = checked_add_signed_64(
                     self._committed_bytes,
@@ -798,11 +792,7 @@ class _ProgressTracker:
             self.items_done + 1,
             "executor items_done",
         )
-        if outcome is Outcome.SUCCEEDED and operation.kind in {
-            OperationKind.COPY,
-            OperationKind.UPDATE,
-            OperationKind.MOVE_UPDATE,
-        }:
+        if outcome is Outcome.SUCCEEDED and operation.kind in COPY_LIKE_KINDS:
             self._committed_bytes = min(
                 self.bytes_total,
                 checked_add_signed_64(
@@ -3348,13 +3338,8 @@ def _settle(
         settled,
         state.effects.snapshot(operation.op_id).recording_prerequisite_failure,
     )
-    byte_producing = operation.kind in {
-        OperationKind.COPY,
-        OperationKind.UPDATE,
-        OperationKind.MOVE_UPDATE,
-    }
     evidence_required = (
-        settled.outcome is Outcome.SUCCEEDED and byte_producing
+        settled.outcome is Outcome.SUCCEEDED and operation.kind in COPY_LIKE_KINDS
     )
     if evidence_required and settled.published_evidence is None:
         raise RuntimeError(
