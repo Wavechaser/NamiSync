@@ -263,7 +263,9 @@ def test_history_cold_admission_retries_only_observed_drift(
         nonlocal attempts
         attempts += 1
         if persistent or attempts == 1:
-            shm.write_bytes(f"external-index-{attempts}".encode())
+            replacement = tmp_path / "new-index"
+            replacement.write_bytes(f"external-index-{attempts}".encode())
+            replacement.replace(shm)
         return validate(path, validator, immutable=immutable)
 
     monkeypatch.setattr(file_contracts, "_validate_connection", validate_with_external_drift)
@@ -376,6 +378,10 @@ def test_cli_admission_reset_guidance_requires_confirmed_stable_incompatibility(
             result = cli_module._database_refusal(service, io.StringIO(), stderr, roots=())
     assert result == EXIT_REFUSED
     assert ("archive or delete" in stderr.getvalue()) == (failure == "schema")
+    if failure == "sqlite-busy":
+        assert "retry" in stderr.getvalue() and "permissions" not in stderr.getvalue()
+    if failure in ("permission", "sqlite-io"):
+        assert "permissions" in stderr.getvalue() and "busy" not in stderr.getvalue()
     if failure == "corrupt":
         assert "The history database is corrupt" in stderr.getvalue()
         assert "Keep both database files and all of their sidecars for inspection" in stderr.getvalue()
@@ -1006,6 +1012,7 @@ def test_recording_and_audit_warnings_remain_independent() -> None:
     _render_result_warnings(result, errors)
 
     assert "History recording is degraded" in errors.getvalue()
+    assert "both databases" in errors.getvalue() and "history path" not in errors.getvalue()
     assert "Ledger recording is degraded" not in errors.getvalue()
 
     recording_result = _record_for_result(
@@ -1884,7 +1891,10 @@ def test_history_notes_a_named_ledger_it_cannot_use(tmp_path: Path) -> None:
     )
 
     assert result == EXIT_SUCCESS
-    assert stderr.getvalue() == f"Ledger membership is unknown: no usable ledger at {missing}.\n"
+    assert stderr.getvalue() == (
+        f"Ledger membership is unknown. Could not read {missing}. "
+        "If the ledger is busy, retry when other work finishes.\n"
+    )
     assert len(stdout.getvalue().splitlines()) == 3
     assert "(earlier ledger)" not in stdout.getvalue()
     assert not missing.parent.exists()
@@ -1893,7 +1903,7 @@ def test_history_notes_a_named_ledger_it_cannot_use(tmp_path: Path) -> None:
         ["history", "current-run", "--database", str(missing), "--history-database", str(history)],
         stdout=detail, stderr=io.StringIO(),
     ) == EXIT_SUCCESS
-    assert "Ledger: unknown (no usable ledger)\n" in detail.getvalue()
+    assert "Ledger: unknown (ledger not read)\n" in detail.getvalue()
 
 
 def test_mutating_command_refuses_a_backup_copied_into_place(tmp_path: Path) -> None:
@@ -2319,7 +2329,7 @@ def test_cli_runs_inventory_and_integrity_lifecycle(
     assert "(earlier ledger)" not in history_output.getvalue()
     assert detailed == EXIT_SUCCESS
     assert f"Activity: {initial_mode}" in detail_output.getvalue()
-    assert "Ledger: unknown (no usable ledger)\n" in detail_output.getvalue()
+    assert "Ledger: unknown (ledger not read)\n" in detail_output.getvalue()
     assert f"{initial_mode}/integrity/" in detail_output.getvalue()
 
 

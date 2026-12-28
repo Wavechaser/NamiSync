@@ -343,6 +343,27 @@ def test_adoption_whose_live_pair_check_refuses_returns_the_cold_result(
     }[change]
 
 
+@pytest.mark.parametrize("journal", [False, True])
+def test_busy_live_pair_check_keeps_any_cold_refusal(
+    runtime: LocalWorkflowRuntime, monkeypatch: pytest.MonkeyPatch, journal: bool,
+) -> None:
+    runtime.initialize_database_contracts()
+    validate = contracts_module.DatabaseConnectionOwner.validate
+
+    def validate_until_both_adopted(owner):
+        if runtime._history_database is None:
+            return validate(owner)
+        if journal:
+            Path(f"{runtime.history_path}-journal").touch()
+        raise contracts_module.DatabaseBusyError("Live reader busy.")
+
+    monkeypatch.setattr(contracts_module.DatabaseConnectionOwner, "validate", validate_until_both_adopted)
+    contract = runtime.adopt_database_contracts()
+    assert contract.state == "refused"
+    assert contract.reason == ("inconsistent-pair" if journal else "database-busy")
+    assert runtime._ledger_database is runtime._history_database is None
+
+
 def test_runtime_cold_classification_and_plan_remain_noncreating(
     runtime: LocalWorkflowRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

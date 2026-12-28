@@ -488,8 +488,9 @@ the ledger/history mains plus WAL/SHM/journal sidecars as fresh, ready,
 migration-required, incomplete (one database missing), or refused.
 Initialization is a separate call and never resets an existing file. Adoption,
 used only by the desktop once it has pinned a ready pair's files, adopts both
-databases and validates the pair live; a pair it cannot adopt gets the cold
-classification's result. Upgrade is another separate call, made before the
+databases and validates the pair live. A cold refusal takes precedence,
+but a cold ready result cannot clear a busy refusal during adoption.
+Upgrade is another separate call, made before the
 process opens either database: it migrates an older pair, or, when the caller
 permits creation (`create`; desktop startup does, a CLI command only with
 roots), creates the missing database of an incomplete pair after migrating the

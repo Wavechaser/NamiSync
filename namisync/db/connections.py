@@ -23,6 +23,11 @@ class DatabaseLocationError(ValueError):
     """A live database path overlaps user-managed data."""
 
 
+def is_sqlite_busy(error: BaseException) -> bool:
+    code = getattr(error, "sqlite_errorcode", None)
+    return type(code) is int and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
 def _resolved_logical_path(path: str | Path) -> Path:
     native = Path(to_extended_length_path(str(path)))
     return Path(from_extended_length_path(str(native.resolve(strict=False))))

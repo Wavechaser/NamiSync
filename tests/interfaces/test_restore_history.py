@@ -239,11 +239,16 @@ def _read_only(history: Path) -> None:
     os.chmod(history, stat.S_IREAD)
 
 
+def _journal(history: Path) -> None:
+    Path(f"{history}-journal").touch()
+
+
 UNRECORDED = {
     "missing": (_missing, "History does not exist", (
         "Check History's path if it should be there; otherwise start NamiSync, or run a sync or "
         "namisync inventory ROOT, once to create a new one.")),
     "damaged": (_garbage, "History is damaged or is not a database", CHECK),
+    "journal": (_journal, "History has a rollback journal beside it", CHECK),
     "read-only": (_read_only, "NamiSync cannot write to History's file history.db (PermissionError)", (
         "Close any program holding history.db. If it still cannot be written, "
         "check its read-only attribute and permissions.")),
@@ -438,22 +443,23 @@ def _shown_without_its_ledger(pair: _Pair, token: str) -> None:
         UNRECORDED_LEDGER]
 
 
-def test_a_history_restored_while_the_ledger_is_locked_never_claims_an_earlier_ledger(
+def test_a_history_restored_while_the_ledger_is_locked_uses_its_committed_instance(
     tmp_path: Path,
 ) -> None:
     pair = _Pair(tmp_path)
     instance = snapshot_ledger_instance(pair.ledger)
     with closing(sqlite3.connect(pair.ledger, isolation_level=None)) as holder:
         holder.execute("BEGIN IMMEDIATE")
+        holder.execute("UPDATE schema_metadata SET value = ? WHERE key = 'instance_id'", ("a" * 32,))
         restored = pair.json("restore", "history", str(pair.backups["history"]))
         holder.execute("ROLLBACK")
     assert (restored["exit_code"], restored["history"]["state"]) == (EXIT_SUCCESS, "recorded")
     assert snapshot_ledger_instance(pair.ledger) == instance
-    assert _stamps(pair.history) == [None]
+    assert _stamps(pair.history) == [instance]
     assert [(run["activity_kind"], run["ledger_membership"])
             for run in pair.json("history")["runs"]] == [
-        ("restore", "unrecorded"), ("inventory", "current")]
-    _shown_without_its_ledger(pair, restored["history"]["run"])
+        ("restore", "current"), ("inventory", "current")]
+    assert "Ledger: current" in pair.detail(restored["history"]["run"])
 
 
 def test_a_history_restored_beside_no_usable_ledger_records_an_unstamped_run(
@@ -469,9 +475,8 @@ def test_a_history_restored_beside_no_usable_ledger_records_an_unstamped_run(
         assert run["ledger_membership"] == "unrecorded"
         assert _stamps(pair.history) == [None]
         _shown_without_its_ledger(pair, run["run_token"])
-        # The other runs still say there is no usable ledger now.
-        assert pair.cli("history")[2] == [
-            f"Ledger membership is unknown: no usable ledger at {pair.ledger}."]
+        (warning,) = pair.cli("history")[2]
+        assert warning.startswith(f"Ledger membership is unknown. Could not read {pair.ledger}.")
     # A ledger restored later does not make it another ledger's.
     assert pair.cli("restore", "ledger", str(pair.backups["ledger"]))[0] == EXIT_SUCCESS
     assert [run["ledger_membership"] for run in pair.restores()] == ["current", "unrecorded"]

@@ -103,10 +103,10 @@ from namisync.db.claims import (
     acquire_database_claim, acquire_existing_shared_claim, claim_path,
     require_database_writable,
 )
-from namisync.db.connections import validate_database_path
+from namisync.db.connections import is_sqlite_busy, validate_database_path
 from namisync.db.contracts import (
     DATABASE_UNAVAILABLE_DIRECTION, DatabaseBusyError, DatabaseConnectionOwner,
-    DatabaseDamagedError, DatabaseMissingError,
+    DatabaseDamagedError, DatabaseJournalError, DatabaseMissingError,
 )
 from namisync.db.adoption import LedgerChanged, commit_adoption
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
@@ -804,7 +804,8 @@ class LocalWorkflowRuntime:
         cannot be adopted or the live check is not ready, the owners adopted
         here are closed and the pair is classified as
         ``validate_database_contracts`` does, cold for an owner not held
-        before, so the caller gets that classification's result.
+        before. A cold ready result cannot clear a busy refusal during
+        adoption: a lock can permit a snapshot but block a live reader.
         """
 
         with self._database_pair_lock:
@@ -823,6 +824,10 @@ class LocalWorkflowRuntime:
                     ledger_database=self._ledger_database,
                     history_database=self._history_database,
                 )
+            except DatabaseBusyError as error:
+                contract = DatabasePairContract(
+                    DatabasePairState.REFUSED, error.reason, guidance=str(error),
+                )
             except (sqlite3.Error, OSError):
                 pass
             if contract is not None and contract.state is DatabasePairState.READY:
@@ -834,11 +839,17 @@ class LocalWorkflowRuntime:
                 else:
                     self._ledger_database.close()
                     self._ledger_database = None
-            return classify_database_pair(
+            fallback = classify_database_pair(
                 self.ledger_path, self.history_path,
                 ledger_database=self._ledger_database,
                 history_database=self._history_database,
             )
+            if (
+                fallback.state is DatabasePairState.READY and contract is not None
+                and contract.reason == DatabaseBusyError.reason
+            ):
+                return contract
+            return fallback
 
     def initialize_database_contracts(self) -> DatabasePairContract:
         """Coordinately initialize a fresh pair without resetting existing data."""
@@ -1821,6 +1832,8 @@ class LocalWorkflowRuntime:
             )
         except DatabaseBusyError:
             return _HISTORY_BUSY
+        except DatabaseJournalError:
+            return _HistoryProblem("History has a rollback journal beside it", _HISTORY_CHECK)
         except OSError as error:
             return _history_access_problem(error, history)
         except Exception as error:
@@ -5368,22 +5381,12 @@ _ERROR_SHARING_VIOLATION = 32
 def _holds_sqlite_lock(error: BaseException | None) -> bool:
     """Whether History failed to open or to record because of another program's SQLite lock.
 
-    SQLite reports one as busy, and the writer as ``RecordingBusyError`` once
-    its wait ends. A cold open reads the files themselves first and meets the
-    bytes of ``-shm`` that SQLite locks: Windows denies that read through a
-    handle it granted, so the error carries only an errno and names no file,
-    unlike a denied open.
+    SQLite reports busy or locked, and the writer raises ``RecordingBusyError``
+    once its wait ends.
     """
 
     while error is not None:
-        if (
-            isinstance(error, RecordingBusyError)
-            or (getattr(error, "sqlite_errorcode", 0) & 0xFF) == sqlite3.SQLITE_BUSY
-            or (
-                isinstance(error, PermissionError)
-                and error.filename is None and error.winerror is None
-            )
-        ):
+        if isinstance(error, RecordingBusyError) or is_sqlite_busy(error):
             return True
         error = error.__cause__
     return False

@@ -31,12 +31,13 @@ from .connections import (
     connect_history_writer,
     connect_ledger_reader,
     connect_ledger_writer,
+    is_sqlite_busy,
 )
 
 
 _ContractValidator = Callable[[sqlite3.Connection], None]
 _ArtifactStamp = tuple[int, int, int, int, int]
-_CONTENT_SUFFIXES = ("", "-wal", "-shm")
+_CONTENT_SUFFIXES = ("", "-wal")
 _ValidationResult = TypeVar("_ValidationResult")
 DATABASE_BUSY_DIRECTION = (
     "Database files changed during validation. Wait for other database activity "
@@ -53,7 +54,19 @@ class DatabaseArtifactsChanged(OSError):
 
 
 class DatabaseBusyError(DatabaseAdmissionError):
-    """Cold validation exhausted its bounded artifact-drift retries."""
+    """Persistent artifact drift or a SQLite lock prevented admission."""
+
+    reason = "database-busy"
+
+    @classmethod
+    def locked(cls, path: Path) -> DatabaseBusyError:
+        return cls(f"Database {path} is busy. Wait for other work to finish, then retry.")
+
+
+class DatabaseJournalError(DatabaseAdmissionError):
+    """A rollback journal requires inspection before SQLite may open the database."""
+
+    reason = "inconsistent-pair"
 
 
 class DatabaseDamagedError(DatabaseAdmissionError):
@@ -156,19 +169,21 @@ class DatabaseConnectionOwner:
             if self._closed:
                 raise RuntimeError("database connection owner is closed")
             try:
-                _require_no_journal(self.path)
+                require_no_journal(self.path)
                 if self._main_identity() != self._identity:
                     raise DatabaseAdmissionError("owned database main was replaced")
                 self._validate_connection(self._connection)
-                _require_no_journal(self.path)
+                require_no_journal(self.path)
                 if self._main_identity() != self._identity:
                     raise DatabaseAdmissionError("owned database main was replaced")
             except (
                 SchemaResetRequired, DatabaseMigrationRequired, DatabaseNewerVersion,
-                DatabaseRoleMismatch, LedgerIsBackup,
+                DatabaseRoleMismatch, LedgerIsBackup, DatabaseJournalError,
             ):
                 raise
             except (OSError, sqlite3.Error) as error:
+                if is_sqlite_busy(error):
+                    raise DatabaseBusyError.locked(self.path) from error
                 raise DatabaseAdmissionError(DATABASE_UNAVAILABLE_DIRECTION) from error
 
     def _open(
@@ -219,17 +234,18 @@ class DatabaseFileEvidence:
 
     path: Path
     artifacts: tuple[_ArtifactEvidence | None, ...]
+    shm_identity: tuple[int, int] | None
 
     def unchanged(self) -> bool:
         try:
             self.require_unchanged()
-        except OSError:
+        except (OSError, DatabaseJournalError):
             return False
         return True
 
     def require_unchanged(self) -> None:
-        if _snapshot_artifacts(self.path, expected=self.artifacts) != self.artifacts:
-            raise DatabaseArtifactsChanged("database artifact contents changed during validation")
+        if _snapshot_artifacts(self.path, expected=self.artifacts) != self:
+            raise DatabaseArtifactsChanged("database artifacts changed during validation")
 
 
 def _entry_stat(path: Path) -> os.stat_result | None:
@@ -244,13 +260,25 @@ def database_artifacts_present(path: Path) -> bool:
 
     return any(
         _entry_stat(Path(f"{path}{suffix}")) is not None
-        for suffix in (*_CONTENT_SUFFIXES, "-journal")
+        for suffix in (*_CONTENT_SUFFIXES, "-shm", "-journal")
     )
 
 
-def _require_no_journal(path: Path) -> None:
-    if _entry_stat(Path(f"{path}-journal")) is not None:
-        raise OSError("database journal presence requires explicit recovery")
+def require_no_journal(path: Path) -> None:
+    journal = Path(f"{path}-journal")
+    if _entry_stat(journal) is not None:
+        raise DatabaseJournalError(f"A rollback journal is present at {journal}.")
+
+
+def _shm_identity(path: Path) -> tuple[int, int] | None:
+    # SQLite rebuilds this index from WAL. Reading its lock bytes can fail
+    # beside a writer even when the committed snapshot is fully readable.
+    value = _entry_stat(Path(f"{path}-shm"))
+    if value is None:
+        return None
+    if not stat.S_ISREG(value.st_mode):
+        raise OSError("database shared memory is not a regular file")
+    return value.st_dev, value.st_ino
 
 
 def _stamp(value: os.stat_result) -> _ArtifactStamp:
@@ -318,8 +346,9 @@ def _read_artifact(
 
 def _snapshot_artifacts(
     path: Path, *, expected: tuple[_ArtifactEvidence | None, ...] | None = None,
-) -> tuple[_ArtifactEvidence | None, ...]:
-    _require_no_journal(path)
+) -> DatabaseFileEvidence:
+    require_no_journal(path)
+    shm_identity = _shm_identity(path)
     paths = tuple(Path(f"{path}{suffix}") for suffix in _CONTENT_SUFFIXES)
     evidence = tuple(
         None if expected is not None and expected[index] is None else
@@ -334,8 +363,10 @@ def _snapshot_artifacts(
             None if recorded is None else recorded.stamp
         ):
             raise DatabaseArtifactsChanged("database artifact membership changed while reading")
-    _require_no_journal(path)
-    return evidence
+    if _shm_identity(path) != shm_identity:
+        raise DatabaseArtifactsChanged("database shared memory changed while reading")
+    require_no_journal(path)
+    return DatabaseFileEvidence(path, evidence, shm_identity)
 
 
 def require_database_file_contract(path: str | Path, *, history: bool) -> DatabaseFileEvidence:
@@ -363,13 +394,15 @@ def probe_database_file_contract(path: str | Path, *, history: bool) -> Database
 
 
 def _validate_file_contract(path: Path, validator: _ContractValidator) -> DatabaseFileEvidence:
-    evidence = DatabaseFileEvidence(path, _snapshot_artifacts(path))
+    evidence = _snapshot_artifacts(path)
     try:
         _validate_observed_file(path, validator, evidence)
     except (sqlite3.Error, ValueError) as error:
         if getattr(error, "__notes__", ()):
             raise DatabaseAdmissionError(DATABASE_UNAVAILABLE_DIRECTION) from error
         evidence.require_unchanged()
+        if is_sqlite_busy(error):
+            raise DatabaseBusyError.locked(path) from error
         raise
     evidence.require_unchanged()
     return evidence
@@ -378,8 +411,8 @@ def _validate_file_contract(path: Path, validator: _ContractValidator) -> Databa
 def _validate_observed_file(
     path: Path, validator: _ContractValidator, evidence: DatabaseFileEvidence,
 ) -> None:
-    if all(artifact is None for artifact in evidence.artifacts[1:]):
-        _require_no_journal(path)
+    if evidence.artifacts[1] is None and evidence.shm_identity is None:
+        require_no_journal(path)
         _validate_connection(path, validator, immutable=True)
     else:
         temporary = TemporaryDirectory(prefix="namisync-db-contract-", dir=path.parent)
@@ -389,12 +422,12 @@ def _validate_observed_file(
             snapshot = Path(temporary.name) / "database.db"
             # Source SHM is drift evidence only. SQLite builds its own private
             # index from the copied WAL, including when source SHM is absent.
-            for suffix, expected in zip(("", "-wal"), evidence.artifacts):
+            for suffix, expected in zip(_CONTENT_SUFFIXES, evidence.artifacts):
                 if expected is not None and _read_artifact(
                     Path(f"{path}{suffix}"), Path(f"{snapshot}{suffix}"), expected=expected,
                 ) != expected:
                     raise DatabaseArtifactsChanged("database snapshot differs from observed evidence")
-            _require_no_journal(path)
+            require_no_journal(path)
             _validate_connection(snapshot, validator, immutable=False)
 
 

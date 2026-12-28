@@ -249,11 +249,12 @@ ledger ends with `(earlier ledger)`, and a restore or reset run recorded while n
 ledger could be identified with `(ledger not recorded)`, whatever ledger there
 is now (`ledger_membership` `unrecorded`). When membership is unknown, one line
 on standard error precedes the list: `Ledger membership is unknown: no ledger was
-given, only --history-database.` or `Ledger membership is unknown: no usable
-ledger at <path>.` Run detail adds `Ledger: current`, `Ledger: earlier
+given, only --history-database.` or `Ledger membership is unknown. Could not
+read <path>. If the ledger is busy, retry when other work finishes.`
+Run detail adds `Ledger: current`, `Ledger: earlier
 (recorded against an earlier ledger; its ids are not looked up)`,
 `Ledger: not recorded (no ledger could be identified when this restore was
-recorded)` (or “this reset” for a reset) or `Ledger: unknown (no usable ledger)`.
+recorded)` (or “this reset” for a reset) or `Ledger: unknown (ledger not read)`.
 A prune has no ledger label in the list. Its detail says `Ledger: not used`.
 
 History listing reads summary rows without decoding event detail. `history RUN`
@@ -748,7 +749,10 @@ path is still quoted.
   direction, a damaged one the pointers above; a pair with no databases says
   there is nothing to back up); exit `4` on `backup-failed` (from `restore`
   the same reason exits `3`), which prints any backup already published first
-  and says it was kept. If acquiring the claims fails with an access
+  and says it was kept. A rollback journal is named before copying. If
+  SQLite refuses the source read as busy, wait and retry. Write access
+  and space advice applies to a failed destination write.
+  If acquiring the claims fails with an access
   error, no backup was written. The guidance matches `check` and names
   possible holders, the claim files and their folders. A database with foreign key violations is
   `backup-failed`: no copy of it is published or rotated in. A refusal ends

@@ -317,7 +317,7 @@ def test_history_of_a_lone_current_history_lists_it_without_creating_a_ledger(
     assert main(["history"], stdout=stdout, stderr=stderr) == EXIT_SUCCESS
 
     assert "kept" in stdout.getvalue()
-    assert stderr.getvalue() == f"Ledger membership is unknown: no usable ledger at {ledger}.\n"
+    assert stderr.getvalue().startswith(f"Ledger membership is unknown. Could not read {ledger}.")
     # The History reader's own -wal and -shm may appear; nothing of a ledger does.
     assert not [path.name for path in tmp_path.iterdir() if path.name.startswith("ledger")]
 

@@ -171,7 +171,10 @@ source read. Otherwise it copies only main and existing WAL bytes to an owned
 `namisync-db-contract-*` temporary child of the database directory and validates
 through ordinary read-only SQLite there.
 SQLite sees committed WAL markers/topology and builds its own private SHM;
-source SHM is drift evidence only, never copied or opened as recovery authority.
+source SHM is checked only for presence, regular-file type and identity.
+Its mutable index and lock bytes can change independently of durable data
+and Windows can deny reads of them during a write. Cold admission never
+reads or copies them.
 This also covers a missing source SHM. There is no SQLite backup call, source
 checkpoint, custom WAL parser, or new database-size acceptance limit.
 
@@ -190,11 +193,11 @@ or broad directory scavenging. Validation never writes, recovers, or removes
 source main/WAL/SHM/journal artifacts, but creating/removing the private child
 can change its parent directory's entries and timestamps.
 
-Each main/WAL/SHM observation binds regular-file identity, size, modification
+Each main/WAL observation binds regular-file identity, size, modification
 time, and SHA-256 content. Stream reads are bounded by the observed length and
 use at most 1 MiB per chunk. Copying and rechecks reject changed stamps before
 reading or copying enlarged artifacts; final hashes also catch same-stamp
-edits. Membership and journal checks bracket observation, and the pair gate
+edits. SHM identity and journal checks bracket observation, and the pair gate
 rechecks both roles after peer validation. Cold admission retries only observed
 artifact drift, at most three validation attempts with a 10 ms pause between
 attempts. Pair admission retries the whole classification and both cold roles;
@@ -213,7 +216,8 @@ refuses admission. Quiescent ready/refusal/error fixtures preserve all source
 bytes, and injected-drift fixtures retain only the external mutation.
 
 A schema failure is provisional until its source evidence passes the same final
-stability check. Persistent drift refuses with busy/retry guidance. Missing,
+stability check. Persistent drift and SQLite busy or locked results give
+wait/retry guidance. A permission error alone cannot establish a lock. Missing,
 inaccessible, journal-bearing, or otherwise unreadable artifacts refuse with
 non-destructive inspection/access guidance; none of these observations proves
 incompatibility or warrants resetting the pair. Only a stable confirmed schema
@@ -263,8 +267,10 @@ second cold classification. Each construction is the owner's own cold file check
 validation, so a file replaced or edited after the startup classification is
 admitted afresh, never on that earlier evidence. If either owner cannot be
 adopted or the live check is not ready, the owners adopted by that call are
-closed and the pair is classified as `validate_database_contracts` does, so the
-startup refusal and its text are the cold classification's. A ledger adopted
+closed and the pair is classified as `validate_database_contracts` does.
+That classification supplies any refusal and its text. If it says ready
+but adoption met a busy database, startup keeps the busy refusal. A cold
+snapshot can be readable despite a lock that prevents live use. A ledger adopted
 before its History is refused keeps the empty sidecars its read-only connection
 made, as after any first read; the changed file and every other existing file
 are unchanged. After it, the first command after opening neither classifies the
@@ -275,7 +281,9 @@ and `test_a_database_changed_before_adoption_is_refused_with_the_cold_classifica
 (`tests/interfaces/web/test_host.py`),
 `test_adoption_validates_the_pair_live_or_returns_the_cold_result` and
 `test_adoption_whose_live_pair_check_refuses_returns_the_cold_result`
-(`tests/workflows/test_runtime_readers.py`).
+(`tests/workflows/test_runtime_readers.py`), and
+`test_cold_ready_cannot_hide_a_lock_during_desktop_adoption`
+(`tests/interfaces/test_history_lock.py`).
 
 Live ownership is not a cached pathname verdict: opens require the same role
 and main-file identity, no journal entry, and current SQL contract validation.
@@ -318,10 +326,10 @@ This amortizes admission, not query work or first-open validation. Runtime
 planning correspondence, location binding, integrity selection, pair checks and
 recorders share the role-owner admission above. Public initializers and
 standalone repositories without a runtime owner retain full cold preflight.
-With `M`, `W`, `S` the source main, WAL and SHM lengths (absent counts zero),
+With `M`, `W` the source main and WAL lengths (absent counts zero),
 the cold preflight's streams read/hash `2M` logical bytes without sidecars, the
-private-copy branch reads/hashes `3M + 3W + 2S` and writes `M + W` plus SQLite's
-private SHM, and pair admission adds an `M + W + S` recheck per role. These are
+private-copy branch reads/hashes `3M + 3W` and writes `M + W` plus SQLite's
+private SHM, and pair admission adds an `M + W` recheck per role. These are
 source-derived diagnostics, excluding SQLite page reads, small EOF probes, cache
 effects and filesystem allocation; they are not measured physical I/O, latency
 limits, or database-size walls. Re-derive them when the admission stream/copy
@@ -2299,7 +2307,9 @@ and `tests/interfaces/test_cli.py`.
   before unlinking one file. Like rotation, this assumes no outside
   substitution after the final check. No History write or rotation follows.
 - **Backup** needs a ready pair and backs up the ledger, then History, at one
-  cut time. A read-only connection copies the source with the SQLite backup
+  cut time. A read transaction binds each source's contract, counts and
+  copy to one committed snapshot, even beside an outside WAL writer.
+  A read-only connection copies the source with the SQLite backup
   API into an exclusively created temporary beside it, which is switched to
   rollback-journal mode so it stands alone. A ledger copy, and only the copy,
   gains one `backup-cut` row naming its own instance at the cut time. The copy
@@ -2316,10 +2326,10 @@ and `tests/interfaces/test_cli.py`.
   Migration publishes
   through the same helper (`publish_verified_copy`). The source main is never
   written; the read-only connection may leave SQLite's own `-wal` and `-shm`.
-  A failure publishes nothing and rotates nothing, with migration's split of
-  guidance between a damaged source and write access or free space, and its
-  own guidance for foreign key violations; a ledger backup published before
-  History's failed is kept and reported.
+  A failure publishes nothing for that role and rotates nothing. A ledger
+  backup published before History's failed is kept and reported. A rollback
+  journal is named at admission. A SQLite lock calls for waiting, distinct
+  from damage, foreign key violations and a destination write failure.
 - **One content check.** Backup verification, restore-source validation and
   restore-image verification apply the same check (`_content_fault`):
   `integrity_check` passes and `foreign_key_check` reports no row. So every
@@ -2445,10 +2455,8 @@ and `tests/interfaces/test_cli.py`.
     instance read returns the new id, so a plan made before is refused at
     start. A lock refusal between copy steps aborts the copy as
     `database-in-use`, nothing restored. While the copy's transaction is
-    open, a new process's cold pair check cannot read the locked part of the
-    `-shm` and refuses as `database-unavailable` (exit 3) before admission
-    would refuse it; that cold-probe behavior applies to any write
-    transaction and predates maintenance.
+    open, a cold reader can see the previous committed state. The exclusive
+    claims still refuse new work during the restore.
   - Any other live database (foreign key violations, which no backup of it
     would restore; damaged, older, newer, unsupported, a backup in place, a
     stray `-journal`) needs every other handle closed
@@ -2511,7 +2519,7 @@ and `tests/interfaces/test_cli.py`.
     both exclusive claims, never read again later: the new instance of a
     restored ledger, or that of the ledger beside a restored History, at any
     version that has one. A History restored beside a ledger that is missing,
-    0.1.0 or cannot be read, for example while another program is writing it,
+    0.1.0 or cannot be read,
     leaves the run unstamped, and it then reads as `unrecorded`
     ([Ledger instance and ids](#ledger-instance-and-ids)).
 - **From an open desktop** the service runs check, backup
@@ -2573,9 +2581,8 @@ and `tests/interfaces/test_cli.py`.
     deleted, but that `-wal` is rejoined only by hand.
   - A page-size mismatch between image and live database is SQLite's own
     refusal of the copy, reported as `restore-unconfirmed` although nothing
-    changed. A foreign writer holding the WAL lock makes the check read fail
-    (`restore-failed`) or, if it takes the lock later, aborts the copy
-    (`database-in-use`).
+    changed. A foreign writer holding the WAL lock can leave the check and
+    pre-restore backup readable but abort the copy (`database-in-use`).
   - Space, a diagnostic and not a measured bound: a restore needs about three
     times the database's size beside it (the pre-restore backup, the image
     and the copy's WAL); beside an idle desktop the WAL is not checkpointed

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from .connections import DEFAULT_BUSY_TIMEOUT_MS
+from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy
 
 
 T = TypeVar("T")
@@ -26,14 +26,6 @@ class RecordingBusyError(RecordingError):
 
 class TokenConflictError(RecordingError):
     """An idempotency token was reused for a different immutable payload."""
-
-
-def _is_busy(error: sqlite3.OperationalError) -> bool:
-    code = getattr(error, "sqlite_errorcode", None)
-    return type(code) is int and code & 0xFF in (
-        sqlite3.SQLITE_BUSY,
-        sqlite3.SQLITE_LOCKED,
-    )
 
 
 class SerializedWriter:
@@ -113,7 +105,7 @@ class SerializedWriter:
                     return result
                 except sqlite3.OperationalError as error:
                     self._connection.rollback()
-                    if not _is_busy(error):
+                    if not is_sqlite_busy(error):
                         raise RecordingError(str(error)) from error
                     attempted = True
                     last_busy_error = error

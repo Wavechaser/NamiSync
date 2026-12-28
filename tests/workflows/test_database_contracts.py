@@ -68,7 +68,9 @@ def test_cold_pair_retries_observed_drift_before_classifying_schema_failure(
         if validator is file_contracts.validate_ledger_reader_contract:
             attempts += 1
             if persistent or attempts == 1:
-                shm.write_bytes(f"external-index-{attempts}".encode())
+                replacement = tmp_path / "new-index"
+                replacement.write_bytes(f"external-index-{attempts}".encode())
+                replacement.replace(shm)
                 if schema_failure:
                     raise SchemaResetRequired("provisional snapshot mismatch")
         return validate(path, validator, immutable=immutable)
@@ -89,6 +91,41 @@ def test_cold_pair_retries_observed_drift_before_classifying_schema_failure(
 
 
 @pytest.mark.parametrize("persistent", (False, True))
+@pytest.mark.parametrize("role", ("ledger", "history"))
+def test_cold_probe_rechecks_a_writer_committing_during_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, persistent: bool, role: str,
+) -> None:
+    ledger = initialize_ledger(tmp_path / "ledger.db")
+    history = initialize_history(tmp_path / "history.db")
+    source = ledger if role == "ledger" else history
+    validate = file_contracts._validate_connection
+    versions = []
+
+    def validate_then_commit(path, validator, *, immutable):
+        validate(path, validator, immutable=immutable)
+        if immutable:
+            return
+        with closing(sqlite3.connect(path)) as snapshot:
+            versions.append(snapshot.execute("PRAGMA user_version").fetchone()[0])
+        if persistent or len(versions) == 1:
+            writer.commit()
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute(f"PRAGMA user_version = {len(versions) + 1}")
+
+    monkeypatch.setattr(file_contracts, "_validate_connection", validate_then_commit)
+    with closing(sqlite3.connect(source, isolation_level=None)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("PRAGMA user_version = 1")
+        result = database_pair.validate_database_pair(ledger, history)
+        assert writer.in_transaction
+    assert versions == ([0, 1, 2] if persistent else [0, 1])
+    assert (result.state, result.reason) == (
+        ("refused", "database-busy") if persistent else ("ready", None)
+    )
+    assert not list(tmp_path.glob("namisync-db-contract-*"))
+
+
+@pytest.mark.parametrize("persistent", (False, True))
 def test_pair_retries_final_peer_drift_as_one_complete_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, persistent: bool,
 ) -> None:
@@ -103,7 +140,10 @@ def test_pair_retries_final_peer_drift_as_one_complete_attempt(
         evidence = probe(path, history=history)
         roles.append(history)
         if history and (persistent or len(roles) == 2):
-            shm.write_bytes(str(len(roles)).encode())
+            if shm.exists():
+                shm.unlink()
+            else:
+                shm.write_bytes(str(len(roles)).encode())
         return evidence
 
     monkeypatch.setattr(database_pair, "probe_database_file_contract", probe_then_change_peer)
@@ -835,7 +875,8 @@ def test_any_journal_entry_refuses_before_any_sqlite_connection(
     assert database_pair.validate_database_pair(ledger, history).state == "refused"
     with pytest.raises(DatabaseAdmissionError) as raised:
         file_contracts.probe_database_file_contract(selected, history=role == "history")
-    assert type(raised.value) is DatabaseAdmissionError
+    assert isinstance(raised.value, file_contracts.DatabaseJournalError)
+    assert str(journal) in str(raised.value)
     for consumer in (
         LedgerRepository if role == "ledger" else HistoryRepository,
         initialize_ledger if role == "ledger" else initialize_history,
@@ -851,21 +892,21 @@ def test_fresh_pair_cannot_ignore_a_journal_seen_after_the_sidecar_scan(
 ) -> None:
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
     journal = Path(f"{ledger if role == 'ledger' else history}-journal")
-    entry_exists = database_pair._entry_exists
+    entry_stat = file_contracts._entry_stat
     lookups = 0
 
-    def journal_appears(path: Path) -> bool:
+    def journal_appears(path: Path):
         nonlocal lookups
         if path == journal:
             lookups += 1
             if lookups == 1:
                 journal.write_bytes(b"external journal")
-        return entry_exists(path)
+        return entry_stat(path)
 
     def unexpected(*args, **kwargs):
         pytest.fail("an observed journal must refuse before any SQLite connection")
 
-    monkeypatch.setattr(database_pair, "_entry_exists", journal_appears)
+    monkeypatch.setattr(file_contracts, "_entry_stat", journal_appears)
     monkeypatch.setattr(file_contracts.sqlite3, "connect", unexpected)
 
     result = database_pair.validate_database_pair(ledger, history)
@@ -1066,7 +1107,7 @@ def test_evidence_recheck_does_not_read_grown_or_new_artifacts(
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", track_open)
-        assert not evidence.unchanged()
+        assert evidence.unchanged() is (suffix == "-shm")
 
     assert changed_reads == []
     assert _snapshot(candidate) == after_external_change
@@ -1074,7 +1115,7 @@ def test_evidence_recheck_does_not_read_grown_or_new_artifacts(
 
 @pytest.mark.parametrize("consumer", ["probe", "repository", "initializer"])
 @pytest.mark.parametrize("change", [
-    "same-stamp-main", "same-stamp-shm", "replacement", "grow-wal", "shrink-wal",
+    "same-stamp-main", "same-stamp-wal", "replacement", "grow-wal", "shrink-wal",
     "remove-wal", "new-journal", "new-wal", "new-shm",
 ])
 def test_admission_drift_refuses_with_only_the_external_mutation(
@@ -1093,7 +1134,7 @@ def test_admission_drift_refuses_with_only_the_external_mutation(
         attempts += 1
         validate(*args, **kwargs)
         if change.startswith("same-stamp"):
-            changed = candidate if change.endswith("main") else Path(f"{candidate}-shm")
+            changed = candidate if change.endswith("main") else Path(f"{candidate}-wal")
             stamp = changed.stat()
             content = changed.read_bytes()
             changed.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
@@ -1117,7 +1158,9 @@ def test_admission_drift_refuses_with_only_the_external_mutation(
                 content = wal.read_bytes()
                 wal.write_bytes(content + b"external growth" if change == "grow-wal" else content[:-1])
         else:
-            Path(f"{candidate}-{change.removeprefix('new-')}").write_bytes(b"external artifact")
+            replacement = tmp_path / "new-artifact"
+            replacement.write_bytes(b"external artifact")
+            replacement.replace(Path(f"{candidate}-{change.removeprefix('new-')}"))
         after_external_change = _snapshot(candidate)
 
     def ordinary_open_is_forbidden(*args, **kwargs):
@@ -1128,7 +1171,7 @@ def test_admission_drift_refuses_with_only_the_external_mutation(
     monkeypatch.setattr(schema_module, "connect_ledger_writer", ordinary_open_is_forbidden)
     if consumer == "probe":
         refusal = (
-            DatabaseAdmissionError if change == "new-journal" else
+            file_contracts.DatabaseJournalError if change == "new-journal" else
             file_contracts.DatabaseArtifactsChanged
         )
         with pytest.raises(refusal) as raised:
@@ -1167,8 +1210,33 @@ def test_pair_rechecks_ledger_after_history_validation(
     result = database_pair.validate_database_pair(ledger, history)
 
     assert result.state == "refused"
-    assert result.reason == "database-unavailable"
+    assert result.reason == "inconsistent-pair"
+    assert "ledger.db-journal" in result.guidance
     assert _snapshot(ledger, history) == after_external_change
+
+
+def test_shm_must_remain_an_accessible_regular_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    candidate = _wal_candidate(tmp_path)
+    shm = Path(f"{candidate}-shm")
+    evidence = file_contracts.require_database_file_contract(candidate, history=False)
+    lstat = Path.lstat
+
+    def denied(path: Path):
+        if path == shm:
+            raise PermissionError("SHM metadata unavailable")
+        return lstat(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "lstat", denied)
+        with pytest.raises(PermissionError, match="SHM metadata"):
+            evidence.require_unchanged()
+        with pytest.raises(DatabaseAdmissionError, match="permissions"):
+            file_contracts.require_database_file_contract(candidate, history=False)
+    shm.unlink()
+    shm.mkdir()
+    assert not evidence.unchanged()
+    with pytest.raises(DatabaseAdmissionError, match="permissions"):
+        file_contracts.require_database_file_contract(candidate, history=False)
 
 
 def test_wal_probe_uses_private_sqlite_without_copying_source_shm(

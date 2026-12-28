@@ -3612,6 +3612,7 @@ _HISTORY_UNREADABLE_BY_TYPE = {
     "namisync.db.claims.DatabaseClaimRefused": "busy",
     "namisync.db.contracts.DatabaseDamagedError": "damaged",
     "namisync.db.history.HistoryIntegrityError": "damaged",
+    "namisync.db.contracts.DatabaseJournalError": "admission-refused",
     "namisync.db.contracts.DatabaseMissingError": "admission-refused",
     # Only these refusals are answered by migrate, restore or reset.
     "namisync.db.schema.SchemaResetRequired": "admission-refused",

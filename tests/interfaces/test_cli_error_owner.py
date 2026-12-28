@@ -414,8 +414,9 @@ def test_the_table_counts() -> None:
     # D6 adds StorageLocationUnavailable for the desktop-only Storage scan.
     # D10 adds ComparisonLocationUnavailable for desktop comparisons.
     # O11 adds the planning settings read failure row.
+    # O21 distinguishes a rollback journal from an access failure.
     # O23 puts the desktop-only Setup refusal on the service.
-    assert kinds == {"Row": 27, "Site": 16, "Unreachable": 38}
+    assert kinds == {"Row": 28, "Site": 16, "Unreachable": 38}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

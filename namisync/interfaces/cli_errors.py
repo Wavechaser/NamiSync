@@ -162,6 +162,7 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.db.contracts.DatabaseBusyError": _IN_USE,
     "namisync.db.contracts.DatabaseDamagedError": _PAIR,
+    "namisync.db.contracts.DatabaseJournalError": _PAIR,
     "namisync.db.contracts.DatabaseMissingError": _PAIR,
     "namisync.db.history.HistoryIntegrityError": Row(
         _FAILED, "history-unreadable", None, "History could not be read",

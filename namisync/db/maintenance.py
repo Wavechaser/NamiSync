@@ -26,7 +26,7 @@ import stat
 from typing import Callable, Collection, TypeVar
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
-from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
+from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy, validate_database_path
 from .contracts import (
     DatabaseMissingError,
     _read_artifact,
@@ -471,13 +471,22 @@ def read_ledger_instance(path: str | Path, *, claim: DatabaseClaim) -> str | Non
 # --- backup ------------------------------------------------------------------
 
 
-def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBackupFailed:
+def _backup_failed(
+    role: str, path: Path, error: BaseException, *, reading: bool = False,
+) -> DatabaseBackupFailed:
+    if is_sqlite_busy(error):
+        return DatabaseBackupFailed(
+            f"The {role} database {path} is busy. Wait for other work to finish, "
+            f"then retry. No {role} backup was written.",
+            path,
+            DatabaseFacts(role),
+        )
     if isinstance(error, _ForeignKeyViolations):
         # Restore refuses such a copy, so it must not enter rotation and
         # displace a backup that restores.
         return DatabaseBackupFailed(
             f"The {role} database {path} has rows that refer to rows that are not "
-            "there (foreign key violations), so no backup was written: restore "
+            f"there (foreign key violations), so no {role} backup was written: restore "
             "would refuse a copy of it, and keeping one could displace an earlier "
             "backup that restores. Keep the database files and their -wal and -shm "
             "sidecars.",
@@ -493,14 +502,22 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
         )
         return DatabaseBackupFailed(
             f"The {role} database {path} failed SQLite's integrity check ({detail}) "
-            "while NamiSync was backing it up, so no backup was written. Keep the "
+            f"while NamiSync was backing it up, so no {role} backup was written. Keep the "
             "database files and their -wal and -shm sidecars for inspection.",
             path,
             DatabaseFacts(role, cause=DatabaseCause.DAMAGED),
         )
+    if reading:
+        return DatabaseBackupFailed(
+            f"NamiSync could not read the {role} database {path} "
+            f"({type(error).__name__}: {error}), so no {role} backup was written. "
+            "Check access to the database and its sidecars, then retry.",
+            path,
+            DatabaseFacts(role),
+        )
     return DatabaseBackupFailed(
         f"NamiSync could not write a verified backup of the {role} database {path} "
-        f"({type(error).__name__}: {error}), so no backup was written. Check write "
+        f"({type(error).__name__}: {error}), so no {role} backup was written. Check write "
         "access to that folder and its free space (a backup needs as much free "
         "space as the database), then try again.",
         path,
@@ -561,16 +578,23 @@ def backup_database(
     cut_at = encode_utc(now)
     try:
         source = _open_read_only(resolved)
-    except sqlite3.Error as error:
-        raise _backup_failed(role, resolved, error) from error
+    except (OSError, sqlite3.Error) as error:
+        raise _backup_failed(role, resolved, error, reading=True) from error
     try:
         try:
-            kind = "archive" if archive else f"backup-g{_next_generation(resolved, other)}"
-            name = resolved.with_name(f"{resolved.name}.{kind}-{stamp}")
+            # Keep the row counts and the copy on the same committed snapshot.
+            source.execute("BEGIN")
             # A backup in place, an older or unusable source refuses typed.
             _validate_reader_contract(source, history=history)
             counts = _row_counts(source, _tables(source))
             instance_id = None if history else ledger_instance_id(source)
+        except DatabaseAdmissionError:
+            raise
+        except (OSError, sqlite3.Error) as error:
+            raise _backup_failed(role, resolved, error, reading=True) from error
+        try:
+            kind = "archive" if archive else f"backup-g{_next_generation(resolved, other)}"
+            name = resolved.with_name(f"{resolved.name}.{kind}-{stamp}")
             expected = dict(counts)
             if not history:
                 expected["ledger_lineage"] += 1

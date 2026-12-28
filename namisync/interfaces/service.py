@@ -816,7 +816,7 @@ class NamiSyncService:
 
         For a host that has pinned the files of a pair it classified ready;
         work after it neither classifies cold again nor adopts on first need.
-        A pair that cannot be adopted gets the cold classification's result.
+        A cold ready result cannot clear a busy refusal during adoption.
         """
 
         self._require_open()

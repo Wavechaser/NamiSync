@@ -30,8 +30,10 @@ from namisync.db.contracts import (
     DatabaseConnectionOwner,
     DatabaseDamagedError,
     DatabaseFileEvidence,
+    DatabaseJournalError,
     DatabaseMissingError,
     probe_database_file_contract,
+    require_no_journal,
     retry_database_validation,
 )
 from namisync.db.maintenance import DatabaseCreationFailed, create_database, database_exists
@@ -200,9 +202,7 @@ def validate_database_pair(
         return retry_database_validation(lambda: _validate_database_pair_once(
             ledger, history, ledger_database=ledger_database, history_database=history_database,
         ))
-    except DatabaseBusyError as error:
-        return _refused("database-busy", guidance=str(error))
-    except DatabaseDamagedError as error:
+    except (DatabaseBusyError, DatabaseDamagedError, DatabaseJournalError) as error:
         return _refused(error.reason, guidance=str(error), facts=error.facts)
     except (DatabaseAdmissionError, OSError):
         return _refused("database-unavailable")
@@ -228,12 +228,11 @@ def _validate_database_pair_once(
         ledger_main, history_main = mains
         # Check both before either role can open SQLite, including an empty,
         # directory, or dangling-link journal entry.
-        journals = any(_entry_exists(Path(f"{path}-journal")) for path in (ledger, history))
+        for path in (ledger, history):
+            require_no_journal(path)
     except OSError:
         return _refused("database-unavailable")
 
-    if journals:
-        return _refused("inconsistent-pair")
     if not ledger_main and not history_main:
         return DatabasePairContract(DatabasePairState.FRESH)
     if ledger_main != history_main:

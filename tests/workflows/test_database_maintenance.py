@@ -806,20 +806,12 @@ def test_killed_in_place_restore_leaves_old_or_new_and_a_rerun_finishes(
                 service.start_inventory(root_path=str(root))
             stderr = io.StringIO()
             assert main(arguments, stdout=io.StringIO(), stderr=stderr) == EXIT_REFUSED
+            assert stderr.getvalue().startswith(
+                "Inventory refused: Database maintenance is in progress"
+            ), stderr.getvalue()
             if stage == "mid-copy":
-                # The copy's open write transaction locks part of the -shm, so a
-                # new process's cold pair check cannot read the files; the held
-                # claim says why, and that is what is reported (exit 3).
-                assert stderr.getvalue().startswith(
-                    "Database pair refused: database-in-use.\n"
-                    "Database maintenance is in progress on"
-                ), stderr.getvalue()
                 # Readers keep the old ledger while the copy is uncommitted.
                 assert run_child(_READ_INSTANCE, str(ledger)) == old
-            else:
-                assert stderr.getvalue().startswith(
-                    "Inventory refused: Database maintenance is in progress"
-                ), stderr.getvalue()
             assert _bytes(ledger, history) == before
             assert not os.path.lexists(Path(f"{ledger}-journal"))
         finally:
@@ -1466,8 +1458,9 @@ def test_a_handle_opened_while_the_image_is_prepared_refuses_with_nothing_moved(
     assert not list(tmp_path.glob("ledger.db.replaced-*"))
 
 
+@pytest.mark.parametrize("already_writing", (False, True))
 def test_a_lock_holder_aborts_the_in_place_copy_without_waiting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, already_writing: bool,
 ) -> None:
     ledger, history = _pair(tmp_path)
     old = _instance(ledger)
@@ -1477,14 +1470,20 @@ def test_a_lock_holder_aborts_the_in_place_copy_without_waiting(
     writers: list[sqlite3.Connection] = []
     locked: dict[str, bytes | None] = {}
 
-    def prepare_then_lock(*arguments, **keywords) -> None:
-        prepare(*arguments, **keywords)
+    def lock() -> None:
         writer = sqlite3.connect(ledger, isolation_level=None, check_same_thread=False)
         writer.execute("BEGIN IMMEDIATE")
         writers.append(writer)
         locked.update(_bytes(ledger))
 
-    monkeypatch.setattr(maintenance, "_prepare_image", prepare_then_lock)
+    def prepare_then_lock(*arguments, **keywords) -> None:
+        prepare(*arguments, **keywords)
+        lock()
+
+    if already_writing:
+        lock()
+    else:
+        monkeypatch.setattr(maintenance, "_prepare_image", prepare_then_lock)
     outcome: list = []
     worker = Thread(target=lambda: outcome.append(restore_database_from_backup(
         ledger, history, "ledger", backup, clock=_Clock(),

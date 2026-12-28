@@ -88,7 +88,7 @@ EXIT_VERIFICATION_INCOMPLETE = 9
 _LEDGER_MEMBERSHIP = {
     "current": "current",
     "earlier": "earlier (recorded against an earlier ledger; its ids are not looked up)",
-    "unknown": "unknown (no usable ledger)",
+    "unknown": "unknown (ledger not read)",
     "unrecorded": (
         "not recorded (no ledger could be identified when this restore was recorded)"
     ),
@@ -2010,7 +2010,8 @@ def _run_history(
             )
         elif any(run.ledger_membership == "unknown" for run in runs):
             print(
-                f"Ledger membership is unknown: no usable ledger at {_safe(ledger)}.",
+                f"Ledger membership is unknown. Could not read {_safe(ledger)}. "
+                "If the ledger is busy, retry when other work finishes.",
                 file=stderr,
             )
         for run in runs if report is None else ():
@@ -5023,8 +5024,8 @@ def _render_result_warnings(result, errors: TextIO) -> None:
         )
     if result.audit == "degraded":
         print(
-            "History recording is degraded; check the history path or access "
-            "before the next run.",
+            "History recording is degraded. If this persists after other work "
+            "finishes, check access to both databases.",
             file=errors,
         )
 

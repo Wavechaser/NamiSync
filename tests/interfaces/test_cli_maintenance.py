@@ -591,7 +591,7 @@ def test_a_failed_history_backup_reports_the_kept_ledger_backup_and_exits_four(
     contract = DatabasePairContract(
         DatabasePairState.REFUSED, "backup-failed", None,
         "NamiSync could not write a verified backup of the history database, so no "
-        "backup was written.",
+        "history backup was written.",
     )
     stdout, stderr = io.StringIO(), io.StringIO()
 
@@ -604,7 +604,7 @@ def test_a_failed_history_backup_reports_the_kept_ledger_backup_and_exits_four(
     assert stderr.getvalue().splitlines() == [
         "Database pair refused: backup-failed.",
         "NamiSync could not write a verified backup of the history database, so no "
-        "backup was written.",
+        "history backup was written.",
         "The backups listed above were kept.",
     ]
 
@@ -1226,6 +1226,34 @@ def test_maintenance_explains_an_inaccessible_claim(tmp_path, directory, role, c
     finally:
         if not directory:
             claim.chmod(0o666)
+
+
+@pytest.mark.parametrize("source", (True, False))
+def test_an_access_failure_names_the_failed_side_of_a_partial_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: bool,
+) -> None:
+    ledger, history = _pair(tmp_path)
+    target = "_open_read_only" if source else "publish_verified_copy"
+    original = getattr(maintenance, target)
+
+    def deny_history(*args, **kwargs):
+        path = args[0] if source else args[1]
+        if path.name.startswith(history.name):
+            raise PermissionError("access denied")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(maintenance, target, deny_history)
+    run = _main(["backup", *_flags(ledger, history), "--json"])
+    result = json.loads(run.out)
+    assert run.code == EXIT_FAILED and result["reason_detail"] == "backup-failed"
+    text = " ".join(m["text"] for m in result["messages"])
+    assert "access denied" in text and "busy" not in text
+    assert ("could not read" in text) == source
+    assert ("free space" in text) != source
+    assert "no history backup was written" in text and "were kept" in text
+    (kept,) = result["backups"]
+    assert kept["role"] == "ledger" and Path(kept["path"]).is_file()
+    assert not result["removed"]
 
 
 @pytest.mark.parametrize("fail_history", [False, True])

@@ -4488,15 +4488,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0320"></a>
 
-- MODERATE - OPEN (2026-12-28). Cold validation live-writer race. A writer
-  can change the files across all three validation attempts or lock bytes
-  in `-shm`, failing a read without retry. A healthy pair can be refused.
-  The original 60 rounds of four inventories gave two preparation failures
-  (then exit `4`) and five degraded audits (exit `7`) blaming History for
-  a ledger read. Typed pair refusal now maps to exit `3`. An isolated
-  `BEGIN IMMEDIATE` on either database reproduced `database-unavailable`
-  at the shared-memory read. The stress run was not repeated. The user
-  accepted the bounded refusal for M2-A4. Guidance remains misleading.
+- MODERATE - FIXED (2026-12-28). Cold validation live-writer race. Concurrent
+  inventories could fail preparation or blame History for a failed ledger
+  read. Cause: cold admission hashed shared-memory bytes SQLite locks during
+  a write. A held `BEGIN IMMEDIATE` reproduced refusal on either role.
+  Admission now checks SHM presence, type and identity only. It still hashes
+  main and WAL, retries observed drift up to three attempts and refuses
+  persistent drift as busy. Degraded audit guidance covers both databases.
+  Checked held and committing writers and interrupted in-place restore.
+  The original 60-round inventory stress run was not repeated.
   See [BUG-0225](#bug-0225) and [BUG-0441](#bug-0441).
 
 <a id="bug-0224"></a>
@@ -5468,25 +5468,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0441"></a>
 
-- MINOR - OPEN (2026-12-20). Database condition access conflation. Three
-  harmless or repairable conditions are worded as an access or space problem on
-  the command line. While another program writes to History, `history`, `backup`
-  and the closing note of a `restore ledger` say that the files could not be
-  safely read and to check access permissions, though waiting is enough. While
-  one writes to the ledger, `backup` says the same or, when the lock is
-  exclusive, to check write access and free space. With an empty
-  `ledger.db-journal` beside the ledger, `backup` gives the access advice
-  (`inconsistent-pair`), though `check` names the file and `restore` repairs
-  the pair. Display only: each command refuses or finishes as it should and
-  nothing is changed. Cause: `database-unavailable`, `inconsistent-pair` and a
-  backup that could not be written each have one direction for every cause
-  (`workflows/database_pair.py`, `db/contracts.py`, `db/maintenance.py`). Any
-  other command, and the desktop at start, say the same of a database that
-  another process holds exclusively. Found
-  at M2-B23's checkpoint review.
-  Low priority (user, 2026-12-20): few programs but NamiSync hold these files
-  and a lock usually passes, so an error of some kind mostly suffices. Not
-  accepted: telling the causes apart still has value.
+- MINOR - FIXED (2026-12-28). Database condition access conflation. History,
+  backup and a completed restore's closing note could suggest permissions
+  or space for a lock or a stray rollback journal. Cause: admission and
+  backup collapsed different failures into one access direction.
+  Cold readers now avoid locked SHM bytes ([BUG-0320](#bug-0320)).
+  Admission names a journal and distinguishes SQLite lock codes from
+  access errors. Backup keeps its counts and copy on one read snapshot,
+  distinguishes a source read from a failed write and names the failed
+  role. Checked both roles, the kept ledger copy after a History failure
+  and the advisory History record after restoring the ledger.
 
 <a id="bug-0440"></a>
 
@@ -5521,14 +5512,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0372"></a>
 
-- MINOR - OPEN (2026-12-15). Busy read admission conflation. While another
-  CLI process runs `missing acknowledge --all`, `missing list` exits `3`
-  "Database files could not be safely read ... preserve them for inspection"
-  and `history` says "Ledger membership is unknown: no usable ledger at
-  <path>", both reading as damage; other readers in the same run correctly
-  say `database-busy`. Nothing is changed. Cause not traced; inferred: these
-  read admissions word a busy database as an unreadable one. Found at
-  M2-B12's checkpoint review.
+- MINOR - FIXED (2026-12-28). Busy read admission conflation. During a
+  missing-row update, `missing list` could suggest preserving the files
+  and `history` report no usable ledger. Cause: an ordinary write blocked
+  the SHM read ([BUG-0320](#bug-0320)) and optional membership lost the
+  reason for a failed read. Reproduced with a held writer, inferred for
+  the original race. Both readers now see committed data during a
+  WAL write. An exclusive lock gives retry guidance. When the optional
+  ledger cannot be read, History still lists the runs with unknown
+  membership and a conditional retry suggestion.
 
 ### Recorded purge and forget runs
 

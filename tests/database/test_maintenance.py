@@ -166,6 +166,23 @@ def test_history_backup_is_an_exact_current_copy(tmp_path: Path) -> None:
         validate_history_reader_contract(connection)
 
 
+def test_backup_copies_the_snapshot_it_counted_if_an_outside_writer_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _pair(tmp_path)
+    publish = maintenance.publish_verified_copy
+
+    def commit_then_copy(*args):
+        _write_note(history, "seeded", "committed after counts")
+        return publish(*args)
+
+    monkeypatch.setattr(maintenance, "publish_verified_copy", commit_then_copy)
+    with hold_maintenance_claims(ledger, history) as claims:
+        backup = backup_database(history, history=True, claim=claims.history, now=_T1)
+    assert _notes(history) == [("seeded", "committed after counts")]
+    assert _notes(backup) == []
+
+
 def test_a_failed_backup_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
