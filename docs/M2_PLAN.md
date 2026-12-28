@@ -19,6 +19,7 @@ full record.
 **Work order (2026-12-28).** Segment S closed its
 [fourth pass](#fourth-pass--consolidation-below-the-desktop).
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
+The first [bugfix pass](#first-bugfix-pass) starts at O9 independently of O8.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -100,9 +101,7 @@ an open bug or a gap in the schedule grants no authority.
   Report the decision, consequence, recommendation and what can still run.
   Choose an independent accepted feature first, then an explicitly accepted
   fallback. Mandatory stops end the whole run. With nothing eligible, wait.
-- **Candidates only.** [BUG-0378](BUGS.md#bug-0378) and
-  [BUG-0469](BUGS.md#bug-0469) are separate
-  candidates for focused fixes. The [long-path display issue](#unowned)
+- **Candidates only.** The [long-path display issue](#unowned)
   could use the existing Presets treatment. Leave [Set Aside](#set-aside)
   and unselected deferrals alone.
 
@@ -1068,7 +1067,7 @@ Made existing desktop work easier to find and inspect.
 
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
-  work and preparing for Windows session end.
+  work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
   and O5 closed on decisions. O8 remains proposed.
@@ -1077,7 +1076,7 @@ Made existing desktop work easier to find and inspect.
   outside O.
   A new saved format or changed audit
   policy needs separate user acceptance before implementation.
-- **Exit.** Review the accepted rows together. For each product change,
+- **Exit.** Review the accepted rows together. For each optimization,
   compare the same workload before and after, verify equivalent results
   and renew affected gates under [TESTS](TESTS.md). Agree on the comparison
   and success criterion at row acceptance. The design timings set no limits.
@@ -1137,6 +1136,45 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   commit, sustained contention, a pause already in progress and multiple
   tasks. Preserve ordinary Pause and window-close retries, exact reopened
   results, no replay and the [uncontended exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
+
+#### First bugfix pass
+
+User decision, 2026-12-28, after S40 and O7. Start from `69d7954b`.
+These corrections preserve database formats, custody, confirmation and
+effect ordering. Stop under [SCOPE](procedures/SCOPE.md) on a new boundary.
+Review each correction independently, commit by mechanism with its tests,
+[BUGS](BUGS.md) and affected subject docs, then exercise the integrated
+commands and run ordinary verification and import contracts. Apply the
+[headed gate](TESTS.md#5-complete-and-headed-release) for desktop changes. No timing
+claim, new recovery policy, ledger identity changes or GUI polish here.
+
+- **M2-O9 Database recovery directions** (active, accepted 2026-12-28). BUG-0492, 0493,
+  0495, 0471 and 0494. [Guidance](INTERFACES.md#database-guidance)
+  words the next action from CLI context and claim errors. Check CLI maintenance,
+  run verification, notes and desktop guidance with selected paths.
+  Follow the advice with a moved backup and WAL, test ambiguous access
+  versus a known holder, an older pair and missing run evidence.
+- **M2-O10 Database path admission** (active, accepted 2026-12-28). BUG-0321, 0371 and
+  0373. Pair placement and common CLI database admission own nesting
+  and invalid spelling. Check both roles and absent paths through
+  read and creation commands, with no files or directories created on
+  refusal. Preserve valid aliases under [DATABASE](DATABASE.md).
+- **M2-O11 Settings errors** (active, accepted 2026-12-28). BUG-0370 and 0378. Settings
+  decoding and the planning read must retain format versus access
+  failures through [CLI classification](COMMANDLINE.md#output-and-exit-status).
+  Check settings and CLI cases for huge integers, unreadable settings,
+  malformed data, defaults and no changes.
+- **M2-O12 Command input and follow-up** (active, accepted 2026-12-28). BUG-0439, 0469,
+  0506 and 0374. CLI prompts, missing row directions, maintenance review
+  and token wording. Check closed and malformed input across all typed
+  prompts, custom pairs, saved work and commit tokens. No new review
+  claims or token fields.
+- **M2-O13 Test reliability and disputed reports** (active, accepted 2026-12-28). BUG-0473,
+  0491, 0398, 0363 and 0375. Exercise copied-dispatcher coordination,
+  bound diagnosis of the Plan and gallery probes under [TESTS](TESTS.md),
+  and recheck delayed Create status in the shell. Check both saved
+  verification flips against actual CLI copy phases. Retain unexplained intermittent failures as
+  open. Preserve assertion coverage and probe limits.
 
 ### Segment S — Simplify The Desktop
 
