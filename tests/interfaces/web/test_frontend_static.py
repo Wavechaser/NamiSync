@@ -442,7 +442,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "readiness.js": [],
         "render.js": [],
         "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./view_selector.js", "./presets.js", "./volumes.js"],
-        "volumes.js": ["./data_table.js", "./page_parts.js", "./render.js", "./read_token.js", "./row_menu.js"],
+        "volumes.js": ["./data_table.js", "./format.js", "./icons.js", "./page_parts.js", "./render.js", "./read_token.js", "./row_menu.js"],
         "preset_commands.js": ["./bridge.js", "./read_token.js"],
         "presets.js": ["./icons.js", "./render.js", "./data_table.js", "./causes.js"],
         "settings.js": ["./render.js"],
@@ -1747,12 +1747,16 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
     row_rule = re.search(r"\.nami-tree-row\s*\{([^}]+)\}", app_css)
     assert row_rule is not None
     declarations = row_rule.group(1)
-    flat_row_rule = re.search(r"\.nami-data-table__row\s*\{([^}]+)\}", app_css)
+    flat_row_rule = re.search(r"^\.nami-data-table__row\s*\{([^}]+)\}", app_css, re.M)
     assert flat_row_rule is not None
+    card_rule = re.search(r"^\.nami-volumes \.nami-data-table \.nami-data-table__row\s*\{([^}]+)\}", app_css, re.M)
+    assert card_rule is not None
+    assert "min-block-size: var(--row-h);" in card_rule.group(1)
+    assert "block-size: auto;" in card_rule.group(1)
     # Only rows, which the component builds inside its root, read the height.
-    assert css.count("var(--row-h)") == declarations.count(
-        "var(--row-h)"
-    ) + flat_row_rule.group(1).count("var(--row-h)")
+    assert css.count("var(--row-h)") == sum(
+        rule.group(1).count("var(--row-h)") for rule in (row_rule, flat_row_rule, card_rule)
+    )
     assert "block-size: var(--row-h);" in flat_row_rule.group(1)
     for required in (
         "animation: none;",

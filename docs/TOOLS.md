@@ -391,6 +391,8 @@ recipient, and the maintainer asks testers to accept it at handoff.
 
 The recall advisory uses the pinned catalog's plain `cloud` glyph with
 native 16/20/24 px artwork, generated through the same offline provenance path.
+Browse uses native 24 px drive glyphs. The catalog uses the 20 px
+`usb-stick` artwork for the small slot because the package lacks 16 px.
 
 `namisync/interfaces/web/assets/icons/` contains fixed local monochrome SVGs
 from pinned `@fluentui/svg-icons`. `tools/repo/icons.json` is the reviewed, development-

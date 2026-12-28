@@ -1131,6 +1131,12 @@ body {
   --nami-icon-mask-lg: url("./icons/folder_open_24_regular.svg");
 }
 
+.nami-icon--hard-drive {
+  --nami-icon-mask-sm: url("./icons/hard_drive_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/hard_drive_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/hard_drive_24_regular.svg");
+}
+
 .nami-icon--history {
   --nami-icon-mask-sm: url("./icons/history_16_regular.svg");
   --nami-icon-mask-md: url("./icons/history_20_regular.svg");
@@ -1165,6 +1171,12 @@ body {
   --nami-icon-mask-sm: url("./icons/location_ripple_16_regular.svg");
   --nami-icon-mask-md: url("./icons/location_ripple_20_regular.svg");
   --nami-icon-mask-lg: url("./icons/location_ripple_24_regular.svg");
+}
+
+.nami-icon--map-drive {
+  --nami-icon-mask-sm: url("./icons/map_drive_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/map_drive_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/map_drive_24_regular.svg");
 }
 
 .nami-icon--more-horizontal {
@@ -1327,6 +1339,12 @@ body {
   --nami-icon-mask-sm: url("./icons/timeline_20_regular.svg");
   --nami-icon-mask-md: url("./icons/timeline_20_regular.svg");
   --nami-icon-mask-lg: url("./icons/timeline_24_regular.svg");
+}
+
+.nami-icon--usb-stick {
+  --nami-icon-mask-sm: url("./icons/usb_stick_20_regular.svg");
+  --nami-icon-mask-md: url("./icons/usb_stick_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/usb_stick_24_regular.svg");
 }
 
 .nami-icon--warning {

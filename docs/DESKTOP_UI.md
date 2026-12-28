@@ -435,6 +435,7 @@ artwork.
 | --- | --- | --- |
 | New item/task | `add` | Creation in the current context; retain text when the kind is unclear. |
 | Browse/open folder | `folder-open` | Folder access or selection, not starting a sync. |
+| Drive cards | `hard-drive`, `map-drive`, `usb-stick` | Use the map for network drives and the stick for USB or removable drives. The icon does not establish scan eligibility. |
 | Save | `save` | Persist an editable choice; not execute a reviewed plan. |
 | Close/clear | `dismiss` | Local dismissal or clearing, with an explicit contextual name. |
 | Settings | `settings` | Open settings. |
@@ -1864,8 +1865,8 @@ A and B for comparisons and the submitted folder or drive for Storage.
 Picker results are text only
 and apply to the unchanged draft on the same visit. No entry populates
 recents. Compare requires both paths. Scan requires a path. Selecting a
-volume row starts a [Storage scan](#storage-review) of that drive. The
-rows share one Tab stop and support Up, Down, Home, End and Enter.
+drive card starts a [Storage scan](#storage-review) of that drive. The
+cards share one Tab stop and support Up, Down, Home, End and Enter.
 Unavailable media have no active button. A network location gets an
 explanation that Storage needs a local folder or drive.
 Record in Inventory applies to the next Compare and stays with its draft.
@@ -1891,17 +1892,19 @@ There is no Back action until a new scan starts. Leave old results,
 navigation, selections and checksum adoption confirmations behind.
 A replaced task kept for audit or cleanup cannot start another scan.
 
-- Each row shows letter and label, space, disk type (SSD, HDD, optical,
-  removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
-  filesystem. Space reads "120 GB free of 1 TB" beside a used-space bar in the
-  progress bar's style, exposed as a meter, in the warning color at 90% used.
-  Capacity uses decimal units. Space sorts by free bytes and Volume by
-  letter. The bar's indeterminate animation shows a drive still being read.
+- Cards wrap to fit the available width. Place the drive icon on the left,
+  letter and label on the first line, then known type, connection and
+  filesystem on the left and binary space figures on the right. Below
+  them show used space as a meter in the progress bar style. Use the
+  warning color from 90% used. A moving bar means the read is pending.
+  Sort by letter by default. The dropdown also offers volume name, free
+  bytes and percentage free. Each has both directions.
 - Opening the page or choosing Refresh reads a new list. Only the visible
   Browse view polls for unfinished drives, including those marked Not
   responding. Switching drafts, leaving Browse or refreshing retires the
-  previous reply. Sort buttons and column resizing use the shared table.
-- Show Unknown where Windows cannot identify a value. Missing sort values
+  previous reply. Keep the focused card and its actions during polling.
+- Show Unknown for unavailable space or if a ready drive has no device
+  details. Omit individual missing fields. Missing sort values
   come last in either direction. Error 21 means No disc for removable and
   optical drives and Not ready for fixed drives.
 

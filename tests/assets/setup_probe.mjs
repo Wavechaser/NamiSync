@@ -865,8 +865,9 @@ async function browse() {
   assert.deepEqual(pending.map(item => item.refresh), [true, true]);
   const drive = { letter: "C", label: "Photos", state: "ready", free: "4", total: "100", medium: "SSD",
     shell_id: "c".repeat(32) };
-  pending[1].resolve([drive, { ...drive, letter: "D", free: "20", medium: "HDD", shell_id: "d".repeat(32) },
-    { letter: "E", state: "no-disc", shell_id: "e".repeat(32) },
+  pending[1].resolve([drive, { ...drive, letter: "D", label:"Archive", free: "1073741824", total:"34359738368",
+      medium: "network", shell_id: "d".repeat(32) },
+    { letter: "E", state: "no-disc", medium:"removable", shell_id: "e".repeat(32) },
     { letter: "F", state: "not-ready", shell_id: "f".repeat(32) }]);
   await flush();
   pending[0].resolve([]);
@@ -874,7 +875,11 @@ async function browse() {
   const rows = () => allByClass(panel.element, "nami-data-table__row");
   const order = () => rows().map(row => row.children[0].textContent[0]).join("");
   assert.equal(order(), "CDEF", "the previous draft cannot replace the new volume list");
-  assert.deepEqual(rows().map(row => row.children[1].textContent), ["4 B free of 100 B", "20 B free of 100 B", "No disc", "Not ready"]);
+  assert.deepEqual(rows().map(row => byClass(row, "nami-volumes__space").textContent),
+    ["4 B free of 100 B", "1.00 GiB free of 32.00 GiB", "No disc", "Not ready"]);
+  for (const [index, glyph] of ["hard-drive", "map-drive", "usb-stick"].entries()) {
+    assert.equal(rows()[index].querySelector("svg").dataset.icon, glyph);
+  }
   const full = byClass(panel.element, "nami-volumes__full");
   assert.deepEqual([full.getAttribute("role"), full.ariaValueNow], ["meter", "96"]);
   const scan = panel.element.querySelectorAll("button").find(button => button.textContent === "Scan");
@@ -894,11 +899,13 @@ async function browse() {
   second.browse.storage = "C:\\photos";
   panel.render(second);
   assert.equal(scan.disabled, false);
-  const sort = panel.element.querySelector("[data-sort-column=free]");
-  sort.click();
-  assert.equal(order(), "CDEF");
-  sort.click();
-  assert.equal(order(), "DCEF");
+  const sort = panel.element.querySelector("select");
+  for (const [value, expected] of [["letter-desc","FEDC"], ["letter","CDEF"], ["label","DCEF"],
+    ["label-desc","CDEF"], ["percent","DCEF"], ["percent-desc","CDEF"], ["free","CDEF"], ["free-desc","DCEF"]]) {
+    sort.value = value;
+    sort.dispatch("change");
+    assert.equal(order(), expected, value);
+  }
   let nextPoll;
   function poll() {
     const run = nextPoll;
@@ -948,7 +955,7 @@ async function browse() {
   const menu = document.body.querySelector(".nami-row-menu");
   pending[4].resolve([{ ...reading, state: "late" }]);
   await flush();
-  assert.equal(rows()[0].children[1].textContent, "Not responding");
+  assert.equal(byClass(rows()[0], "nami-volumes__space").textContent, "Not responding");
   assert.ok(!menu.hidden && menu.contains(document.activeElement), "same drive poll keeps Copy available");
   poll();
   globalThis.setTimeout = schedule;

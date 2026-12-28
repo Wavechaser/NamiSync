@@ -46,12 +46,14 @@ const GLYPH_CLASSES = Object.freeze({
   "folder": "nami-icon--folder",
   "folder-holder": "nami-icon--folder-holder",
   "folder-open": "nami-icon--folder-open",
+  "hard-drive": "nami-icon--hard-drive",
   "history": "nami-icon--history",
   "info": "nami-icon--info",
   "location": "nami-icon--location",
   "location-arrow": "nami-icon--location-arrow",
   "location-arrow-filled": "nami-icon--location-arrow-filled",
   "location-ripple": "nami-icon--location-ripple",
+  "map-drive": "nami-icon--map-drive",
   "more-horizontal": "nami-icon--more-horizontal",
   "more-vertical": "nami-icon--more-vertical",
   "navigation": "nami-icon--navigation",
@@ -79,6 +81,7 @@ const GLYPH_CLASSES = Object.freeze({
   "subtract": "nami-icon--subtract",
   "subtract-circle": "nami-icon--subtract-circle",
   "timeline": "nami-icon--timeline",
+  "usb-stick": "nami-icon--usb-stick",
   "warning": "nami-icon--warning",
 });
 // END GENERATED ICON REGISTRY

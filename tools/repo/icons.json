@@ -53,12 +53,14 @@
     "folder",
     "folder-holder",
     "folder-open",
+    "hard-drive",
     "history",
     "info",
     "location",
     "location-arrow",
     "location-arrow-filled",
     "location-ripple",
+    "map-drive",
     "more-horizontal",
     "more-vertical",
     "navigation",
@@ -86,6 +88,7 @@
     "subtract",
     "subtract-circle",
     "timeline",
+    "usb-stick",
     "warning"
   ],
   "filled": {
@@ -122,6 +125,9 @@
       "lg": 20
     },
     "timeline": {
+      "sm": 20
+    },
+    "usb-stick": {
       "sm": 20
     }
   }

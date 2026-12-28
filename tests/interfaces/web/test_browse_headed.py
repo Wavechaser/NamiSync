@@ -49,13 +49,15 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
         row = report[size]
         assert row["cards"] == ["Compare folders", "Storage"]
         assert row["fits"] and row["bar"] > 0 and 0 <= int(row["meter"]) <= 100, row
-        assert row["headings"] == ["Volume", "Space", "Type", "Connection", "Filesystem"]
+        width, right, left, name, top, bottom, track = row["geometry"]
+        assert round(width) == 24 and right < left and name <= top < bottom <= track, row["geometry"]
+        assert row["driveCount"] == 4 and row["usb"] and row["network"], row
         assert row["off"] and row["locked"] == ["Compare", "Scan"]
         assert row["draft"] == r"C:\Draft"
         assert "Browse folders and storage." in row["rail"] and r"A:C:\Draft" in row["rail"]
     narrow = report["minimum"]
     assert narrow["stalled"] and narrow["contrast"] and narrow["focus"] != "none", narrow
-    assert narrow["sorted"] == "Space, sorted ascending"
+    assert narrow["sorted"] == "letter-desc"
     assert report["cleared"] == {"focus": "setup-a-path", "value": ""}
 
 

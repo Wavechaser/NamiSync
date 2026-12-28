@@ -1,23 +1,18 @@
-import { createTableHeader, createTree } from "./data_table.js";
-import { element, pageTable, button } from "./page_parts.js";
+import { createTree } from "./data_table.js";
+import { formatByteCount } from "./format.js";
+import { createIcon } from "./icons.js";
+import { element, button } from "./page_parts.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { slot } from "./read_token.js";
 import { reconcilePathMenu } from "./row_menu.js";
 
-const COLUMNS = [
-  ["path", "Volume", 5], ["free", "Space", 11], ["medium", "Type", 5],
-  ["connection", "Connection", 6], ["filesystem", "Filesystem", 6],
+const SORTS = [
+  ["letter", "Drive letter · A to Z"], ["letter-desc", "Drive letter · Z to A"],
+  ["label", "Volume name · A to Z"], ["label-desc", "Volume name · Z to A"],
+  ["free-desc", "Free space · Most first"], ["free", "Free space · Least first"],
+  ["percent-desc", "Free % · Highest first"], ["percent", "Free % · Lowest first"],
 ];
 const STATUS = { reading: "Reading…", late: "Not responding", "no-disc": "No disc", "not-ready": "Not ready" };
-
-// Drive capacities use decimal units.
-function capacity(bytes) {
-  const units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
-  let index = 0;
-  let value = Number(bytes);
-  while (value >= 1000) { value /= 1000; index += 1; }
-  return `${Number(value.toPrecision(3))} ${units[index]}`;
-}
 
 function decorateRow(row, drive, kept, scan, editable) {
   const name = kept ? row.children[0].children[0] : button("", "nami-button nami-button--clear");
@@ -35,14 +30,25 @@ function decorateRow(row, drive, kept, scan, editable) {
   row.dataset.state = drive.state;
   // Keep the first cell attached during polling so its button keeps keyboard focus.
   while (row.children.length > 1) row.children[1].remove();
-  renderFilesystemText(name, `${drive.letter}:  ${drive.label ?? "Unknown"}`);
+  renderFilesystemText(name, drive.letter + ":" + (drive.label ? "  " + drive.label : ""));
   name.title = name.ariaLabel = "Scan " + name.textContent;
-  const space = element("div", "nami-volumes__space");
+  const icon = element("div", "nami-volumes__icon");
+  const glyph = drive.medium === "network" ? "map-drive"
+    : drive.medium === "removable" || drive.connection === "USB" ? "usb-stick" : "hard-drive";
+  icon.append(createIcon(document, glyph, "lg"));
+  const details = element("div", "nami-volumes__details");
+  const description = element("span");
+  const facts = [drive.medium, drive.connection, drive.filesystem].filter(Boolean);
+  renderFilesystemText(description, facts.join(" · ") || (drive.state === "ready" ? "Unknown" : ""));
+  description.title = description.textContent;
+  const space = element("span", "nami-volumes__space");
   const reading = drive.state === "reading";
   const known = drive.free != null;
-  const text = known ? `${capacity(drive.free)} free of ${capacity(drive.total)}` : STATUS[drive.state] ?? "Unknown";
-  space.append(element("span", "", text));
-  space.title = text;
+  const text = known ? `${formatByteCount(drive.free)} free of ${formatByteCount(drive.total)}` : STATUS[drive.state] ?? "Unknown";
+  renderText(space, text);
+  details.append(description, space);
+  const track = element("div", "nami-volumes__track");
+  row.append(icon, details, track);
   if (reading || known) {
     const value = known ? 100 * (1 - Number(drive.free) / Number(drive.total)) : 0;
     const bar = element("span", "nami-progress nami-progress--inline");
@@ -54,49 +60,52 @@ function decorateRow(row, drive, kept, scan, editable) {
       bar.ariaValueMax = "100";
       bar.ariaValueNow = String(Math.round(value));
       bar.ariaValueText = `${Math.round(value)}% used, ${text}`;
-      if (value >= 90) bar.classList.add("nami-volumes__full");
+      space.title = bar.ariaValueText;
+      if (BigInt(drive.free) * 10n <= BigInt(drive.total)) bar.classList.add("nami-volumes__full");
     } else bar.ariaHidden = "true";
     paintProgress(bar, { value, indeterminate: reading });
-    space.append(bar);
-  }
-  row.append(space);
-  for (const field of ["medium", "connection", "filesystem"]) {
-    const cell = element("div");
-    renderFilesystemText(cell, drive[field] ?? "Unknown");
-    cell.title = cell.textContent;
-    row.append(cell);
+    track.append(bar);
   }
 }
 
-function compare(left, right, { sortColumn, sortDirection }) {
-  const value = row => sortColumn === "path" ? row.letter
-    : sortColumn === "free" && row.free != null ? BigInt(row.free) : row[sortColumn];
-  const a = value(left), b = value(right);
+function compare(left, right, sort) {
+  const [key, descending] = sort.split("-");
+  const space = key === "free" || key === "percent";
+  const a = space ? left.free : left[key], b = space ? right.free : right[key];
   if (a == null || b == null) return Number(a == null) - Number(b == null);
-  const order = typeof a === "string" ? a.localeCompare(b) : a < b ? -1 : a > b ? 1 : 0;
-  return sortDirection === "ascending" ? order : -order;
+  // Cross-multiply the ratios so rounded labels never decide the order.
+  const order = !space ? a.localeCompare(b) : key === "free" ? Number(BigInt(a) - BigInt(b))
+    : Number(BigInt(a) * BigInt(right.total) - BigInt(b) * BigInt(left.total));
+  return descending ? -order : order;
 }
 
-export function createVolumeTable(readVolumes, scan) {
-  const { table, body, headerRow, viewport } = pageTable("Volumes", [], "nami-volumes");
+export function createVolumeCards(readVolumes, scan) {
+  const viewport = element("div", "nami-volumes");
+  viewport.setAttribute("role", "table");
+  viewport.ariaLabel = "Volumes";
+  const body = element("div");
+  viewport.append(body);
+  const sort = element("select", "nami-select");
+  sort.ariaLabel = "Sort drives";
+  for (const [value, label] of SORTS) {
+    const option = element("option", "", label);
+    option.value = value;
+    sort.append(option);
+  }
+  sort.value = "letter";
+  sort.addEventListener("change", paint);
   const refresh = button("Refresh", "nami-button nami-button--clear", "arrow-clockwise");
   refresh.ariaLabel = "Refresh volumes";
   const status = element("span", "nami-field__hint");
   status.setAttribute("role", "status");
   const tools = element("div", "nami-setup__primary-options");
-  tools.append(refresh, element("span", "nami-field__hint", "Select a drive to scan it."), status);
+  tools.append(refresh, element("span", "nami-field__hint", "Select a drive to scan it."), status, sort);
   let editable = false;
   const rows = createTree(body, { mode: "row-action", rowKey: drive => drive.letter,
-    decorateRow: (row, drive, kept) => decorateRow(row, drive, kept, scan, editable) }, 36);
-  let sort = { sortColumn: "path", sortDirection: "ascending" };
+    decorateRow: (row, drive, kept) => decorateRow(row, drive, kept, scan, editable) }, 76);
   let volumes = [];
-  const header = createTableHeader(headerRow, table,
-    COLUMNS.map(([name, label, minimum]) => ({ name, label, minimum, sort: name, flexible: name === "filesystem" })),
-    (next) => { sort = next; paint(); });
-  for (const cell of headerRow.children) cell.setAttribute("role", "columnheader");
   function paint() {
-    header.render({ ...sort, disabled: false });
-    rows.setRows([...volumes].sort((a, b) => compare(a, b, sort)));
+    rows.setRows([...volumes].sort((a, b) => compare(a, b, sort.value)));
     // The same letter can acquire a new shell identity during a poll.
     reconcilePathMenu();
   }
@@ -145,7 +154,6 @@ export function createVolumeTable(readVolumes, scan) {
       owner = model;
       volumes = [];
       paint();
-      header.refresh();
       reload();
     },
   };

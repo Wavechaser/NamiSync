@@ -15,7 +15,7 @@ _STEPS = (
       return {key: "ArrowDown"};
     """, None),
     ("default", r"""
-      await until(() => meter() && find(".nami-progress--indeterminate"));
+      await until(() => findAllMeters().length === 3 && find(".nami-progress--indeterminate"));
       const input = find("#setup-a-path");
       input.value = "C:\\Draft";
       input.dispatchEvent(new Event("input"));
@@ -29,13 +29,13 @@ _STEPS = (
     ("minimum_size", "return {resize: [1024, 640], owner_scale: true};", None),
     ("contrast", "return {forced_colors: true};", None),
     ("focus_sort", """
-      await until(() => meter() && matchMedia("(forced-colors: active)").matches);
-      find('[data-sort-column="free"]').focus();
-      return {key: "Enter"};
+      await until(() => findAllMeters().length === 3 && matchMedia("(forced-colors: active)").matches);
+      find('[aria-label="Sort drives"]').focus();
+      return {key: "ArrowDown"};
     """, None),
     ("minimum", """
       const target = document.activeElement;
-      return {...layout(), sorted: target.ariaLabel, focus: getComputedStyle(target).outlineStyle,
+      return {...layout(), sorted: target.value, focus: getComputedStyle(target).outlineStyle,
         contrast: matchMedia("(forced-colors: active)").matches,
         stalled: find(".nami-volumes").textContent.includes("Not responding")};
     """, "browse-minimum"),
@@ -52,7 +52,7 @@ _STEPS = (
 def step_script(body: str, _paths: dict[str, object]) -> str:
     return r"""(async () => {
     const find = selector => document.querySelector(selector);
-    const meter = () => find('.nami-volumes [role="meter"]');
+    const findAllMeters = () => document.querySelectorAll('.nami-volumes [role="meter"]');
     async function until(check) {
       for (let i = 0; i < 400; ++i) {
         if (check()) return;
@@ -63,8 +63,11 @@ def step_script(body: str, _paths: dict[str, object]) -> str:
     function layout() {
       const cards = [...document.querySelectorAll(".nami-browse")];
       const table = find(".nami-volumes");
-      const bar = meter();
+      const bar = findAllMeters()[0];
       const panel = find(".nami-work-panel");
+      const card = bar.closest('[role="row"]');
+      const bounds = selector => card.querySelector(selector).getBoundingClientRect();
+      const name = bounds("button"), icon = bounds(".nami-icon"), details = bounds(".nami-volumes__details");
       return {
         cards: cards.map(card => card.querySelector("h2").textContent),
         viewport: [innerWidth, innerHeight],
@@ -73,7 +76,11 @@ def step_script(body: str, _paths: dict[str, object]) -> str:
         widths: [panel.clientWidth, panel.scrollWidth, table.parentElement.clientWidth, table.parentElement.scrollWidth],
         meter: bar.ariaValueNow, bar: bar.getBoundingClientRect().width,
         fits: panel.scrollWidth <= panel.clientWidth + 1 && table.parentElement.scrollWidth <= table.parentElement.clientWidth + 1,
-        headings: [...table.querySelectorAll("[data-sort-column]")].map(cell => cell.textContent),
+        geometry:[icon.width, icon.right, name.left, name.bottom, details.top, details.bottom,
+          bar.getBoundingClientRect().top],
+        driveCount: table.querySelectorAll('[role="row"]').length,
+        usb: !!table.querySelector(".nami-icon--usb-stick"),
+        network: !!table.querySelector(".nami-icon--map-drive"),
         locked: [...document.querySelectorAll(".nami-browse .nami-button--primary:disabled")].map(b => b.textContent),
         off: !!find('.nami-browse [role="switch"]:enabled:not(:checked)'),
       };
@@ -89,13 +96,18 @@ if __name__ == "__main__":
 
     local = Path(sys.executable).anchor
     network = "Z:\\" if local != "Z:\\" else "Y:\\"
+    usb, mapped = [letter + ":\\" for letter in "UVW" if letter + ":\\" != local][:2]
     read = volumes.read_volume
 
     def stalled(root: str):
         if root == network:
             threading.Event().wait()
+        if root == usb:
+            return volumes.VolumeOverview("Archive", "exFAT", "removable", "USB", 2**30, 32 * 2**30, "ready")
+        if root == mapped:
+            return volumes.VolumeOverview("Studio", "NTFS", "network", None, 2**40, 3 * 2**40, "ready")
         return read(root)
 
-    volumes.volume_roots = lambda: (local, network)
+    volumes.volume_roots = lambda: (local, usb, mapped, network)
     volumes.read_volume = stalled
     raise SystemExit(run_page_steps(_STEPS, step_script))

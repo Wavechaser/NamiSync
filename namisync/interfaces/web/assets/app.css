@@ -2124,50 +2124,65 @@ body {
   grid-template-columns: 4rem minmax(8rem, 1fr) auto auto;
 }
 
-.nami-browse .nami-history__viewport {
-  block-size: clamp(10rem, 100vh - 30rem, 24rem);
+.nami-browse .nami-select {
+  margin-inline-start: auto;
+  max-inline-size: 100%;
 }
 
-.nami-history__table.nami-volumes {
-  min-inline-size: min-content;
+.nami-volumes .nami-data-table {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 1fr));
 }
 
-.nami-volumes :is(.nami-history__header-row, .nami-data-table__row) {
-  grid-template-columns: var(--nami-file-column-path, 7.5rem) var(--nami-file-column-free, 13rem)
-    var(--nami-file-column-medium, 5.25rem) var(--nami-file-column-connection, 6.75rem) minmax(6rem, 1fr);
+.nami-volumes .nami-data-table .nami-data-table__row {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-medium);
+  background: var(--color-card-background);
+  block-size: auto;
+  min-block-size: var(--row-h);
 }
 
-.nami-volumes .nami-history__header-row {
-  scrollbar-gutter: auto;
-}
-
-.nami-volumes .nami-file-list__header-cell:first-child {
-  padding-inline: var(--space-4) var(--space-3);
-}
-
-.nami-volumes .nami-plan-review__sort:focus-visible {
-  outline-offset: -2px;
+.nami-volumes .nami-volumes__icon {
+  grid-column: 1;
+  grid-row: 1 / 3;
 }
 
 .nami-volumes [data-row-action] {
   display: block;
-  max-inline-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  text-align: start;
   overflow: hidden;
-  padding-inline: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
 }
 
-.nami-history__table .nami-data-table__cell.nami-volumes__space {
-  display: grid;
-  align-items: center;
-  gap: var(--space-2);
-  grid-template-columns: auto minmax(2rem, 1fr);
+.nami-volumes .nami-volumes__details {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-neutral-foreground-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  overflow-wrap: anywhere;
 }
 
-.nami-volumes__space > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.nami-volumes__space {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.nami-volumes__track {
+  grid-column: 2;
+  margin-block-start: var(--space-2);
 }
 
 .nami-progress.nami-volumes__full {

@@ -4,7 +4,7 @@ import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { createViewSelector } from "./view_selector.js";
 import { createPresetsCard } from "./presets.js";
-import { createVolumeTable } from "./volumes.js";
+import { createVolumeCards } from "./volumes.js";
 
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
 
@@ -263,7 +263,7 @@ function createBrowse(callbacks) {
   actions.append(back, swap, start, record.label);
   compare.append(actions);
   fields[2].line.append(scan);
-  const volumes = createVolumeTable(callbacks.readVolumes, path => {
+  const volumes = createVolumeCards(callbacks.readVolumes, path => {
     callbacks.editBrowse("storage", path);
     callbacks.scanStorage(path);
   });
