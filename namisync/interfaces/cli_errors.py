@@ -324,6 +324,11 @@ TABLE: dict[str, Entry] = {
         "review, the ledger in use, or the desktop's own tasks",
     ),
     "namisync.workflows.node_tree.NodeTreePopulationLimitError": _LIMIT,
+    "namisync.workflows.runtime.PlanSettingsReadError": Row(
+        _FAILED, "could-not-finish", "settings-read", "Settings could not be read",
+        "Check that settings.json beside the ledger database can be read, then try again.",
+        Effect.NOTHING,
+    ),
     "namisync.workflows.runtime.PruneRefused": Site(
         ("_review_prune", "_run_prune"), "uses the History remedy or asks for a fresh review of the same dates",
     ),

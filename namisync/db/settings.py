@@ -210,6 +210,11 @@ class SemanticSettingsStore:
             )
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise SettingsFormatError("settings.json is not valid UTF-8 JSON") from error
+        except SettingsFormatError:
+            raise
+        except ValueError as error:
+            # JSON integer conversion can exceed Python's digit limit.
+            raise SettingsFormatError("settings.json contains an invalid value") from error
         return _decode_settings(value)
 
     def commit(self, patch: SemanticSettingsPatch) -> SemanticSettings:

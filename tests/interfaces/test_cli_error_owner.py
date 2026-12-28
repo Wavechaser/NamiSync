@@ -412,7 +412,8 @@ def test_the_table_counts() -> None:
     # D4 adds LedgerChanged for the desktop-only adoption review and write.
     # D6 adds StorageLocationUnavailable for the desktop-only Storage scan.
     # D10 adds ComparisonLocationUnavailable for desktop comparisons.
-    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 37}
+    # O11 adds the planning settings read failure row.
+    assert kinds == {"Row": 27, "Site": 16, "Unreachable": 37}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

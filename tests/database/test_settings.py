@@ -185,6 +185,18 @@ def test_old_settings_schema_is_refused_without_rewrite(tmp_path: Path) -> None:
     assert path.read_bytes() == original
 
 
+def test_oversized_settings_integer_is_malformed_without_rewrite(tmp_path: Path) -> None:
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+    original = b'{"schema_version":' + b"9" * 5_000 + b"}"
+    store.path.write_bytes(original)
+
+    with pytest.raises(SettingsFormatError):
+        store.read()
+    with pytest.raises(SettingsFormatError):
+        store.commit(SemanticSettingsPatch(verify_after_execute=True))
+    assert store.path.read_bytes() == original
+
+
 def test_semantic_settings_reject_hidden_mirror_and_bad_schema(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="mirror"):
         SemanticSettings(deletion_policy=DeletionPolicy.MIRROR)

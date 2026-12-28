@@ -278,23 +278,51 @@ def test_a_missing_dispatcher_session_is_not_an_unknown_location(
 
 
 @_MODES
-def test_an_unreadable_settings_file_gives_settings_guidance(
-    tmp_path: Path, machine: bool,
+@pytest.mark.parametrize(("payload", "detail"), [
+    (b"{not json", "is not valid UTF-8 JSON"),
+    (b'{"schema_version":' + b"9" * 5_000 + b"}", "contains an invalid value"),
+], ids=["syntax", "oversized-integer"])
+def test_malformed_settings_give_configuration_guidance(
+    tmp_path: Path, machine: bool, payload: bytes, detail: str,
 ) -> None:
     source, target = _roots(tmp_path)
     settings = tmp_path / "settings.json"
-    settings.write_bytes(b"{not json")
+    settings.write_bytes(payload)
 
     code, text, result = _ended(
         machine, "sync", str(source), str(target), "--plan-only", *_databases(tmp_path),
     )
 
     assert code == EXIT_USAGE, text
-    assert "Configuration error: settings.json is not valid UTF-8 JSON" in text
+    assert f"Configuration error: settings.json {detail}" in text
     assert "settings.json beside the ledger database cannot be used" in text
     assert "roots" not in text
     assert "Nothing was planned." in text
     if result is not None:
         assert result["reason"] == "configuration"
-    assert settings.read_bytes() == b"{not json"
+    assert settings.read_bytes() == payload
+    assert list(target.iterdir()) == []
+
+
+@_MODES
+def test_planning_reports_settings_access_failure(tmp_path: Path, machine: bool) -> None:
+    source, target = _roots(tmp_path)
+    settings = tmp_path / "settings.json"
+    settings.mkdir()
+
+    code, text, result = _ended(
+        machine, "sync", str(source), str(target), "--plan-only", *_databases(tmp_path),
+    )
+
+    assert code == EXIT_FAILED, text
+    assert "Settings could not be read" in text and "settings.json" in text
+    assert "Use accessible roots" not in text
+    assert "Nothing was planned." in text
+    if result is not None:
+        assert (result["reason"], result["reason_detail"]) == (
+            "could-not-finish", "settings-read",
+        )
+    assert list(settings.iterdir()) == []
+    assert not (tmp_path / "ledger.db").exists()
+    assert not (tmp_path / "history.db").exists()
     assert list(target.iterdir()) == []

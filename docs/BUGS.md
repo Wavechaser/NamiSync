@@ -4346,16 +4346,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0378"></a>
 
-- MINOR - OPEN (2026-12-15). Settings integer limit misclassification. A
-  `settings.json` holding an integer of more than 4,300 digits raises a bare
-  `ValueError` from `SemanticSettingsStore.read` instead of
-  `SettingsFormatError`, so `namisync settings show` exits `4` "Settings could
-  not be read ... check that it can be read" rather than naming the file
-  malformed and how to set it aside; nothing is changed. Deep nesting within
-  the byte limit is already reported as malformed. Cause: `db/settings.py`
-  catches `JSONDecodeError` but not Python's integer-string limit, a
-  `ValueError`. Found at M2-B13a's review, where the presets store had the
-  same gap and fixed it.
+- MINOR - FIXED (2026-12-28). Settings integer limit misclassification.
+  An integer of 5,000 digits in `settings.json` sent `settings show` to
+  read-access guidance and `sync` to root guidance. Cause: the JSON
+  decoder raises a plain `ValueError` at Python's integer limit, outside
+  the store's syntax and encoding handlers. The store now reports that
+  value as a `SettingsFormatError` and keeps duplicate-key diagnostics.
+  Read, commit, show, set and planning checks preserve the file. The
+  presets decoder already handles the same limit.
 
 <a id="bug-0377"></a>
 
@@ -5071,15 +5069,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0370"></a>
 
-- MINOR - OPEN (2026-12-15). Settings read misclassification. With
-  `settings.json` unreadable (a folder by that name), `sync --plan-only` exits
-  `2` "Planning input error: [Errno 13] Permission denied ... Use accessible
-  roots and distinct local database paths outside both roots", blaming the
-  roots; `settings show` reports the same file correctly as `4`
-  `settings-read`. Cause: the settings read's untyped `OSError` reaches
-  `_run_sync`'s planning-input handler; M2-B17's table maps typed errors and
-  B12e fixed only the malformed-file case (`SettingsFormatError`). Pre-existing
-  on base `5ca53cbb`; found at M2-B12's checkpoint review.
+- MINOR - FIXED (2026-12-28). Settings read misclassification. With a
+  folder named `settings.json`, `sync --plan-only` blamed the roots and
+  exited `2`. Cause: the planning request let the read's `OSError` reach
+  the general planning-input handler without identifying its source.
+  The runtime now identifies that read before submission. Text and JSON
+  report `4`, `settings-read`, as `settings show` does. Malformed content
+  keeps its configuration guidance and saves keep their own failure path.
 
 <a id="bug-0368"></a>
 

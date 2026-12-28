@@ -231,12 +231,15 @@ def test_settings_set_refuses_unknown_keys_and_bad_values_with_guidance(
     assert _state(tmp_path) == before
 
 
-def test_an_unreadable_settings_file_gets_the_settings_row_in_every_command(
-    tmp_path: Path,
+@pytest.mark.parametrize("payload", [
+    "{not json", '{"schema_version":' + "9" * 5_000 + "}",
+], ids=["syntax", "oversized-integer"])
+def test_malformed_settings_get_the_configuration_row_in_every_command(
+    tmp_path: Path, payload: str,
 ) -> None:
     # The sync half is M2-B17's witness; settings show and set join its row.
     settings = tmp_path / "settings.json"
-    settings.write_text("{not json", encoding="utf-8")
+    settings.write_text(payload, encoding="utf-8")
     databases = _databases(tmp_path)
 
     code, shown = _json("settings", "show", *databases)
@@ -250,7 +253,7 @@ def test_an_unreadable_settings_file_gets_the_settings_row_in_every_command(
     assert code == EXIT_USAGE, refused
     assert (refused["reason"], refused["reason_detail"]) == ("configuration", None)
     assert "settings.json beside the ledger database cannot be used" in _texts(refused)
-    assert settings.read_text(encoding="utf-8") == "{not json"
+    assert settings.read_text(encoding="utf-8") == payload
 
 
 @pytest.mark.parametrize("machine", [False, True], ids=["text", "json"])
@@ -277,6 +280,20 @@ def test_settings_show_says_a_read_failure_is_a_read_not_a_save(
     assert "saved" not in text
     assert "Nothing was changed." in text
     assert (tmp_path / "settings.json").is_dir()
+
+
+def test_settings_set_keeps_save_guidance_on_read_failure(tmp_path: Path) -> None:
+    settings = tmp_path / "settings.json"
+    settings.mkdir()
+
+    code, result = _json("settings", "set", "preserve_acl", "true", *_databases(tmp_path))
+
+    assert code == EXIT_FAILED, result
+    assert (result["reason"], result["reason_detail"]) == (
+        "could-not-finish", "settings-save",
+    )
+    assert "Settings could not be saved" in _texts(result)
+    assert list(settings.iterdir()) == []
 
 
 @pytest.mark.parametrize("value", [

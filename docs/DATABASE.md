@@ -554,8 +554,9 @@ preference. Runtime composition defaults the path to `settings.json` beside the
 selected ledger, so an explicit ledger override also isolates its semantic
 defaults. The shared service exposes primitive snapshot/patch views and never
 imports this package or leaks `SemanticSettingsStore`, `SemanticSettings`, core
-enums, or `SyncOptions`. Missing settings mean the schema defaults; malformed or
-wrong-schema settings refuse planning before dispatcher submission. Runtime
+enums, or `SyncOptions`. Missing settings mean the schema defaults. An integer
+beyond the JSON decoder's conversion limit is malformed. Unreadable, malformed
+or wrong-schema settings refuse planning before dispatcher submission. Runtime
 refuses a settings path that is either database main or one of its files
 (`DATABASE_FILE_SUFFIXES`: claim and SQLite sidecars), decided by
 `core/place_identity.py` so a `\\?\` or admin-share spelling counts, or that

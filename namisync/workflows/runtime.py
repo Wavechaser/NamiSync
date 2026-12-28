@@ -564,6 +564,10 @@ def default_database_paths() -> tuple[Path, Path]:
     return app / "ledger.db", app / "history.db"
 
 
+class PlanSettingsReadError(OSError):
+    """Planning could not read the saved defaults before submission."""
+
+
 class PruneRefused(Exception):
     def __init__(self, reason: str, message: str, remedy: HistoryRemedy | None = None):
         super().__init__(message)
@@ -1860,7 +1864,10 @@ class LocalWorkflowRuntime:
         if overrides is not None and type(overrides) is not PlanOptionOverrides:
             raise TypeError("plan option overrides must be exact PlanOptionOverrides")
         if options is None:
-            settings = self._settings_store.read()
+            try:
+                settings = self._settings_store.read()
+            except OSError as error:
+                raise PlanSettingsReadError(str(error)) from error
             if deletion_policy is not None:
                 settings = replace(
                     settings,

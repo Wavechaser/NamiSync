@@ -1173,13 +1173,16 @@ attention (`3`, `database-pair-refused`, with `namisync check` as the next
 step); databases in use or changed while read (`3`, `admission-refused`); a
 read or population past the 150,000-row limit (`3`, `admission-refused`,
 `reason_detail` `population-limit`, with how to narrow the command); an
-unusable `settings.json` beside the ledger (`2`, `configuration`, with how to
+invalid `settings.json` beside the ledger (`2`, `configuration`, with how to
 correct or move it aside); History that fails its integrity check (`4`,
 `history-unreadable`); a session NamiSync no longer holds (`4`,
 `did-not-settle`); and three input errors (`2`, `input`): a listing's `--after`
 row the location does not hold (`listing-cursor`), a `history --after` cursor
 of the wrong form (`history-cursor`), and saved filters that with `--exclude`
-exceed the filter limits (`merged-filters`, saying how many are saved). Errors only one command can word (a refused root or path,
+exceed the filter limits (`merged-filters`, saying how many are saved).
+When `sync` cannot read `settings.json` while planning, it reports the same
+access failure as `settings show` (`4`, `could-not-finish`, `reason_detail`
+`settings-read`). Errors only one command can word (a refused root or path,
 the commit token, the selection, a location) stay with that command. A
 command says nothing was changed by its current step (`Nothing was planned.`,
 `Nothing was changed.` and the like) only when the step writes nothing before

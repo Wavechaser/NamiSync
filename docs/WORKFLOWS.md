@@ -410,6 +410,12 @@ request/root/options/scan/plan/world/verdict locals.
 
 ### Plan steps
 
+When the caller omits complete options, `create_plan_request` reads the
+saved defaults once and applies any per-plan overrides before submission.
+The deletion-policy override replaces only that field in the snapshot.
+The runtime distinguishes a read failure from malformed settings and root
+errors. The session uses the options captured in that request.
+
 1. Lexically normalize and validate distinct non-nested roots and request
    semantics without following filesystem links. The shared core chain-only
    admission obtains the current native anchor and uses extended spelling only
@@ -429,8 +435,6 @@ request/root/options/scan/plan/world/verdict locals.
    the admitted scans, and capture it exactly once before the planner. A plan
    prepared with no ledger instance (a fresh pair) reads no ledger and plans
    against empty correspondence ([DATABASE](DATABASE.md#ledger-instance-and-ids)).
-   Then read one complete semantic-settings snapshot. If the request supplies a
-   deletion-policy override, replace only that field in the snapshot.
 5. Apply filters/policies and plan.
 6. Derive the deterministic safe selection (below).
 7. Observe/preflight that exact selection with explicit `plan_review=True` through
