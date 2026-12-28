@@ -4347,6 +4347,47 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0525"></a>
+
+- MODERATE - OPEN (2026-12-28). Unusable database path admission. The CLI
+  accepts a `\\?\` ledger path. The first sync commit or inventory creates an
+  empty pair, then it and every later one exit `4` with "database owner does
+  not match the requested path and role". No user file changes and the plain
+  spelling opens the pair, but `check` calls it ok either way. Cause: opening a
+  writer compares the path from `validate_database_path` (`db/connections.py`),
+  which drops the prefix, with the owner's (`db/contracts.py`), which keeps it.
+  `--data-dir` accepts the spelling too, though no desktop run was tried. An
+  admin-share pair (`\\localhost\C$`) also plans, then creation exits `4` and
+  leaves a ledger, its sidecars and both claims. There `Path.as_uri()` gives
+  SQLite `file://localhost/C%24/...`, and SQLite drops the host. Both were
+  present before Segment O.
+
+<a id="bug-0526"></a>
+
+- MINOR - OPEN (2026-12-28). Settings nesting limit misclassification. With
+  60,000 nested arrays in `settings.json`, `settings set` ends in a traceback
+  and exit `1`, or exit `4` and `unexpected-error` with `--json`.
+  `settings show` exits `4` and suggests checking read access instead of
+  correcting the file. Planning and prune review exit `4` with only the
+  decoder's message. The file is unchanged. Cause: `SemanticSettingsStore.read`
+  (`db/settings.py`) reports other decoder failures as `SettingsFormatError`
+  but does not catch `RecursionError`, as the presets and saved-task readers
+  do. [BUG-0378](#bug-0378) corrected the integer limit in the same place.
+  Present before Segment O. The desktop was not tried.
+
+<a id="bug-0527"></a>
+
+- MINOR - OPEN (2026-12-28). Reserved file placement validation gap. History
+  is accepted below `settings.json`, `presets.json` or `recovery.db` beside
+  the ledger. When no such file exists, the first inventory creates a folder
+  with the reserved name. Under `settings.json`, planning and
+  `settings show` exit `4` with access denied from then on. Later use of
+  presets or saved tasks was not tried. Cause: `require_distinct_database_paths`
+  (`workflows/database_pair.py`) looks for a file used as a folder only between
+  the two databases, and the recovery, settings and presets checks compare the
+  files themselves. [BUG-0321](#bug-0321) corrected the case between the
+  databases. Present before Segment O.
+
 <a id="bug-0378"></a>
 
 - MINOR - FIXED (2026-12-28). Settings integer limit misclassification.
@@ -5237,6 +5278,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0528"></a>
+
+- MINOR - OPEN (2026-12-28). Claim access guidance misdirection. With a folder
+  at either database's `.claim` path, `backup` exits `4` with the general
+  direction for unreadable databases. With one at History's claim,
+  `prune-history --review-only` says NamiSync cannot create files in History's
+  folder and suggests correcting its permissions. `backup` shows the claim path
+  only in its raw error. Neither command writes anything. Cause:
+  [BUG-0494](#bug-0494) corrected `check` alone. `backup` still uses the
+  `backup-failed` direction (`interfaces/database_guidance.py`), and
+  `_history_access_problem` (`workflows/runtime.py`) takes any denied path that
+  is a folder for History's own. Present before Segment O.
+
 <a id="bug-0495"></a>
 
 - MINOR - FIXED (2026-12-28). Missing ledger run verification misdirection. With one
@@ -5550,6 +5604,18 @@ entries to fit a batch; use explicit record offsets/limits.
   End of input and other answers still decline normally.
 
 ### Launcher ingress
+
+<a id="bug-0529"></a>
+
+- MINOR - OPEN (2026-12-28). Data directory spelling validation gap.
+  `--data-dir` accepts a last folder ending in a dot or a space. Windows strips
+  the suffix, so preparing `x.` creates `x` and then fails with a raw
+  file-not-found error naming the typed path. The new folder stays. Cause:
+  `AppPaths.from_root` (`interfaces/web/paths.py`) requires an absolute local
+  path but skips the spelling check that [BUG-0373](#bug-0373) applied to the
+  CLI's database options. Reproduced through `AppPaths.acquire_lease`, which
+  the host calls before opening either database. The window itself was not
+  opened. Present before Segment O.
 
 <a id="bug-0269"></a>
 
