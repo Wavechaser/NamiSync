@@ -21,7 +21,8 @@ full record.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
-The [remaining bug review](#remaining-bug-review) recommends work only.
+The [second bugfix pass](#second-bugfix-pass) starts with CLI admission,
+interrupts and ledger identity.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1179,8 +1180,7 @@ intervention after the user-approved fixture correction ([BUG-0531](BUGS.md#bug-
 - **M2-O10 Database path admission** (complete, 2026-12-28, `2d6a05cc`).
   The CLI checks path spelling before resolution and pair admission
   refuses a main, claim or sidecar used as a folder before creating
-  anything. BUG-0321, 0371 and 0373. Explicit [empty options](BUGS.md#bug-0524)
-  remain open.
+  anything. BUG-0321, 0371 and 0373. O17 handles [empty options](BUGS.md#bug-0524).
 - **M2-O11 Settings errors** (complete, 2026-12-28, `462c0d5d`).
   Oversized JSON integers are format errors. Planning distinguishes
   unreadable settings from invalid values before submitting a task.
@@ -1221,11 +1221,70 @@ journeys passed.
   Checks covered a junction to the parent, real contention and failures
   before and after publication of the ledger backup.
 
+#### Second bugfix pass
+
+Accepted 2026-12-28 against `9fe088ef`. Keep changes independently
+reviewable by row. Preserve reviewed scope, settlement and recording,
+including completed effects. No database format or dispatcher change.
+Run the focused cases below, then the ordinary suite and import checks.
+
+- **M2-O17 Empty database options** (complete, 2026-12-28).
+  BUG-0524. CLI path admission rejects either explicit empty override
+  before selecting defaults. Exercise settings read and write, both
+  spellings, omitted options, text and JSON in CLI maintenance tests.
+- **M2-O18 Interrupted Sync** (active, accepted 2026-12-28).
+  BUG-0367. The CLI wait reports actual cancellation acceptance.
+  Retain an interrupt across planning and confirmation. Stop before
+  issuing a token or starting Execute with exit 4, `interrupted`.
+  Reserve 5 for a settled cancellation. Keep completed execution
+  truthful. Exercise early, late and rejected requests, real Windows
+  Ctrl+C in a private console, the prompt and other session callers.
+- **M2-O19 CLI ledger identity** (active, accepted 2026-12-28).
+  BUG-0463 (confirmed), 0467 and CLI 0462. Bind a location to its
+  ledger from lookup through History and scan admission. Check rows,
+  mappings, counts and page continuation before display. Exercise a
+  restore reusing an id before admission and between reads in text and
+  JSON, plus stable and run-scoped controls. Keep the desktop payload
+  separate. Preserve completed scan facts and all existing guards.
+- **M2-O20 Desktop location reads** (active, accepted 2026-12-28).
+  BUG-0462. Carry the instance across Data list, paging and counts
+  through the bridge. Reject stale results, including a reused id.
+  Verify Python and JS payloads, refresh and unchanged mutation reviews.
+- **M2-O21 Cold admission and guidance** (active, accepted 2026-12-28).
+  BUG-0320, 0372, 0441. Change [DATABASE](DATABASE.md#nonmutating-file-admission)
+  only if committing writer, restore and drift checks pass. Retain SHM
+  presence, type and identity checks without reading contents. Preserve
+  main and WAL hashes, cleanup, claims, O3 and bounded retries. Distinguish
+  contention, access, journal and backup effects in both roles.
+- **M2-O22 Data damage reporting** (active, accepted 2026-12-28).
+  BUG-0446. Map proven SQLite damage during Data reads only. Exercise
+  corruption and access failures and preserve CLI and History behavior.
+- **M2-O23 Bridge refusals** (active, accepted 2026-12-28).
+  BUG-0477 and 0478. Check missing plans at the registry and invalid
+  filter limits at setup admission before starting or replacing work.
+  Test direct bridge calls, valid boundaries and unrelated exceptions.
+- **M2-O24 Setup and activation** (active, accepted 2026-12-28).
+  BUG-0364, 0428, 0496 and 0362. Exercise typed folder validation,
+  delayed notices and missing folders in Setup and activation directions
+  in host tests. Preserve admission and single-instance ownership.
+- **M2-O25 Task navigation and recovery** (active, accepted 2026-12-28).
+  BUG-0484, 0497, 0489 and 0498. Check Close during Create, History
+  capacity, one predicate for blocked reads and review, and retry
+  guidance by pane. Exercise replies in both orders and real navigation.
+- **M2-O26 Rail progress** (active, accepted 2026-12-28).
+  BUG-0499. Keep active cards current off task pages without hidden
+  review reads. Exercise progress bursts, navigation and terminal updates.
+
+User decision, 2026-12-28. Defer BUG-0475 and 0476 until Integrity
+and Resume have structured refusal causes. Their technical messages
+remain truthful. No checkpoint assigned. Leave GUI polish and S41–S42
+with their existing owners.
+
 #### Remaining bug review
 
-Recommendations on `15427ef8`, 2026-12-28. All 38 [open entries](BUGS.md)
-remain open. Six are moderate and 32 minor. This review authorizes no
-changes or new deferrals. Numbers below are BUG ids.
+Recommendations on `15427ef8`, 2026-12-28. The review covered 38
+[open entries](BUGS.md), six moderate and 32 minor. The second pass
+above owns accepted work. Numbers below are BUG ids.
 
 **First priorities**
 
@@ -1233,7 +1292,7 @@ changes or new deferrals. Numbers below are BUG ids.
 | --- | --- | --- |
 | CLI option admission | 0524 | Reject an explicitly empty database option before resolving defaults. Checking only for `None` leaves an empty path resolving to the current folder. Check both flags, separate and attached values, omitted options, text and JSON. Require exit 2 before opening a service or writing anything. |
 | CLI cancellation and session observation | 0367 | Real Ctrl+C reached active sessions promptly. Keep the wait. Retain interrupt intent across planning and stop before Execute or token issuance even if planning won the race. Distinguish rejected cancellation, settled cancellation and completed execution. Test both sides of settlement, a volume wait and other CLI callers. |
-| Inventory admission and History attribution | 0463 | Restore between resolving `--location-id` and admitting the observer. Check the History stamp, subject and registration. If confirmed, read the instance before the id lookup, verify it afterward and carry it through observer and scan admission before registration. Test Inventory, Verify, Baseline and Rebaseline in text and JSON without reusing the Verify `--run` message. An id typed from memory after a restore remains [set aside](#set-aside). |
+| Inventory admission and History attribution | 0463 | Read the instance before the id lookup, verify it afterward and carry it through observer and scan admission before registration. Test Inventory, Verify, Baseline and Rebaseline in text and JSON without reusing the Verify `--run` message. An id typed from memory after a restore remains [set aside](#set-aside). |
 | Inventory output and Data reads | 0467, 0462 | Check rows and mappings against the completed scan's ledger before printing either. Keep scan and recording outcomes intact. Separately bind counts and subsequent pages to the first list's instance, including CLI `locations`. Swap ledgers with a reused id and different counts. Require a fresh list on mismatch. |
 
 **Other lanes**
@@ -1255,7 +1314,8 @@ changes or new deferrals. Numbers below are BUG ids.
 | Task selection and History | 0484, 0497 | Make fallback selection after Close automatic so a pending New task can still open. Explicit navigation must win. Clear the stale capacity refusal when a slot opens and republish History, preserving unrelated messages. Exercise both single and bulk close. |
 | Recovery actions | 0489, 0498 | Use the existing uncertain-close state to suppress unusable Reload advice and reads. Point failed Plan reads to the Plan pane when selecting the task opens Integrity. Exercise both gestures without retrying a mutation. |
 | Rail progress | 0499 | Coalesce a rail repaint when ordinary progress arrives off the review page. Keep hidden review reads and Follow idle. Test Settings, History and drafts with unchanged phase, then a terminal transition. |
-| Folder and refusal wording | 0496, 0475, 0476, 0362 | Start with Setup's typed missing state. For Integrity and Resume, use structured causes where available, never parse exception strings or change a failed outcome. Give failed activation a usable next step without suggesting a second instance. Leave raw detail available for diagnosis. |
+| Folder and activation wording | 0496, 0362 | Use Setup's typed missing state. Give failed activation a usable next step without suggesting a second instance. |
+| Integrity and Resume | 0475, 0476 | Deferred above. Never parse exception strings or change a failed outcome. |
 
 **Leave unchanged for now**
 

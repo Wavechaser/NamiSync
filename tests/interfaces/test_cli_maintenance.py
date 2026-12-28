@@ -1473,6 +1473,23 @@ def test_invalid_history_spelling_is_refused_before_settings_or_pair_creation(
     assert sorted(path.name for path in tmp_path.iterdir()) == ["root", "target"]
 
 
+@pytest.mark.parametrize("option", ("--database", "--history-database"))
+@pytest.mark.parametrize("attached", (False, True))
+def test_empty_database_option_never_selects_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, option: str, attached: bool,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    flags = [option + "="] if attached else [option, ""]
+    read = _main(["settings", "show", *flags])
+    assert read.code == EXIT_USAGE and "database path is not valid" in read.err
+    write = _main(["settings", "set", "deletion-policy", "additive", *flags, "--json"])
+    assert write.code == EXIT_USAGE
+    result = json.loads(write.out)
+    assert (result["reason"], result["reason_detail"]) == ("input", "database-path-invalid")
+    assert not list(tmp_path.iterdir())
+    assert _main(["settings", "show"]).code == EXIT_SUCCESS
+
+
 def test_the_commands_share_the_cli_argument_bound(tmp_path: Path) -> None:
     run = _main(["restore", "ledger", "x" * 70_000])
     assert (run.code, run.out, run.err) == (EXIT_USAGE, "", "Invalid command request.\n")

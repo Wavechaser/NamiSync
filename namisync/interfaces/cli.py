@@ -1000,7 +1000,9 @@ def _main(
 
     try:
         for path in (namespace.database, namespace.history_database):
-            if path:
+            if path == "":
+                raise PathValidationError("database path is empty")
+            if path is not None:
                 validate_database_spelling(path)
     except PathValidationError as error:
         return _invalid_database_path(error, errors)

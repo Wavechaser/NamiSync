@@ -5121,14 +5121,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0524"></a>
 
-- MODERATE - OPEN (2026-12-28). Empty database option conflation.
-  `settings show --database '' --json` exits 0 and reads from the
-  default settings location. An empty shell variable can select a
-  different pair than intended. CLI admission and path selection use
-  truth tests for both database options, treating an explicit empty
-  value like an omitted option. Present before O10. Both flags selected
-  the default pair in isolated reads with a separate empty argument and
-  with a trailing `=`. No write was attempted.
+- MODERATE - FIXED (2026-12-28). Empty database option conflation.
+  An empty shell variable selected the default database pair because
+  CLI admission treated empty paths as omitted. The CLI now refuses
+  either explicit empty override before choosing paths. Settings reads
+  and writes cover separate empty arguments and trailing `=`, exit 2,
+  text and JSON, untouched defaults and valid omission.
 
 <a id="bug-0371"></a>
 

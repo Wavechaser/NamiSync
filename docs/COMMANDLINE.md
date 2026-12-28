@@ -67,9 +67,9 @@ options under [Selection and per-run options](#selection-and-per-run-options),
 and `--json` and `--operations-file PATH` under [Machine
 Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, the filters under [Ledger Commands](#ledger-commands),
-`--database PATH` and `--history-database PATH`. Supply nonempty paths.
-An [empty option value](BUGS.md#bug-0524) can select a default database.
-Every command rejects C0 controls and names ending in a dot or space
+`--database PATH` and `--history-database PATH`. Omit an option to use
+its default. Every command rejects empty values for these options,
+C0 controls and names ending in a dot or space
 as an input error (exit `2`, `database-path-invalid`). Neither
 database path may be at or below the other's main, claim or SQLite sidecar
 (`.claim`, `-wal`, `-shm` or `-journal`). Another spelling or a hard link of
