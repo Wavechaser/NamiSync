@@ -16,7 +16,7 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-28).** Segment S has reopened for
+**Work order (2026-12-29).** Segment S has reopened for
 [database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
@@ -24,7 +24,7 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
-are implemented, with Explorer feedback pending on G25. Release remains
+are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1034,13 +1034,14 @@ Made existing desktop work easier to find and inspect.
   use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
 - **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
   selector and calendars in the gallery.
-- **M2-G25 Drag-and-drop Setup** (implemented, 2026-12-28, `d32a4a44`,
+- **M2-G25 Drag-and-drop Setup** (complete, 2026-12-29, `d32a4a44`,
   scenario order `80df4ef7`). The six editable [folder fields](DESKTOP_UI.md#setup-and-location-flow)
   accept one folder under picker rules. Browse takes only draft text.
   Refused and stale drops keep the prior choice. Installed WebView2
   checked Unicode, file and multi-item drops plus simulated empty and
-  outside drops. The user's [Explorer check](#specified-ride-alongs)
-  remains pending, particularly for long paths. No UNC guarantee.
+  outside drops. The user confirmed field targeting, Unicode, [long paths](#specified-ride-alongs),
+  refusals, cancellation and outside drops in Explorer and accepted closure
+  without a cross-drive test. No UNC guarantee.
 - **M2-G26 Live checksum visibility** (complete, 2026-12-28, `a2b1f4c1`).
   [Review windows](PRESENTATION.md#retained-execution-review-and-evidence-classification)
   and open details show committed evidence during Sync, Baseline, Verify
@@ -1947,8 +1948,10 @@ each recovery situation are in
   - The message must be an object, never a three-element list. pywebview's
     handler sees it too and logs a caught `ValueError` each time, which must
     stay out of NamiSync's log.
-  - A real drag of a path longer than about 260 characters arrives empty, so an
-    empty drop points the user to Browse.
+  - The spike received empty drops for paths of 312, 375 and 437 characters.
+    In the G25 Explorer check, the user successfully dropped paths longer
+    than 260 characters. The observations establish no fixed cutoff. If
+    Explorer supplies no path, Setup points the user to Browse.
   - The page must prevent dragover and drop on the whole window: otherwise
     Windows opens the dropped item in its default app.
   - UNC paths are unchecked.

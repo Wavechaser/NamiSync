@@ -349,15 +349,15 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Setup folder drops (2026-12-28 – 2026-12-29)
+
+Drop a folder from Explorer onto an editable path in Sync, Integrity or
+Browse. Refused drops preserve the previous selection.
+
 #### Live checksums (2026-12-28)
 
 Sync and Integrity show newly stored checksums in the file list and open
 item details while work continues, including during Pause.
-
-#### Setup folder drops (2026-12-28)
-
-Drop a folder from Explorer onto an editable path in Sync, Integrity or
-Browse. Refused drops preserve the previous selection.
 
 #### Browse and Storage polish (2026-12-28)
 
