@@ -405,7 +405,10 @@ During sync execution and ordinary Inventory integrity the browser adopts each
 new snapshot immediately. Automatic painting, Follow and background refresh
 share coalesced per-task demand. Routine automatic full-window reads and potential
 Follow jumps target 500 ms; local cursor/progress paints and exact/cached loaded
-landings target 250 ms. Independent clocks prevent local paints postponing full
+landings target 250 ms. Outside task pages a single 250 ms timer redraws
+the rail from the latest snapshots without waking hidden reviews or Follow.
+A full render, including a terminal transition, supersedes that timer.
+Independent clocks prevent local paints postponing full
 refresh. Actual window dispatch also advances the read clock, so a delayed anchor
 does not admit an early successor. These are scheduling intervals, not guaranteed
 transport completion times. Explicit navigation and

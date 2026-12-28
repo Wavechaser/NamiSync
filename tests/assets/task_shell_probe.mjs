@@ -4646,7 +4646,38 @@ const auxiliaryTask = await showListed({
   session_released: false, task_kind: "sync-plan", request_id: auxiliaryRequestId,
   plan_request_id: auxiliaryPlanId, session_kind: "verify", execution_session_id: originalExecutionId,
 });
+// The rail remains visible when its task pages are hidden.
+const updateRail = step => drains.get(auxiliaryTaskId).acceptUpdate(pageSnapshot(auxiliaryTaskId, auxiliarySessionId, {
+  lifecycle_state: "running", phase: "verify", session_progress: "continuation",
+  presentation: { value: step * 2, determinate: true, indeterminate: false, items_done: step, items_total: 50,
+    throughput_bytes_per_second: null, eta_seconds: null },
+}));
+let railDone = 0;
+updateRail(railDone);
+for (const page of ["draft", "settings", "history", "locations", "database"]) {
+  if (page === "draft") {
+    probe.select(TASK_B);
+    globalThis.planReviewHarness.callbacks.onEditSetup(probe.task(TASK_B), null);
+    await turns();
+  } else if (page === "settings") probe.settings();
+  else if (page === "history") probe.history();
+  else globalThis.taskHarness.recordPages.onSelect(page);
+  const detail = () => walk(taskButton(auxiliaryTask.label)).find(
+    node => node.classList.values.has("nami-task-card__status")).textContent;
+  const previous = detail();
+  const heard = calls.length;
+  for (let step = 1; step <= 5; step += 1) updateRail(++railDone);
+  await advanceClock(249);
+  assert.equal(detail(), previous, page);
+  await advanceClock(1);
+  assert.equal(detail(), railDone + " of 50.", page);
+  assert.equal(probe.page, page);
+  assert.equal(calls.length, heard, "hidden reviews do not read or Follow");
+}
+updateRail(++railDone);
+assert.equal(executionPaints.size, 1);
 probe.select(auxiliaryTaskId);
+assert.equal(executionPaints.size, 0, "navigation has already painted the rail");
 await until(() => planOpens.length === auxiliaryOpenBase + 1);
 const auxiliaryPlan = planSummary({
   task_id: auxiliaryTaskId, request_id: auxiliaryPlanId, selection_state: "committed",

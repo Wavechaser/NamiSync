@@ -133,7 +133,7 @@ const {
   readPlan, readInventory, resumeReviewReads, flushInventorySearch,
   planCallbacks, inventoryCallbacks,
 } = createReviewCommands({
-  tasks, nav, renderTasks, currentTask, taskPageShown,
+  tasks, nav, renderTasks, scheduleRail, currentTask, taskPageShown,
   userGesture: () => panel.userGesture?.(),
   observeOriginalExecution: (...args) => taskCommands.observeOriginalExecution(...args),
   observeSessionCommands: (...args) => observeSessionCommands(...args),
@@ -330,7 +330,16 @@ function taskView(task) {
   });
 }
 
-function renderTasks() {
+// Off task pages, one tick covers every active card. A full render already
+// paints those same cards, including on navigation and terminal updates.
+let railTimer = null;
+function scheduleRail() {
+  railTimer ??= window.setTimeout(renderRail, 250);
+}
+
+function renderRail() {
+  if (railTimer !== null) window.clearTimeout(railTimer);
+  railTimer = null;
   const { createAttempt, bulkControl } = taskCommands;
   const ordered = taskArray();
   const views = new Map();
@@ -347,6 +356,11 @@ function renderTasks() {
     taskCommands.listRecovery,
     batchControl(),
   );
+  return views;
+}
+
+function renderTasks() {
+  const views = renderRail();
   const stopping = stopAllView();
   if (stopping !== null) stopAllConfirmation.update(stopAllText(stopping));
   const closing = closeFinishedView();

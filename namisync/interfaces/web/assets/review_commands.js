@@ -27,7 +27,7 @@ export async function runShellAction(row, action, side) {
 }
 
 export function createReviewCommands({
-  tasks, nav, renderTasks, currentTask, taskPageShown, userGesture, observeOriginalExecution,
+  tasks, nav, renderTasks, scheduleRail, currentTask, taskPageShown, userGesture, observeOriginalExecution,
   observeSessionCommands, retryIndependentCancelOutcome,
 }) {
   function retireInventoryNavigation(review, retireAction = false) {
@@ -133,7 +133,8 @@ export function createReviewCommands({
     if (newGap) void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
     if (execution || integrity) {
       if (!immediate) {
-        scheduleAutomaticReview(task, true);
+        if (taskPageShown()) scheduleAutomaticReview(task, true);
+        else scheduleRail();
         return "scheduled";
       }
       cancelAutomaticReview(task);

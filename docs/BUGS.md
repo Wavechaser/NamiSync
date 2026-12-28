@@ -1663,13 +1663,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0499"></a>
 
-- MINOR - OPEN (2026-12-25). Rail progress paint suppression. While Settings,
-  History, Locations, Database or a new task's draft is shown, a running task's
-  card keeps its old progress, counts and time remaining until its phase or state
-  changes or something else redraws the rail. Cause: `scheduleAutomaticReview`
-  (`review_commands.js`) schedules nothing off task pages, and `acceptTaskUpdate`
-  leaves the redraw to it. Reproduced under Settings with a page probe: five
-  updates drew nothing. Noted in part at M2-A13c.
+- MINOR - FIXED (2026-12-28). Rail progress paint suppression. Active
+  cards stalled while Settings, History, Locations, Database or a draft
+  was visible. Cause: ordinary progress relied on the hidden review's
+  suspended timer. The shell now shares one 250 ms rail paint across
+  those cards. Navigation and terminal renders absorb the pending paint.
+  A shell probe checks the latest count on each page without review reads.
 
 <a id="bug-0434"></a>
 
