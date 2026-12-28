@@ -222,24 +222,26 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0491"></a>
 
-- MINOR - OPEN (2026-12-25). Plan review probe memory headroom. `plan_review_probe.mjs`
+- MINOR - OPEN (2026-12-28). Plan review probe memory headroom. `plan_review_probe.mjs`
   printed its result and then Node crashed on exit with 0xC0000409, failing one suite
   run. Under the 512 MiB job limit it recurred in 1 of 160 runs, where peaks reached
-  about 500 MB; a later nine runs peaked at 379 to 396 MB without a crash. The
-  difference and the cause are unknown. No product code is involved.
+  about 500 MB. A later nine runs peaked at 379 to 396 MB without a crash.
+  Both ordinary and sort-fixture probes passed under the same cap. They
+  require a clean exit as well as the final `ok` marker. The earlier crash
+  followed that marker, unlike the failed comparison in [BUG-0010](#bug-0010).
+  The cause remains unknown.
 
 <a id="bug-0473"></a>
 
-- MINOR - OPEN (2026-12-23). Fixed-wait session synchronization. Under machine
-  load, tests in `test_ledger_replaced.py`, `test_inventory_tasks.py` and
-  `test_execution_tasks.py` fail with "session did not reach terminal truth".
-  Cause: `_wait_terminal` in `tests/interfaces/web/_drain_fixtures.py` gave a
-  real session a fixed 5 seconds, which a loaded machine can exceed. It allows
-  60 since `f4a52aa1`. The copied-dispatcher cases in `test_inventory_tasks.py`
-  keep their own 5 and 10 second waits, so the entry stays open. No product
-  defect was found. Four runs each at `3d95b263` and with the M2-B22 command
-  line fixes gave 102 and 111 of these timeouts and no other failure; at `-n 4`
-  both `ledger_replaced` files passed. Same mechanism as [BUG-0011](#bug-0011).
+- MINOR - FIXED (2026-12-28). Fixed-wait session synchronization. Under machine
+  load, ledger replacement, Inventory and execution tests timed out while real
+  sessions queued for volume custody. `f4a52aa1` gave the shared terminal
+  waits 60 seconds. Copied Verify still used shorter independent waits for
+  admission, Gap delivery, worker release and pause. Those steps now share one
+  deadline under the same bound. Delaying lock acquisition by 11 seconds in
+  the zero-item cancel case exceeded the old 10-second wait and passed with
+  the shared deadline. Both pause points passed with resume and cancel.
+  Same test mechanism as [BUG-0011](#bug-0011).
 
 <a id="bug-0424"></a>
 
@@ -276,13 +278,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0398"></a>
 
-- MINOR - OPEN (2026-12-15). Gallery icon registry intermittent failure. One
+- MINOR - OPEN (2026-12-28). Gallery icon registry intermittent failure. One
   isolated headed run of the component gallery failed all four tests at its
   `icon_registry` measurement step (reason `icon_invariant`, an `Error`), a
-  step that runs before any presets specimen; the same tree then passed four
-  of four, and the previous gallery passed `test_sh_g_14`. Cause unknown
-  (inferred: the icon decode check); not reproduced on demand. Found during
-  M2-B13b's gallery outcome; log retained only in that session's scratch.
+  step that runs before any presets specimen. The same tree then passed four
+  of four, and the previous gallery passed `test_sh_g_14`. The step can throw
+  for an invalid or nonlocal mask URL as well as a failed image load. The
+  surviving M2-B13b record lacks the throw site. The catalog and registry checks
+  passed but cannot establish which WebView2 operation failed. Cause unknown.
 
 <a id="bug-0002"></a>
 
@@ -3155,13 +3158,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0363"></a>
 
-- MINOR - OPEN (2026-12-14). Create recovery status retention. When a New task
-  reply is delayed, the status line reads "Checking the original outcome…";
-  once the observe path finds the task and opens it, the line keeps that text
-  (still shown more than 20 s later), a direction that is no longer true.
-  Cause: `createBlankTask` writes recovery messages into the host status and
-  nothing returns it to idle when the create settles (`app.js`). Found by the
-  M2-B4 checkpoint review; present since `94daae67`, before M2-B4.
+- MINOR - FIXED (2026-12-28). Create recovery status retention. After a
+  delayed New task opened, "Checking the original outcome…" stayed visible.
+  This was the same missing settlement handling as [BUG-0429](#bug-0429).
+  Its fix in `createBlankTask` clears a notice shown by that attempt when
+  the original command settles. The task shell probe now checks the visible
+  checking message and its removal when the confirmed task opens, for
+  manual and startup creation.
 
 <a id="bug-0350"></a>
 
@@ -5216,13 +5219,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0375"></a>
 
-- MINOR - OPEN (2026-12-15). Commit token option drift. A saved
-  `verify_after_execute` change between `sync --plan-only` and `sync --commit
-  TOKEN` does not refuse the commit, which runs with the new setting; the
-  plan executed is the reviewed one, but whether it is verified afterwards is
-  not what the review showed. Cause: the token binds the plan fingerprint and
-  selection digest, and post-execution verification is outside the
-  fingerprint (`core/execution.py`). Found at M2-B12's checkpoint review.
+- MINOR - CLOSED (2026-12-28). Commit token option drift. M2-B12 reported
+  that changing the saved `verify_after_execute` setting after review
+  changed CLI verification. The report assumed CLI sync used that desktop
+  default. The CLI passes the executing command's `--verify-after-copy`
+  flag to the service. With either saved-setting change, the reviewed token
+  matched and the file copied. Only commits with the flag ran a Verify phase,
+  as specified under [Commit tokens](COMMANDLINE.md#commit-tokens).
 
 <a id="bug-0374"></a>
 
