@@ -5116,15 +5116,11 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0469"></a>
 
-- MINOR - OPEN (2026-12-23). Missing-row listing hint option omission. On a pair
-  given with `--database`, `missing acknowledge` or `restore` with a `--path`
-  that names no row prints `namisync missing list --location-id N lists its
-  missing rows` without the line saying to add the same database options. Run as
-  printed, it reads the default pair: reproduced as an unknown location, and
-  inferred, another folder's rows if that pair has the id. Cause: this refusal in
-  `_change_missing_visibility` does not print the `selected` line its other ends
-  do. Display only: nothing is changed. Older than M2-B22, whose checkpoint
-  review found it.
+- MINOR - FIXED (2026-12-28). Missing-row listing hint option omission.
+  When a path matched no row, the CLI suggested a bare list command that
+  could read the default pair or show the wrong set of rows. The hint
+  now includes the selected database options and uses `--acknowledged`
+  for restore. Both verbs were checked on a custom pair without changes.
 
 <a id="bug-0468"></a>
 
@@ -5220,13 +5216,11 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0374"></a>
 
-- MINOR - OPEN (2026-12-15). Commit token ledger-copy acceptance. A token
-  reviewed on one pair commits against a hand copy of that live ledger with a
-  new History and executes; the refusal text says another database given is
-  detected. The plan executed is the reviewed one (same fingerprint), so no
-  unreviewed work runs, but the original ledger lacks that run. Cause: a hand
-  copy keeps the ledger instance, and only `namisync backup` marks a copy
-  (`ledger-is-backup`). Found at M2-B12's checkpoint review.
+- MINOR - CLOSED (2026-12-28). Commit token ledger-copy acceptance. The CLI now states
+  the actual comparison on refusal and warns at review that a manual
+  file copy can retain the same instance. A token still binds the ledger
+  instance, plan and selection. It cannot distinguish an unmarked copy or
+  bind History. No change to identity or token format.
 
 ### Database admission presentation
 
@@ -5472,12 +5466,10 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0506"></a>
 
-- MINOR - OPEN (2026-12-26). Saved work warning omission. CLI
-  `forget --review-only` prints a token and commit directions even when
-  saved work will block that location. The review reads ledger effects
-  and advisory History availability. Only commit checks saved work
-  under the exclusive ledger claim. The token does not bypass that
-  check. The same separation applies to Purge. Traced in source.
+- MINOR - FIXED (2026-12-28). Saved work warning omission. Forget and nonempty purge
+  reviews now warn that unfinished saved tasks using the location can
+  block commit. Only commit checks saved work under the exclusive
+  claim. The review token cannot override a block.
 
 <a id="bug-0438"></a>
 
@@ -5539,12 +5531,10 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0439"></a>
 
-- MINOR - OPEN (2026-12-20). Confirmation prompt decoding omission. Standard
-  input that is closed or is not valid UTF-8 at `forget`'s or `purge`'s typed
-  confirmation ends in a traceback and exit 1 or 120 instead of an input
-  error; nothing is deleted. Cause: the prompts call `stdin.readline()`
-  unguarded. `sync`'s prompt has the same call (inferred, not run). Found by
-  M2-B3a's checkpoint review.
+- MINOR - FIXED (2026-12-28). Confirmation prompt decoding omission. The shared CLI prompt now
+  reports an input error (exit 2) if the answer cannot be read or decoded.
+  Sync, reset, prune, forget and purge all stop before confirmation.
+  End of input and other answers still decline normally.
 
 ### Launcher ingress
 

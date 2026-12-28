@@ -782,13 +782,18 @@ def test_missing_changes_refuse_unknown_paths_and_change_nothing(tmp_path: Path)
     location = str(location_id)
     before = _state(tmp_path)
 
-    code, unknown = _json(
-        "missing", "acknowledge", "--location-id", location,
-        "--path", "Sub\\b.txt", "--path", "nowhere", *databases,
-    )
-    assert code == EXIT_USAGE, unknown
-    assert (unknown["reason"], unknown["reason_detail"]) == ("input", "unknown-path")
-    assert unknown["unmatched_paths"] == ["nowhere"]
+    for action in ("acknowledge", "restore"):
+        code, unknown = _json(
+            "missing", action, "--location-id", location,
+            "--path", "Sub\\b.txt", "--path", "nowhere", *databases,
+        )
+        assert code == EXIT_USAGE, unknown
+        assert (unknown["reason"], unknown["reason_detail"]) == ("input", "unknown-path")
+        assert unknown["unmatched_paths"] == ["nowhere"]
+        assert f"namisync missing list --location-id {location}" in _texts(unknown)
+        assert ("--acknowledged" in _texts(unknown)) == (action == "restore")
+        assert f"--database '{tmp_path / 'ledger.db'}'" in _texts(unknown)
+        assert f"--history-database '{tmp_path / 'history.db'}'" in _texts(unknown)
 
     code, unsafe = _json(
         "missing", "acknowledge", "--location-id", location, "--path", "..\\x", *databases,

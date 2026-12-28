@@ -34,6 +34,22 @@ def pair(tmp_path):
     return ledger, history
 
 
+@pytest.mark.parametrize("command", [("reset", "ledger"), ("forget", "--location-id", "1"),
+                                     ("purge", "--location-id", "1")])
+@pytest.mark.parametrize("closed", [False, True])
+def test_unreadable_confirmation_preserves_ledger(tmp_path, pair, command, closed):
+    before = _dump(tmp_path)
+    instance = snapshot_ledger_instance(pair[0])
+    with io.TextIOWrapper(io.BytesIO(b"\xff\n"), encoding="utf-8") as stream:
+        if closed:
+            stream.close()
+        code, output, errors = _cli(*command, *_databases(tmp_path), stdin=stream)
+    assert f"Type '{command[0]}'" in output
+    assert code == 2 and "could not read confirmation" in errors
+    assert snapshot_ledger_instance(pair[0]) == instance
+    assert _dump(tmp_path) == before
+
+
 @pytest.mark.parametrize("role", ("ledger", "history"))
 def test_reset_round_trip(tmp_path, pair, role):
     ledger, history = pair

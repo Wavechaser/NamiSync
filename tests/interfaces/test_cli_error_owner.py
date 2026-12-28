@@ -66,6 +66,7 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ("_JsonReport.event", "(TypeError, ValueError)"): (1, "the --json writer's own event refusal"),
     ("_encodable", "UnicodeEncodeError"): (2, "output encoding of text already chosen"),
     ("_main", "SystemExit"): (1, "the parser's usage and help exits"),
+    ("_confirmed", "(OSError, ValueError)"): (1, "only reading the user's confirmation, before consent"),
     ("_run_sync", "ValueError"): (1, _ARGUMENTS),
     ("_run_sync", "(OSError, ValueError)"): (1, "writing the operations file, no service call"),
     ("_selection_request", "ValueError"): (1, _ARGUMENTS),
@@ -388,7 +389,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
         + "; ".join(f"{f} except {t} (x{n})" for (f, t), n in (broad - allowed).items())
     )
     assert not allowed - broad, f"allowlist entries no longer found: {allowed - broad}"
-    assert sum(allowed.values()) == 26  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 27  # growing it is a reviewed decision
     assert phases == _counted(PHASE_ALLOWED), (
         "a try with a broad handler covers one service effect and nothing else: "
         + "; ".join(f"{f}: {t} (x{n})" for (f, t), n in phases.items())

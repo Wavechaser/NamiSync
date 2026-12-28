@@ -176,6 +176,7 @@ def test_purge_reviews_prompts_and_commits(tmp_path: Path) -> None:
             in nothing)
     assert f"Nothing to purge in location {an_id}; nothing was deleted." in nothing
     code, empty = _json("purge", "--location-id", an_id, "--review-only", *databases)
+    assert code == EXIT_SUCCESS and "saved work" not in _texts(empty)
     code, noop = _json("purge", "--location-id", an_id, "--commit", empty["review"]["token"], *databases)
     assert (code, noop["reason"]) == (EXIT_SUCCESS, "nothing-to-do")
     code, stale = _json("purge", "--location-id", an_id, "--commit", shown["token"], *databases)

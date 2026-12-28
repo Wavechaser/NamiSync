@@ -114,6 +114,19 @@ def test_plan_only_prints_one_token_without_prompting_or_writing(
     assert not history.exists()
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_unreadable_confirmation_leaves_sync_uncommitted(tmp_path: Path, closed: bool) -> None:
+    source, target, ledger, history = _pair(tmp_path)
+    (source / "a.txt").write_text("alpha")
+    with io.TextIOWrapper(io.BytesIO(b"execute\xff\n"), encoding="utf-8") as stream:
+        if closed:
+            stream.close()
+        code, output, errors = _sync(source, target, ledger, history, stdin=stream)
+    assert "Type 'execute'" in output and code == EXIT_USAGE
+    assert "could not read confirmation" in errors
+    assert not list(target.iterdir()) and not ledger.exists() and not history.exists()
+
+
 def test_commit_with_the_reviewed_token_executes_without_prompting(
     tmp_path: Path,
 ) -> None:
@@ -231,6 +244,7 @@ def test_commit_refuses_after_the_ledger_is_replaced(tmp_path: Path) -> None:
     initialize_history(history)
     backup = backup_database_pair(ledger, history, clock=FakeClock()).backups[0].path
     _code, planned, _errors = _sync(source, target, ledger, history, "--plan-only")
+    assert "A manual file copy can retain the same ledger instance." in planned
     token = _token(planned)
     restored = restore_database_from_backup(
         ledger, history, "ledger", backup,
@@ -243,9 +257,7 @@ def test_commit_refuses_after_the_ledger_is_replaced(tmp_path: Path) -> None:
 
     assert code == EXIT_REFUSED, (output, errors)
     assert errors.startswith(
-        "Commit refused: The ledger is not the one this plan was made against "
-        "(it was restored or reset, or another database was given), so it "
-        "cannot run.\n"
+        "Commit refused: The ledger instance differs from the one reviewed, so the plan cannot run.\n"
     )
     assert list(target.iterdir()) == []
     assert _bytes(target, ledger, history) == before

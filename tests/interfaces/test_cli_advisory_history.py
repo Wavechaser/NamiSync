@@ -56,6 +56,26 @@ def _pair(tmp_path: Path) -> tuple[Path, Path, tuple[str, ...]]:
         "--database", str(ledger), "--history-database", str(history), "--location-id", "1")
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_review_warns_but_only_commit_checks_saved_work(tmp_path, monkeypatch, kind):
+    ledger, _, selected = _pair(tmp_path)
+    checked = []
+
+    def blocked(main, claim, *, location):
+        assert main == ledger and claim.held and claim.exclusive
+        checked.append(location[1])
+        return True
+
+    monkeypatch.setattr("namisync.workflows.runtime.saved_work_blocks", blocked)
+    code, review = _json(kind, *selected, "--review-only")
+    assert code == EXIT_SUCCESS and not checked
+    assert "Unfinished saved work using this location can block commit." in _texts(review)
+    code, refused = _json(kind, *selected, "--commit", review["review"]["token"])
+    assert code == EXIT_REFUSED and checked == ["photos"]
+    assert "Saved work uses location 1" in _texts(refused)
+    assert _counts(ledger) == (1, 1)
+
+
 def _counts(ledger: Path) -> tuple[int, int]:
     with closing(sqlite3.connect(ledger)) as c:
         return tuple(c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]

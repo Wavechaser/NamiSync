@@ -105,6 +105,32 @@ def test_history_refusals_use_recorders_directions(tmp_path, state, direction):
     assert (path.read_bytes() if path.exists() else None) == before
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_unreadable_confirmation_preserves_history(tmp_path, closed):
+    _seed(tmp_path)
+    with io.TextIOWrapper(io.BytesIO(b"prune\xff\n"), encoding="utf-8") as stream:
+        if closed:
+            stream.close()
+        code, output, errors = _cli("prune-history", *_databases(tmp_path), stdin=stream)
+    assert "Type 'prune'" in output
+    assert code == 2 and "could not read confirmation" in errors
+    assert _json("history", "1", *_databases(tmp_path))[1]["run"]["held_item_count"] == 1
+
+
+@pytest.mark.parametrize("answer, expected", [(b"prune\xff\n", 2), ("保留\n".encode(), 0), (b"", 0)])
+def test_piped_confirmation_distinguishes_invalid_bytes_from_decline(tmp_path, answer, expected):
+    _seed(tmp_path)
+    child = subprocess.run(
+        [sys.executable, "-m", "namisync", "prune-history", *_databases(tmp_path)],
+        cwd=tmp_path, env={**_environment(tmp_path), "PYTHONIOENCODING": "utf-8:surrogateescape"},
+        input=answer, capture_output=True, timeout=30,
+    )
+    assert b"Type 'prune'" in child.stdout
+    assert child.returncode == expected, child.stderr
+    assert (b"could not read confirmation" in child.stderr) == (expected == 2)
+    assert _json("history", "1", *_databases(tmp_path))[1]["run"]["held_item_count"] == 1
+
+
 def test_no_consent_or_history_in_use_leaves_everything_held(tmp_path):
     _seed(tmp_path)
     args = ("prune-history", *_databases(tmp_path))

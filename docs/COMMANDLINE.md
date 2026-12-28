@@ -283,7 +283,10 @@ commit it, and exits `0` without prompting or reading standard input. Anything
 with shell access may commit; NamiSync is not a barrier against file operations
 other tools can perform anyway, but a plan must still be reviewed, by a person
 or an agent. `sync --commit TOKEN` plans again and prints the review as without
-it. It executes only when the token's ledger instance, plan fingerprint and
+it. Use the same ledger for both commands. When a ledger exists, the review
+reminds you that a manual file copy can retain the same instance. A token
+does not identify a particular file or History. The command executes only
+when the token's ledger instance, plan fingerprint and
 selection digest, compared in that order by the workflow, all match the plan
 made now: it then prints `Commit token matches this plan and selection;
 executing N reviewed operation(s).` and continues as a typed `execute` does,
@@ -294,9 +297,9 @@ execution session, changes no ledger or History content (opening the pair
 beforehand migrates or completes it as every `sync` does), and names the first
 difference:
 
-- the ledger: `Commit refused: The ledger is not the one this plan was made
-  against (it was restored or reset, or another database was given), so it
-  cannot run.`, or, for a plan reviewed before any ledger existed, `Commit
+- the ledger: `Commit refused: The ledger instance differs from the one
+  reviewed, so the plan cannot run.`, or, for a plan reviewed before any
+  ledger existed, `Commit
   refused: No ledger existed when this plan was reviewed, and one exists now,
   so it cannot run.`;
 - the plan: `Commit refused: The plan changed since it was reviewed, or its
@@ -917,6 +920,9 @@ service, renders and maps exits; the owners are the desktop's.
 - Forget and Purge share command admission and confirmation. Each accepts
   only its own review token and applies its own transaction. Even an empty
   Purge must validate a supplied token before reporting nothing to do.
+  When there is work to commit, `--review-only` warns that unfinished
+  saved tasks using this location can block it. Only commit checks for saved
+  work while holding the exclusive ledger claim.
 - `forget --location-id ID` removes one location and everything the ledger
   knows about it: its inventory rows, the sync pairings (active and removed)
   that use it with their file correspondence, and the location itself; run
@@ -1002,7 +1008,9 @@ service, renders and maps exits; the owners are the desktop's.
   without it, exits `2`.
 - `missing list --location-id ID` prints the location's missing rows that are
   not acknowledged, with when each went missing; `--acknowledged` prints the
-  acknowledged ones instead.
+  acknowledged ones instead. When a path matches no row, the hint for
+  `missing restore` includes this option. Both visibility commands remind
+  you to use the selected databases for the listing.
 - `missing acknowledge` hides missing rows from the default view and `missing
   restore` shows acknowledged ones again. Only visibility changes: evidence is
   kept, and restore copies no file back. As in the desktop's inventory review,
@@ -1128,6 +1136,11 @@ Human output goes to stdout/stderr with actionable reasons and no ambiguous
 green-success wording. With `--json` the same exit codes come with one
 versioned result object on stdout and events on stderr ([Machine
 Output](#machine-output)).
+
+At a typed confirmation prompt, Enter, end of input or any answer other
+than the requested word declines the action (`0`). If the input stream
+is unavailable or the answer cannot be read or decoded, the CLI reports
+an input error (`2`) without authorizing the action.
 
 Implemented exit categories:
 

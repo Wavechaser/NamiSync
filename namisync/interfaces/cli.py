@@ -1297,6 +1297,9 @@ def _run_sync(
             token = service.issue_commit_token(plan_session.request_id)
             _record("token", token.encode())
             print(f"Commit token: {token.encode()}", file=stdout)
+            if token.ledger_instance_id is not None:
+                print("Use the same ledger. A manual file copy can retain the same ledger instance.",
+                      file=stdout)
             print(
                 "To execute this exact plan, run the same sync command with "
                 "--commit and this token in place of --plan-only.",
@@ -1305,16 +1308,15 @@ def _run_sync(
             return EXIT_SUCCESS
         if expected_token is None:
             prompt = (
-                "Type 'execute' to acknowledge this irreversible risk and commit "
-                "the exact plan, or press Enter to leave it uncommitted: "
+                "to acknowledge this irreversible risk and commit "
+                "the exact plan, or press Enter to leave it uncommitted"
                 if irreversible_updates
-                else "Type 'execute' to commit this exact plan, or press Enter "
-                "to leave it uncommitted: "
+                else "to commit this exact plan, or press Enter to leave it uncommitted"
             )
-            print(prompt, end="", file=stdout)
-            stdout.flush()
-            confirmation = stdin.readline().strip()
-            if confirmation != "execute":
+            confirmed = _confirmed("execute", prompt, stdin, stdout, stderr)
+            if confirmed is None:
+                return EXIT_USAGE
+            if not confirmed:
                 print("Plan left uncommitted; no files or ledger configuration changed.", file=stdout)
                 return EXIT_SUCCESS
 
@@ -2649,10 +2651,24 @@ def _review_input_error(namespace: argparse.Namespace, command: str, stderr: Tex
     return None
 
 
-def _confirmed(kind: str, prompt: str, stdin: TextIO, stdout: TextIO) -> bool:
+def _confirmed(
+    kind: str, prompt: str, stdin: TextIO | None, stdout: TextIO, stderr: TextIO,
+) -> bool | None:
+    """A matching answer confirms, any other line or EOF declines, None means a read error."""
     print(f"Type '{kind}' {prompt}: ", end="", file=stdout)
     stdout.flush()
-    return stdin.readline().strip() == kind
+    if stdin is not None:
+        try:
+            answer = stdin.readline()
+        except (OSError, ValueError):
+            pass
+        else:
+            # Redirected stdin can preserve undecodable bytes as surrogates.
+            if not re.search(r"[\ud800-\udfff]", answer):
+                return answer.strip() == kind
+    print("Input error: could not read confirmation from standard input. "
+          "Run the command again with readable input.", file=stderr)
+    return None
 
 
 def _prune_preparation_failed(error: BaseException, stderr: TextIO) -> int:
@@ -2716,7 +2732,10 @@ def _review_prune(namespace, service, days, command, stdin, stdout, stderr) -> s
         token = namespace.commit
         if token is None:
             action = "compact History" if empty else "remove these details"
-            if not _confirmed("prune", f"to {action}, or press Enter to cancel", stdin, stdout):
+            confirmed = _confirmed("prune", f"to {action}, or press Enter to cancel", stdin, stdout, stderr)
+            if confirmed is None:
+                return EXIT_USAGE
+            if not confirmed:
                 print("Nothing was changed.", file=stdout)
                 return EXIT_SUCCESS
             token = review.token
@@ -2866,6 +2885,8 @@ def _run_location_maintenance(
         if namespace.review_only:
             print(f"{title} token: {review.token}", file=stdout)
             if not purge or review.rows:
+                print("Unfinished saved work using this location can block commit. "
+                      "If blocked, check the task in the desktop app.", file=stdout)
                 what = "these rows" if purge else "this"
                 print(
                     f"To {kind} exactly {what}, run namisync {kind} --location-id "
@@ -2881,7 +2902,10 @@ def _run_location_maintenance(
         if token is None:
             what = f"these {review.rows:,} row(s)" if purge else f"location {location_id}"
             prompt = f"to remove {what} from the ledger, or press Enter to keep {'them' if purge else 'it'}"
-            if not _confirmed(kind, prompt, stdin, stdout):
+            confirmed = _confirmed(kind, prompt, stdin, stdout, stderr)
+            if confirmed is None:
+                return EXIT_USAGE
+            if not confirmed:
                 subject = "Rows of location" if purge else "Location"
                 print(f"{subject} {location_id} kept; nothing was deleted.", file=stdout)
                 return EXIT_SUCCESS
@@ -3199,11 +3223,14 @@ def _change_missing_visibility(
                 + ".",
                 file=stderr,
             )
+            option = " --acknowledged" if action == "restore" else ""
             print(
-                f"namisync missing list --location-id {location_id} lists its missing "
-                f"rows. {nothing}",
+                f"namisync missing list --location-id {location_id}{option} lists the "
+                f"missing rows you can {verb}. {nothing}",
                 file=stderr,
             )
+            if selected is not None:
+                print(selected(stderr), file=stderr)
             _record("unmatched_paths", scope.unmatched_paths)
             _reason("input", "unknown-path")
             return EXIT_USAGE
@@ -3519,7 +3546,9 @@ def _database_refusal(
     return EXIT_REFUSED
 
 
-def _confirm_reset(review, namespace, stdin: TextIO, stdout: TextIO, command: str) -> str | None:
+def _confirm_reset(
+    review, namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO, command: str,
+) -> str | int:
     _record("review", review)
     role, counts = review.role, review.counts
     print(f"Reset the {role} database at {_safe(review.path)} ({review.state}).", file=stdout)
@@ -3549,13 +3578,17 @@ def _confirm_reset(review, namespace, stdin: TextIO, stdout: TextIO, command: st
     if namespace.review_only:
         print(f"Reset token: {review.token}", file=stdout)
         print(f"To reset exactly this database, run {command} --commit {review.token}", file=stdout)
-        return None
+        return EXIT_SUCCESS
     if namespace.commit is not None:
         return namespace.commit
-    if _confirmed("reset", f"to start the {role} afresh, or press Enter to keep it", stdin, stdout):
+    confirmed = _confirmed("reset", f"to start the {role} afresh, or press Enter to keep it",
+                           stdin, stdout, stderr)
+    if confirmed is None:
+        return EXIT_USAGE
+    if confirmed:
         return review.token
     print(f"The {role} database was kept. Nothing was reset.", file=stdout)
-    return None
+    return EXIT_SUCCESS
 
 
 def _run_maintenance(
@@ -3660,15 +3693,20 @@ def _run_maintenance(
                     service.backup_databases(), stdout, stderr, selected=selected,
                 )
             if command == "reset":
+                reset_exit = EXIT_SUCCESS
+
                 def confirm(review):
-                    nonlocal reset_confirmed
-                    token = _confirm_reset(review, namespace, stdin, stdout, reset_line)
-                    reset_confirmed = token is not None
+                    nonlocal reset_confirmed, reset_exit
+                    token = _confirm_reset(review, namespace, stdin, stdout, stderr, reset_line)
+                    if type(token) is int:
+                        reset_exit = token
+                        return None
+                    reset_confirmed = True
                     return token
 
                 result = service.reset_database(namespace.role, confirm)
                 if result is None:
-                    return EXIT_SUCCESS
+                    return reset_exit
                 return _render_replacement(result, "reset", stdout, stderr, selected=selected)
             return _render_restore(
                 service.restore_database(namespace.role, namespace.backup),
@@ -4717,8 +4755,7 @@ def _render_commit_mismatch(
             "No ledger existed when this plan was reviewed, and one exists now, "
             "so it cannot run."
             if reviewed.ledger_instance_id is None
-            else "The ledger is not the one this plan was made against (it was "
-            "restored or reset, or another database was given), so it cannot run."
+            else "The ledger instance differs from the one reviewed, so the plan cannot run."
         )
     elif mismatch.difference is CommitMismatch.PLAN_FINGERPRINT:
         text = (
