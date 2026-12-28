@@ -24,7 +24,8 @@ globalThis.dataProbe = {
 const modules = await assetModules(process.argv[2], {
   "bridge.js": `
     const call = (name) => (...args) => globalThis.dataProbe.call(name, args);
-    export const listLocations = (after, delay, query) => call("list")(after, delay, ...(query ? [query] : []));
+    export const listLocations = (after, instance, delay, query) =>
+      call("list")(after, ...(instance !== null ? [instance] : []), delay, ...(query ? [query] : []));
     export const readLocationCounts = call("counts");
     export const MAX_KEEP_DAYS = 18250;
     export const readPruneDays = async () => ({ all_details_days: 30, changes_days: 365 });
@@ -74,7 +75,9 @@ const located = (id, text = `E:\\Folder ${id}`, patch = {}) => ({
   location_id: String(id), text, volume_label: "Archive", volume_serial: "5E36F328",
   last_recorded_at: "2026-12-01T10:00:00Z", ...patch,
 });
-const listed = (locations, next = null) => ({ state: "listed", reason: null, page: { locations, next_after: next } });
+const INSTANCE = "b".repeat(32);
+const listed = (locations, next = null, ledger_instance = INSTANCE) =>
+  ({ state: "listed", reason: null, page: { locations, next_after: next, ledger_instance } });
 const fullPage = (first, next) => listed(Array.from({ length: 32 }, (_, index) => located(first + index)), next);
 const counted = (patch = {}) => ({ state: "counted", reason: null, counts: {
   rows: 1200, verified: 1000, unverified: 150, modified: 30, mismatched: 20, missing: 4, acknowledged: 7, mappings: 2, ...patch,
@@ -261,19 +264,19 @@ const cases = {
 
     await answer("list", fullPage(1, "32"));
     assert.equal(view.rows().length, 32);
-    assert.deepEqual(sent(), [["counts", "1"]], "one location is counted at a time");
+    assert.deepEqual(sent(), [["counts", "1", INSTANCE]], "one location is counted at a time");
     assert.deepEqual(view.cells(), ["E:\\Folder 1", "Archive 5E36F328", "2026-12-01 10:00", "…", "…", "…"]);
     assert.equal(view.place(), "No location selected");
     assert.deepEqual(view.offered(), [false, false]);
     await answer("counts", counted());
     assert.deepEqual(view.cells().slice(3), ["1,200", "4", "7"]);
-    assert.deepEqual(sent(), [["counts", "2"]]);
+    assert.deepEqual(sent(), [["counts", "2", INSTANCE]]);
     // The selected location is counted before the ones above it.
     view.select(20);
     assert.equal(view.place(), "E:\\Folder 21");
     assert.equal(view.counts().Rows, "…");
     await answer("counts", counted());
-    assert.deepEqual(sent(), [["counts", "21"]]);
+    assert.deepEqual(sent(), [["counts", "21", INSTANCE]]);
     await answer("counts", counted({ mappings: 0 }));
     assert.deepEqual(view.counts(), { Rows: "1,200", Verified: "1,000", Unverified: "150", Modified: "30", Mismatch: "20",
       Missing: "4", Acknowledged: "7", "Sync pairings": "0" });
@@ -285,10 +288,10 @@ const cases = {
     assert.deepEqual([view.button("Previous").disabled, view.button("Next").disabled], [true, false]);
     view.button("Next").click();
     view.button("Next").click();
-    assert.deepEqual(sent(), [["list", "32"]], "one page at a time, by the reader's cursor");
+    assert.deepEqual(sent(), [["list", "32", INSTANCE]], "one page at a time, by the reader's cursor");
     left.resolve(counted());
     await flush();
-    assert.deepEqual(sent(), [["list", "32"]], "a page left is counted no further");
+    assert.deepEqual(sent(), [["list", "32", INSTANCE]], "a page left is counted no further");
     await answer("list", listed([located(33, "F:\\Last", { volume_label: null })]));
     assert.deepEqual(view.cells(), ["F:\\Last", "5E36F328", "2026-12-01 10:00", "…", "…", "…"]);
     assert.equal(view.place(), "No location selected", "a selection never moves to another location");
@@ -327,7 +330,7 @@ const cases = {
     view.select();
     const late = take("counts");
     view.button("Next").click();
-    assert.deepEqual(sent(), [["list", "72", "vol:Archive"]]);
+    assert.deepEqual(sent(), [["list", "72", INSTANCE, "vol:Archive"]]);
     const next = take("list");
     field.value = "path:Other";
     field.dispatch("input");
@@ -377,7 +380,7 @@ const cases = {
     await answer("list", listed([located(1), located(2)], "2"));
     const counts = take("counts");
     view.button("Next").click();
-    assert.deepEqual(sent(), [["list", "2"]]);
+    assert.deepEqual(sent(), [["list", "2", INSTANCE]]);
     await answer("list", listed([located(3)]));
     counts.resolve(counted());
     await flush();
@@ -388,6 +391,44 @@ const cases = {
     assert.equal(view.model.list.rows[0].state, "reading", "a reply for a page left is dropped");
     await view.enter();
     assert.deepEqual(sent(), [["list", null]], "returning reads the first page afresh");
+  },
+
+  async replaced() {
+    const fresh = "c".repeat(32);
+    const replaced = { state: "replaced", reason: null };
+    for (const step of ["list", "counts"]) {
+      calls.length = 0;
+      const view = dataApp();
+      await view.enter();
+      await answer("list", fullPage(1, "32"));
+      view.select();
+      const late = take("counts");
+      view.button("Next").click();
+      if (step === "list") {
+        await fail("list");
+        view.button("Refresh").click();
+        assert.deepEqual(await answer("list", { ...replaced, page: null }), ["32", INSTANCE]);
+      } else {
+        await answer("list", listed([located(33), located(34)]));
+        view.select();
+        assert.deepEqual(await answer("counts", { ...replaced, counts: null }), ["33", INSTANCE]);
+      }
+      assert.match(view.message(), /ledger was replaced.*Refresh/);
+      assert.deepEqual([view.rows(), view.model.selected, view.model.list.previous, view.model.list.next], [[], null, false, false]);
+      assert.deepEqual(sent(), [], "a mismatch stops reading the old list");
+      view.button("Refresh").click();
+      assert.deepEqual(await answer("list", listed([located(1, "Restored")], null, fresh)), [null]);
+      assert.deepEqual(await answer("counts", counted()), ["1", fresh]);
+      late.resolve({ ...replaced, counts: null });
+      await flush();
+      assert.equal(view.cells()[0], "Restored", "a stale mismatch cannot clear a fresh list");
+      assert.equal(view.model.selected, null);
+    }
+    const view = await onePage();
+    view.button("Refresh").click();
+    await answer("list", listed([located(1, "Other")], null, fresh));
+    assert.equal(view.model.selected, null, "a fresh list cannot inherit a selection by a reused id");
+    await answer("counts", counted());
   },
 
   // Each way the ledger may not answer, and a location that is gone.
@@ -473,7 +514,7 @@ const cases = {
     assert.ok(view.notice()[1].endsWith("Still working; a large location can take several seconds."));
     await answer("commit purge", done(7));
     assert.deepEqual(view.notice(), ["done", "Purged 7 rows from E:\\Folder 1. History recorded the run."]);
-    assert.deepEqual(sent(), [["counts", "1"]], "the purged location is counted again");
+    assert.deepEqual(sent(), [["counts", "1", INSTANCE]], "the purged location is counted again");
     await answer("counts", counted({ rows: 1193, unverified: 143, acknowledged: 0 }));
     assert.deepEqual(view.cells().slice(3), ["1,193", "4", "0"]);
 
@@ -495,7 +536,7 @@ const cases = {
     assert.equal(view.dialogs.length, 2);
     assert.deepEqual(view.notice(), ["done",
       "Nothing to purge in E:\\Folder 2: Inventory shows no acknowledged-missing row there."]);
-    assert.deepEqual(sent(), [["counts", "2"]]);
+    assert.deepEqual(sent(), [["counts", "2", INSTANCE]]);
   },
 
   async forget() {
@@ -658,7 +699,7 @@ const cases = {
       assert.deepEqual(sent(), [], "one count at a time");
       before.resolve(counted());
       await flush();
-      assert.deepEqual(sent(), [["counts", "1"]], "the location is counted again");
+      assert.deepEqual(sent(), [["counts", "1", INSTANCE]], "the location is counted again");
       assert.equal(view.counts().Acknowledged, "…", "the older count never shows");
       await answer("counts", fresh);
       assert.deepEqual([view.counts().Rows, view.counts().Acknowledged], ["1,193", "0"]);
@@ -682,7 +723,7 @@ const cases = {
     await answer("commit purge", done(7));
     before.resolve(counted());
     await flush();
-    assert.deepEqual([sent(), view.counts().Acknowledged], [[["counts", "1"]], "…"]);
+    assert.deepEqual([sent(), view.counts().Acknowledged], [[["counts", "1", INSTANCE]], "…"]);
     await answer("counts", counted({ rows: 1193, unverified: 143, acknowledged: 0 }));
     assert.equal(view.counts().Acknowledged, "0");
   },

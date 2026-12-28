@@ -377,6 +377,10 @@ class TaskAuthority(Protocol):
         self, run_token: str, expected: str | None, note: str | None,
     ) -> HistoryNoteSaveView: ...
 
+    def read_ledger_instance(self) -> str: ...
+
+    def require_ledger_instance(self, expected: str) -> None: ...
+
     def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
 
     def read_location_counts(self, location_id: int) -> LocationCountsView | None: ...
@@ -979,6 +983,13 @@ class _SaveHistoryNotePayload:
 class _ListLocationsPayload:
     after: int | None
     query: str
+    ledger_instance: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _LocationCountsPayload:
+    location_id: int
+    ledger_instance: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1463,12 +1474,18 @@ def production_command_specs(
             raise TypeError("list_locations received an unvalidated payload")
 
         def read() -> tuple[str, object]:
+            instance = payload.ledger_instance or registry.read_ledger_instance()
             page = registry.list_locations(after=payload.after, query=payload.query)
+            try:
+                registry.require_ledger_instance(instance)
+            except RememberedLocationReplaced:
+                return "replaced", None
             if type(page) is not LedgerLocationPageView:
                 raise RuntimeError("ledger service returned invalid data")
             shown = page.locations[:_LOCATION_PAGE_SIZE]
             more = len(page.locations) > len(shown) or page.next_after is not None
             return "listed", {
+                "ledger_instance": instance,
                 "locations": [
                     {
                         "location_id": str(location.location_id),
@@ -1489,11 +1506,15 @@ def production_command_specs(
         return _read_database(read, "page", ledger=True)
 
     def read_location_counts(payload: object) -> object:
-        if type(payload) is not _LocationPayload:
+        if type(payload) is not _LocationCountsPayload:
             raise TypeError("read_location_counts received an unvalidated payload")
 
         def read() -> tuple[str, object]:
             counts = registry.read_location_counts(payload.location_id)
+            try:
+                registry.require_ledger_instance(payload.ledger_instance)
+            except RememberedLocationReplaced:
+                return "replaced", None
             if counts is None:
                 return "gone", None
             if type(counts) is not LocationCountsView:
@@ -2661,7 +2682,7 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
             ),
             "read_location_counts": CommandSpec(
-                validate_payload=_validate_location("read_location_counts"),
+                validate_payload=_validate_location_counts,
                 handler=read_location_counts,
                 access=CommandAccess.READ_ONLY,
                 command_id=FieldRequirement.FORBIDDEN,
@@ -3827,13 +3848,33 @@ def _search_query(value: object, command: str) -> str:
     raise CommandPayloadError(f"{command} payload is invalid")
 
 
+def _ledger_instance(value: object, command: str) -> str:
+    if type(value) is not str or _OPAQUE_ID.fullmatch(value) is None:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return value
+
+
 def _validate_list_locations(value: object) -> _ListLocationsPayload:
     command = "list_locations"
-    if type(value) is not dict or set(value) not in ({"after"}, {"after", "query"}):
+    if type(value) is not dict or "after" not in value:
         raise CommandPayloadError(f"{command} payload is invalid")
     after = value["after"]
+    keys = {"after"} if after is None else {"after", "ledger_instance"}
+    if set(value) - {"query"} != keys:
+        raise CommandPayloadError(f"{command} payload is invalid")
     query = _search_query(value.get("query", ""), command)
-    return _ListLocationsPayload(None if after is None else _location_id(after, command), query)
+    if after is None:
+        return _ListLocationsPayload(None, query, None)
+    return _ListLocationsPayload(_location_id(after, command), query, _ledger_instance(value["ledger_instance"], command))
+
+
+def _validate_location_counts(value: object) -> _LocationCountsPayload:
+    command = "read_location_counts"
+    if type(value) is not dict or set(value) != {"location_id", "ledger_instance"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _LocationCountsPayload(
+        _location_id(value["location_id"], command), _ledger_instance(value["ledger_instance"], command),
+    )
 
 
 def _validate_location(command: str) -> Callable[[object], _LocationPayload]:

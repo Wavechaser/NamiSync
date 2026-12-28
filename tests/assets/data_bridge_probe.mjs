@@ -101,13 +101,22 @@ await accepts(() => bridge.reviewRestore("ledger", archive),
   {state: "reviewed", review: {...replies.reviewed.review, archive: true, name: archive}},
   "review_restore", {role: "ledger", backup: archive});
 const id = location;
+const instance = replies.list.page.ledger_instance;
+const old = "a".repeat(32);
 await accepts(() => bridge.listLocations(), replies.list, "list_locations", { after: null });
-await accepts(() => bridge.listLocations("32"), replies.last, "list_locations", { after: "32" });
-await accepts(() => bridge.listLocations("32", null, "path:%_"), replies.last, "list_locations",
-  { after: "32", query: "path:%_" });
-assert.throws(() => bridge.listLocations(null, null, "é".repeat(32769)), RangeError);
-await accepts(() => bridge.readLocationCounts(id), replies.counts, "read_location_counts", { location_id: id });
-await accepts(() => bridge.readLocationCounts(id), replies.gone, "read_location_counts", { location_id: id });
+await accepts(() => bridge.listLocations("32", instance), replies.last, "list_locations",
+  { after: "32", ledger_instance: instance });
+await accepts(() => bridge.listLocations("32", instance, null, "path:%_"), replies.last, "list_locations",
+  { after: "32", ledger_instance: instance, query: "path:%_" });
+assert.throws(() => bridge.listLocations(null, null, null, "é".repeat(32769)), RangeError);
+for (const reply of [replies.counts, replies.gone]) {
+  await accepts(() => bridge.readLocationCounts(id, instance), reply, "read_location_counts",
+    { location_id: id, ledger_instance: instance });
+}
+await accepts(() => bridge.readLocationCounts(id, old), replies.oldCounts, "read_location_counts",
+  { location_id: id, ledger_instance: old });
+await accepts(() => bridge.listLocations("32", old), replies.oldPage, "list_locations",
+  { after: "32", ledger_instance: old });
 await accepts(() => bridge.reviewPurge(id), replies.purge, "review_purge", { location_id: id });
 await accepts(() => bridge.reviewForget(id), replies.forget, "review_forget", { location_id: id });
 await accepts(() => bridge.commitPurge(id, token), replies.purged, "commit_purge", { location_id: id, token });
@@ -120,8 +129,8 @@ for (const history of ["partial", "not-recorded"]) {
 }
 await accepts(() => bridge.listDatabaseLeftovers(), replies.files, "list_database_leftovers", {});
 for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
-  await accepts(() => bridge.readLocationCounts(id), { state: "unreadable", reason, counts: null },
-    "read_location_counts", { location_id: id });
+  await accepts(() => bridge.readLocationCounts(id, instance), { state: "unreadable", reason, counts: null },
+    "read_location_counts", { location_id: id, ledger_instance: instance });
 }
 
 // Its databases (M2-B3b).
@@ -186,6 +195,9 @@ await refuses(() => bridge.restoreDatabase("ledger", name), replies.restored, {
   "a reason of another form": (value) => { value.reason = "C:\\x"; },
 });
 await refuses(() => bridge.listLocations(), replies.list, {
+  "missing instance": (value) => { delete value.page.ledger_instance; },
+  "invalid instance": (value) => { value.page.ledger_instance = "A".repeat(32); },
+  "replaced with a page": (value) => { value.state = "replaced"; },
   "another field": (value) => { value.page.total = 33; },
   "a location out of order": (value) => { value.page.locations.reverse(); },
   "a repeated location": (value) => { value.page.locations[1] = value.page.locations[0]; },
@@ -196,8 +208,10 @@ await refuses(() => bridge.listLocations(), replies.list, {
   "an unreadable page that lists": (value) => { value.state = "unreadable"; value.reason = "busy"; },
   "an unknown reason": (value) => { Object.assign(value, { state: "unreadable", reason: "busy!", page: null }); },
 });
-await refuses(() => bridge.listLocations("33"), replies.last, { "a location before the cursor": () => {} });
-await refuses(() => bridge.readLocationCounts(id), replies.counts, {
+await refuses(() => bridge.listLocations("33", instance), replies.last, { "a location before the cursor": () => {} });
+await refuses(() => bridge.listLocations("32", old), replies.last, { "another ledger's page": () => {} });
+await refuses(() => bridge.readLocationCounts(id, instance), replies.counts, {
+  "replaced with counts": (value) => { value.state = "replaced"; },
   "states that do not add up": (value) => { value.counts.verified += 1; },
   "more missing than rows": (value) => { value.counts.missing = value.counts.rows; },
   "a negative count": (value) => { value.counts.mappings = -1; },
@@ -257,13 +271,18 @@ for (const call of [bridge.savePruneDays, bridge.reviewPrune]) {
 assert.throws(() => bridge.commitPrune("short"), TypeError);
 assert.throws(() => bridge.restoreDatabase("ledger", "../" + archive), TypeError);
 for (const bad of [null, undefined, 1, "", "0", "01", "-1", "1 ", "9".repeat(20), "E:\\Photos"]) {
-  for (const call of [bridge.readLocationCounts, bridge.reviewPurge, bridge.reviewForget]) {
+  assert.throws(() => bridge.readLocationCounts(bad, instance), TypeError);
+  for (const call of [bridge.reviewPurge, bridge.reviewForget]) {
     assert.throws(() => call(bad), TypeError);
   }
   assert.throws(() => bridge.commitPurge(bad, token), TypeError);
-  if (bad !== null && bad !== undefined) assert.throws(() => bridge.listLocations(bad), TypeError);
+  assert.throws(() => bridge.listLocations(bad, instance), TypeError);
 }
+assert.throws(() => bridge.listLocations(id), TypeError);
+assert.throws(() => bridge.readLocationCounts(id), TypeError);
 for (const bad of [null, "", "a".repeat(31), "A".repeat(32), 1]) {
+  assert.throws(() => bridge.listLocations(id, bad), TypeError);
+  assert.throws(() => bridge.readLocationCounts(id, bad), TypeError);
   assert.throws(() => bridge.deleteDatabaseFile("ledger", bad), TypeError);
   for (const call of [bridge.commitPurge, bridge.commitForget]) assert.throws(() => call(id, bad), TypeError);
 }

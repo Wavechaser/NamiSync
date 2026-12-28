@@ -1184,6 +1184,12 @@ class TaskRegistry:
     # The Data page's reads and its forget and purge (M2-B3a) are not
     # task-bound: the service checks the window's tasks itself.
 
+    def read_ledger_instance(self):
+        return self._lifecycle.read_ledger_instance()
+
+    def require_ledger_instance(self, expected):
+        self._lifecycle.require_ledger_instance(expected)
+
     def list_locations(self, *, after, query=""):
         return self._lifecycle.list_locations(after=after, query=query)
 

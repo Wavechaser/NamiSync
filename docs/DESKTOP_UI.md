@@ -2335,7 +2335,10 @@ Mismatch, Missing, Acknowledged and Sync pairings, in Inventory's own states
 (Modified and Mismatch are the stale ones; there is no age rule). Last recorded is
 when an inventory or a sync last recorded the location, as its tooltip says. A
 location the ledger no longer holds reads "Gone (was E:\Photos)", never another
-place, and offers no action.
+place, and offers no action. If a page or count read detects ledger
+replacement, Locations clears the rows, selection and paging history.
+Refresh then reads the first matching page. A new list from a different
+ledger never inherits the old selection, even when a location id repeats.
 
 Purge and Forget act on the selected location in one shape: a review, one
 confirmation, then a commit carrying the review's token. The confirmation is the

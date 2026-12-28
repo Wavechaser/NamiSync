@@ -177,9 +177,13 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
         first = _call(dispatcher, "list_locations", {"after": None})
+        instance = first["page"]["ledger_instance"]
+        assert instance == service.read_ledger_instance()
         matched = _call(dispatcher, "list_locations", {"after": None, "query": "Folder"})["page"]
         assert matched["next_after"] == str(ids[31])
-        tail = _call(dispatcher, "list_locations", {"after": matched["next_after"], "query": "Folder"})["page"]
+        tail = _call(dispatcher, "list_locations", {
+            "after": matched["next_after"], "query": "Folder", "ledger_instance": matched["ledger_instance"],
+        })["page"]
         assert [row["location_id"] for row in tail["locations"]] == [str(ids[32])]
         assert tail["next_after"] is None
         [match] = _call(dispatcher, "list_locations", {"after": None, "query": "photos"})["page"]["locations"]
@@ -187,7 +191,8 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
         assert (first["state"], first["reason"]) == ("listed", None)
         assert [row["location_id"] for row in first["page"]["locations"]] == [str(i) for i in ids[:32]]
         assert first["page"]["next_after"] == str(ids[31])
-        second = _call(dispatcher, "list_locations", {"after": first["page"]["next_after"]})
+        second = _call(dispatcher, "list_locations", {"after": first["page"]["next_after"], "ledger_instance": instance})
+        assert second["page"]["ledger_instance"] == instance
         assert second["page"]["next_after"] is None
         assert [row["text"] for row in second["page"]["locations"]][0] == "E:\\Folder 32"
         row = second["page"]["locations"][1]
@@ -200,7 +205,7 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
             for command in ("review_purge", "review_forget"):
                 review = _on(dispatcher, command, int(listed["location_id"]))["review"]
                 assert review["text"] == listed["text"]
-        assert _on(dispatcher, "read_location_counts", photos) == {
+        assert _on(dispatcher, "read_location_counts", photos, ledger_instance=instance) == {
             "state": "counted", "reason": None, "counts": {
                 "rows": 5, "verified": 0, "unverified": 5, "modified": 0, "mismatched": 0,
                 "missing": 0, "acknowledged": 2, "mappings": 0,
@@ -210,7 +215,58 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
         for command, field in (
             ("read_location_counts", "counts"), ("review_purge", "review"), ("review_forget", "review"),
         ):
-            assert _on(dispatcher, command, 9_999) == {"state": "gone", "reason": None, field: None}
+            more = {"ledger_instance": instance} if field == "counts" else {}
+            assert _on(dispatcher, command, 9_999, **more) == {"state": "gone", "reason": None, field: None}
+
+
+def test_restore_reusing_a_location_id_invalidates_counts_and_cursor(tmp_path: Path) -> None:
+    service, ledger, _ = _open_pair(tmp_path)
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        location = _location(ledger, "Restored", present=3)
+        assert _call(dispatcher, "backup_databases", {})["state"] == "done"
+        [backup] = _backups(dispatcher, "ledger")
+        with closing(sqlite3.connect(ledger)) as db, db:
+            db.execute("UPDATE locations SET volume_relative_path='Other', volume_relative_path_key='OTHER'")
+            db.execute("DELETE FROM inventory")
+        for i in range(32):
+            _location(ledger, f"Folder {i}")
+        first = _call(dispatcher, "list_locations", {"after": None})["page"]
+        previous = first["ledger_instance"]
+        assert first["locations"][0]["text"] == r"E:\Other" and first["next_after"] == "32"
+        assert _on(dispatcher, "read_location_counts", location, ledger_instance=previous)["counts"]["rows"] == 0
+        assert _restore(dispatcher, "ledger", backup)["state"] == "done"
+
+        for old_id in (location, 33):
+            assert _on(dispatcher, "read_location_counts", old_id, ledger_instance=previous) == {
+                "state": "replaced", "reason": None, "counts": None}
+        assert _call(dispatcher, "list_locations", {"after": first["next_after"], "ledger_instance": previous}) == {
+            "state": "replaced", "reason": None, "page": None}
+        fresh = _call(dispatcher, "list_locations", {"after": None})["page"]
+        assert fresh["ledger_instance"] != previous
+        assert fresh["locations"][0]["text"] == r"E:\Restored"
+        assert _on(dispatcher, "read_location_counts", location, ledger_instance=fresh["ledger_instance"])[
+            "counts"]["rows"] == 3
+
+
+@pytest.mark.parametrize(("command", "field"), [("list_locations", "page"), ("read_location_counts", "counts")])
+def test_ledger_replaced_during_location_read(tmp_path: Path, monkeypatch, command, field) -> None:
+    ledger, history = _databases(tmp_path)
+    location = _location(ledger, "Photos", present=1)
+    with NamiSyncService(ledger, history) as service:
+        registry = TaskRegistry(service)
+        dispatcher = _dispatcher(registry)
+        payload = {"after": None} if field == "page" else {
+            "location_id": str(location), "ledger_instance": service.read_ledger_instance()}
+        read = getattr(registry, command)
+
+        def replace_during_read(*args, **kwargs):
+            result = read(*args, **kwargs)
+            replace_ledger_instance(ledger)
+            return result
+
+        monkeypatch.setattr(registry, command, replace_during_read)
+        assert _call(dispatcher, command, payload) == {"state": "replaced", "reason": None, field: None}
 
 
 def test_purge_and_forget_commit_only_what_was_reviewed(tmp_path: Path) -> None:
@@ -968,6 +1024,10 @@ class _Registry:
         self.calls: list[tuple[object, ...]] = []
         self.answer = answer
 
+    def read_ledger_instance(self):
+        self.calls.append(("read_ledger_instance",))
+        return TOKEN
+
     def __getattr__(self, name: str):
         def call(*args, **kwargs):
             self.calls.append((name, *args, *kwargs.values()))
@@ -980,7 +1040,7 @@ class _Registry:
 
 READS = (
     ("list_locations", {"after": None}, "page"),
-    ("read_location_counts", {"location_id": "1"}, "counts"),
+    ("read_location_counts", {"location_id": "1", "ledger_instance": TOKEN}, "counts"),
     ("review_purge", {"location_id": "1"}, "review"),
     ("review_forget", {"location_id": "1"}, "review"),
 )
@@ -1080,7 +1140,12 @@ BAD_BACKUPS = (
     ("list_locations", {}),
     ("list_locations", {"after": None, "limit": 5}),
     *(("list_locations", {"after": None, "query": query}) for query in (None, [], 2)),
-    *(("list_locations", {"after": value}) for value in BAD_IDS if value is not None),
+    ("list_locations", {"after": "1"}),
+    ("read_location_counts", {"location_id": "1"}),
+    *((command, {key: value, "ledger_instance": TOKEN}) for command, key in (
+        ("list_locations", "after"), ("read_location_counts", "location_id")) for value in BAD_IDS),
+    *((command, {key: "1", "ledger_instance": value}) for command, key in (
+        ("list_locations", "after"), ("read_location_counts", "location_id")) for value in BAD_TOKENS),
     *((command, payload) for command in ("read_location_counts", "review_purge", "review_forget")
       for payload in ({}, {"location_id": "1", "token": TOKEN}, *({"location_id": value} for value in BAD_IDS))),
     *((command, payload) for command in ("commit_purge", "commit_forget")
@@ -1166,6 +1231,9 @@ def test_a_running_commit_delays_no_other_command() -> None:
         def read_location_counts(self, _location):
             return None
 
+        def require_ledger_instance(self, expected):
+            assert expected == TOKEN
+
     dispatcher = _dispatcher(Registry())
     commit = Thread(target=lambda: answered.append(
         _on(dispatcher, "commit_forget", 1, token=TOKEN)))
@@ -1174,7 +1242,7 @@ def test_a_running_commit_delays_no_other_command() -> None:
         assert started.wait(WAIT_SECONDS)
         assert _call(dispatcher, "list_history_runs",
                      {"activity_kind": None, "since": None, "until": None, "after": None})["state"] == "listed"
-        assert _on(dispatcher, "read_location_counts", 2)["state"] == "gone"
+        assert _on(dispatcher, "read_location_counts", 2, ledger_instance=TOKEN)["state"] == "gone"
         assert answered == []
     finally:
         finish.set()
@@ -1245,11 +1313,15 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
         }
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
+        first = _call(dispatcher, "list_locations", {"after": None})
+        instance = first["page"]["ledger_instance"]
         replies = {
-            "list": _call(dispatcher, "list_locations", {"after": None}),
-            "last": _call(dispatcher, "list_locations", {"after": "32"}),
-            "counts": _on(dispatcher, "read_location_counts", photos),
-            "gone": _on(dispatcher, "read_location_counts", 9_999),
+            "list": first,
+            "last": _call(dispatcher, "list_locations", {"after": "32", "ledger_instance": instance}),
+            "counts": _on(dispatcher, "read_location_counts", photos, ledger_instance=instance),
+            "gone": _on(dispatcher, "read_location_counts", 9_999, ledger_instance=instance),
+            "oldCounts": _on(dispatcher, "read_location_counts", photos, ledger_instance=TOKEN),
+            "oldPage": _call(dispatcher, "list_locations", {"after": "32", "ledger_instance": TOKEN}),
             "purge": _on(dispatcher, "review_purge", photos),
             "forget": _on(dispatcher, "review_forget", photos),
             "files": _call(dispatcher, "list_database_leftovers", {}),

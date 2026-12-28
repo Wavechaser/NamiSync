@@ -46,7 +46,8 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   const reads = slot("data-read");
   // after: the cursor of the page shown or asked for (null: the first page);
   // earlier: the cursors of the pages Next left, nearest last.
-  const list = { query: "", after: null, earlier: [], page: null, state: "idle", reason: null, delayed: false };
+  // Keep the cursor's instance even if a failed page read leaves no rows.
+  const list = { query: "", after: null, earlier: [], instance: null, page: null, state: "idle", reason: null, delayed: false };
   // Each shown location's counts, by id.
   let counts = new Map();
   let selected = null;
@@ -111,6 +112,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     counts.set(id, { state: "waiting", reason: null, counts: null, ...value });
   }
 
+  function replaced() {
+    Object.assign(list, { after: null, earlier: [], instance: null, page: null, state: "replaced", reason: null, delayed: false });
+    counts.clear();
+    selected = null;
+    publish();
+  }
+
   // Counts every waiting location of the shown page, one at a time.
   let counting = null;
   async function countLocations(live) {
@@ -126,12 +134,16 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       publish();
       let value;
       try {
-        const reply = await bridge.readLocationCounts(id);
+        const reply = await bridge.readLocationCounts(id, list.instance);
         value = { state: reply.state, reason: reply.reason, counts: reply.counts };
       } catch {
         value = { state: "failed" };
       }
       if (!live()) return;
+      if (value.state === "replaced") {
+        replaced();
+        break;
+      }
       // Set waiting again while this read ran (a purge or forget ended): the
       // reply may hold what was there before, so count it once more.
       if (counts.get(id) !== asked) continue;
@@ -147,7 +159,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     publish();
     let reply;
     try {
-      reply = await bridge.listLocations(list.after, () => {
+      reply = await bridge.listLocations(list.after, list.after === null ? null : list.instance, () => {
         if (!live()) return;
         list.delayed = true;
         publish();
@@ -156,11 +168,16 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       reply = { state: error instanceof RangeError ? "invalid-query" : "failed", reason: null, page: null };
     }
     if (!live()) return;
+    if (reply.state === "replaced") return replaced();
     // The page's last location was forgotten: show the page before it.
     if (reply.state === "listed" && reply.page.locations.length === 0 && list.earlier.length > 0) {
       list.after = list.earlier.pop();
       await readList(live);
       return;
+    }
+    if (reply.page) {
+      if (list.instance !== reply.page.ledger_instance) selected = null;
+      list.instance = reply.page.ledger_instance;
     }
     Object.assign(list, { page: reply.page, state: reply.state, reason: reply.reason, delayed: false });
     counts = new Map();
@@ -437,7 +454,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       refresh();
       return;
     }
-    if (!counts.has(id)) return;
+    if (list.state !== "listed" || !counts.has(id)) return;
     settleCounts(id);
     publish();
     const live = lease(reads);

@@ -5257,16 +5257,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0462"></a>
 
-- MINOR - OPEN (2026-12-23). Data page location instance loss. After
-  `namisync restore` in another process, opening a folder in the Data page's
-  list as read before shows the counts of whichever folder now has its id, and
-  loading more can skip or repeat folders. Cause: `read_location_counts` and
-  the `list_locations` cursor take a location id from an earlier page read
-  without its ledger instance. The counts were reproduced, the paging was read
-  from the code. Display only: Forget and Purge commit only against their own
-  review's token. Refresh reads the list again. The CLI's `locations` now
-  checks every page and its counts against the instance read before the
-  first page and discards the list on replacement. The desktop remains open.
+- MINOR - FIXED (2026-12-28). Data page location instance loss. After a
+  restore, a folder could show another folder's counts and paging could
+  skip or repeat folders. Cause: counts and cursors took an id without
+  its ledger instance. Locations and the CLI's `locations` now check each
+  page and count against the instance read before the first page. Both
+  discard the list on replacement. Refresh starts again without the old
+  selection. Purge and Forget still commit only against their own review
+  tokens.
 
 ### CLI commit tokens
 

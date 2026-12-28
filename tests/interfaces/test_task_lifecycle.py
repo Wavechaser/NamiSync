@@ -1354,6 +1354,8 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "get_history_summary",
         "get_history_items",
         "save_history_note",
+        "read_ledger_instance",
+        "require_ledger_instance",
         "list_locations",
         "read_location_counts",
         "review_forget",

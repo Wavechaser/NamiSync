@@ -760,8 +760,8 @@ BOOTSTRAP rows, commands require OPEN.
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt,removed_item_count:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `save_history_note` | `{run_token:HexId,expected_note:null\|string,note:null\|string}` | `{state:"saved"\|"changed"\|"unknown-run"\|"refused",reason:null\|"note-invalid"\|"history-in-use"\|"history-unavailable",note:null\|string,direction:null\|string}` | 5 s feedback; no deadline or automatic retry |
-| `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
-| `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
+| `list_locations` | `{after:null\|LocationId,ledger_instance?:HexId,query?:string}` | `{state:"listed"\|"replaced"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{ledger_instance:HexId,locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
+| `read_location_counts` | `{location_id:LocationId,ledger_instance:HexId}` | `{state:"counted"\|"gone"\|"replaced"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
 | `read_prune_days` | `{}` | `PruneDays` or settings refusal | 5 s feedback, no deadline or retry |
 | `read_prune_status` | `{}` | `PruneStatus` or settings refusal | 5 s feedback, no deadline or retry |
 | `save_prune_days` | one field of `PruneDays` or `{auto_prune:false}` | saved `PruneDays`, conflict or settings refusal | 5 s feedback, no deadline or retry |
@@ -1920,6 +1920,12 @@ Never replay a lost commit.
 
 `list_locations` pages by id after the cursor, 32 at most (an adapter constant,
 never browser input): each text can be a maximal path, and 32 stay under 6.4 MB.
+The request carries `ledger_instance` exactly when `after` is non-null.
+A first page reads the instance before looking up locations. Each cursor and
+count request carries the instance of the page that supplied the id. All
+three reads check it after lookup, even for an empty page or a missing id.
+On mismatch, `replaced` carries null reason and null page or counts.
+Discard the list and start again with a null cursor.
 `query` is optional and uses the same UTF-8 bound as review search within
 the complete request wall. The workflow filters before paging by literal
 case-insensitive substring (Unicode case folding). The recorded path includes

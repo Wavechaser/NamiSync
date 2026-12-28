@@ -2353,18 +2353,24 @@ function requireLocationId(value, caller) {
   if (!isLocationId(value)) throw new TypeError(`${caller} requires a location id`);
 }
 
-export function listLocations(after = null, onDelayed = null, query = "") {
+export function listLocations(after = null, instance = null, onDelayed = null, query = "") {
   if (after !== null) requireLocationId(after, "listLocations");
+  if (after === null ? instance !== null : !isLedgerInstance(instance)) {
+    throw new TypeError("listLocations requires the ledger instance only with a cursor");
+  }
   if (!isSearchQuery(query)) throw new RangeError("listLocations requires a bounded search query");
-  return dispatchData("list_locations", query ? { after, query } : { after },
-    (value) => validateHistoryReply(value, "page", ["listed"], (page) => validateLocationPage(page, after)),
+  const payload = after === null ? { after } : { after, ledger_instance: instance };
+  if (query) payload.query = query;
+  return dispatchData("list_locations", payload,
+    (value) => validateHistoryReply(value, "page", ["listed", "replaced"], (page) => validateLocationPage(page, after, instance)),
     onDelayed);
 }
 
-export function readLocationCounts(locationId, onDelayed = null) {
+export function readLocationCounts(locationId, instance, onDelayed = null) {
   requireLocationId(locationId, "readLocationCounts");
-  return dispatchData("read_location_counts", { location_id: locationId },
-    (value) => validateHistoryReply(value, "counts", ["counted", "gone"], validateLocationCounts), onDelayed);
+  if (!isLedgerInstance(instance)) throw new TypeError("readLocationCounts requires a ledger instance");
+  return dispatchData("read_location_counts", { location_id: locationId, ledger_instance: instance },
+    (value) => validateHistoryReply(value, "counts", ["counted", "gone", "replaced"], validateLocationCounts), onDelayed);
 }
 
 export function reviewPurge(locationId, onDelayed = null) {
@@ -2584,8 +2590,10 @@ function validateDatabaseRestore(value, role) {
 }
 
 // Ids ascend after the cursor; only a nonempty page continues, at its last id.
-function validateLocationPage(value, after) {
-  if (!isExactObject(value, ["locations", "next_after"]) || !Array.isArray(value.locations)
+function validateLocationPage(value, after, instance) {
+  if (!isExactObject(value, ["ledger_instance", "locations", "next_after"])
+      || !isLedgerInstance(value.ledger_instance) || (instance !== null && instance !== value.ledger_instance)
+      || !Array.isArray(value.locations)
       || value.locations.length > LOCATION_PAGE_SIZE) return false;
   let last = after === null ? 0n : BigInt(after);
   for (const location of value.locations) {

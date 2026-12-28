@@ -732,6 +732,7 @@ export function createDataPage(createCommands, confirmations) {
   function paintList() {
     const { state, reason, rows, previous, next } = model.list;
     const message = state === "invalid-query" ? "Shorten or edit the search text and try again."
+      : state === "replaced" ? "The ledger was replaced. Select Refresh to read the locations again."
       : state === "unreadable" || state === "failed" ? unreadable(reason)
       : state === "listed" && rows.length === 0
         ? model.list.query ? "No locations match your search."
