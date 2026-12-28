@@ -2717,6 +2717,14 @@ constant names "Task details" and "Item details". A missing detail value reads
 "Unavailable" and a missing table cell "—"; notices and move group labels leave
 item cells blank.
 
+During Sync execution, Baseline, Verify and Rebaseline, the visible window
+and open item details show newly stored or replaced checksums. Progress
+refreshes the window. A ten-second timer also checks an unchanged window
+and open details, including during Pause. The target is 30 seconds
+from commit for a continuously visible row. Scroll and Follow keep their
+positions. A focused item outside the window can use one additional row.
+Only the ledger supplies a digest. An unsuccessful write cannot replace it.
+
 The item pane always exists, reading "Highlight an item to see its details.";
 click does not reopen a deliberately collapsed pane. Paths/digests use full-width
 rows, other metadata 1:1.5 label/value columns with thin neutral group dividers.

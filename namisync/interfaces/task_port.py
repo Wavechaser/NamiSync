@@ -56,7 +56,7 @@ from namisync.workflows.presets import (
     PresetProbeView,
     PresetsView,
 )
-from namisync.workflows.runtime import PruneRefused, PruneResult, PruneReview
+from namisync.workflows.runtime import InventoryChecksums, PruneRefused, PruneResult, PruneReview
 from namisync.workflows.views import (
     PhaseResultView,
     SavedSettingsView,
@@ -924,6 +924,10 @@ class TaskLifecyclePort(Protocol):
 
     def get_task_execution_inventory(self, task_id: str, request_id: str, session_id: str, *, ledger_instance: str | None = None) -> InventoryPublication: ...
 
+    def read_inventory_checksums(
+        self, location_id: int, row_ids: tuple[str, ...], *, ledger_instance: str,
+    ) -> InventoryChecksums: ...
+
     def read_inventory_detail(self, location_id: int, row_id: str, *, ledger_instance: str) -> dict[str, object] | None: ...
 
     def reobserve_task(
@@ -964,6 +968,10 @@ class TaskLifecyclePort(Protocol):
         delivery: TaskTerminalDelivery,
         detach: TaskDetach,
     ) -> TaskCloseView: ...
+
+    def read_live_execution_evidence(
+        self, request_id: str, session_id: str, operation_ids: tuple[str, ...],
+    ) -> ExecutionEvidenceWindow: ...
 
     def read_task_execution_summary(self, task_id: str) -> RetainedExecutionSummary: ...
 

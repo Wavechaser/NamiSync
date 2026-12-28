@@ -134,6 +134,7 @@ from namisync.workflows.node_tree import (
 )
 from namisync.workflows.runtime import (
     HISTORY_WRITER_RETRY_TIMEOUT_SECONDS,
+    InventoryChecksums,
     PruneRefused,
     PruneResult,
     prune_removals,
@@ -3311,6 +3312,27 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.read_execution_evidence(run_token, subjects)
 
+    def read_live_execution_evidence(
+        self, request_id: str, session_id: str, operation_ids: tuple[str, ...],
+    ) -> ExecutionEvidenceWindow:
+        """Read copy receipts for this Plan's one committed execution."""
+        self._require_open()
+        with self._lock:
+            state = self._plan_selections.get(request_id)
+            if (state is None or state.phase != "committed"
+                    or state.execution_session is None
+                    or state.execution_session.session_id != session_id):
+                raise TaskUnavailableError("live execution evidence is unavailable")
+            run_id = state.execution_session.run_id
+            artifact = state.artifact
+            decision = require_derived_execution_selection(
+                state.selection_decision, plan=artifact.plan, user_deselected=state.user_deselected,
+            )
+        return self._runtime.read_live_execution_evidence(
+            run_id, operation_ids, plan=artifact.plan, selection=decision.selection,
+            ledger_instance=artifact.request.ledger_instance_id,
+        )
+
     def read_task_execution_summary(self, task_id: str) -> RetainedExecutionSummary:
         self._require_open()
         return self._runtime.read_task_execution_summary(task_id)
@@ -3419,6 +3441,12 @@ class NamiSyncService:
         if binding is None:
             raise TaskUnavailableError("original execution is unavailable")
         return self._runtime.read_copied_paths(binding)
+
+    def read_inventory_checksums(
+        self, location_id: int, row_ids: tuple[str, ...], *, ledger_instance: str,
+    ) -> InventoryChecksums:
+        self._require_open()
+        return self._runtime.read_inventory_checksums(location_id, row_ids, ledger_instance=ledger_instance)
 
     def read_inventory_detail(
         self, location_id: int, row_id: str, *, ledger_instance: str,

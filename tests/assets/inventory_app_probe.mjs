@@ -28,11 +28,12 @@ const paintTimers = new Map();
 globalThis.performance = {now: () => clock};
 globalThis.window = { chrome: { webview: {} }, addEventListener() {},
   setTimeout(callback, delay) {
-    assert.ok(delay >= 0 && delay <= 500);
+    assert.ok(delay === 10000 || (delay >= 0 && delay <= 500));
     const due = clock + delay;
     const paint = () => { paintTimers.delete(paint); clock = Math.max(clock, due); callback(); };
     paintTimers.set(paint, due);
-    return executionPaint = paint;
+    if (delay <= 500) executionPaint = paint;
+    return paint;
   },
   clearTimeout(paint) { paintTimers.delete(paint); if (executionPaint === paint) executionPaint = null; },
 };
@@ -247,7 +248,7 @@ globalThis.inventoryRenders = renders;
 globalThis.inventoryConfirmations = [];
 // Keep precise navigation and automatic refresh races that panel callbacks cannot schedule.
 const modules = await assetModules(process.argv[2], {
-  ...await reviewProbeAssets(process.argv[2], "readInventory, scheduleAutomaticReview", `
+  ...await reviewProbeAssets(process.argv[2], "readInventory, scheduleAutomaticReview, watchChecksums", `
     readNavigationWindow, readPlanDetail,
     refreshInventoryOverlay, refreshExecutionWindow
   `),
@@ -275,7 +276,7 @@ const modules = await assetModules(process.argv[2], {
   };`,
   "panels.js": `export const createWorkPanel = (...args) => {
     globalThis.probe.panels(...args);
-    return { element: new HTMLElement('section'), setupSelector: { hidden: true }, userGesture: () => globalThis.probe.travel,
+    return { element: new HTMLElement('section'), detailsExpanded: true, setupSelector: { hidden: true }, userGesture: () => globalThis.probe.travel,
       render(task) { globalThis.inventoryRenders.push(task); }, renderSettings() {} };
   };`,
 });
@@ -1413,6 +1414,43 @@ delayedWindow = null;
 await tick();
 assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 2,
   "the coalesced reader performs only the latest pending overlay read");
+// A committed replacement with no further item event must appear during Pause.
+{
+  const review = d1Task.review.inventoryReview;
+  const { offset } = review.window;
+  const follow = review.follow;
+  const count = calls.filter(([name]) => name === "window").length;
+  const priorDetail = review.detail;
+  const priorNode = review.localNodeId;
+  const selected = review.window.rows.find(row => row.row_id !== null && !row.is_container);
+  review.localNodeId = selected.node_id;
+  review.detail = {state:"current", row:selected, response:fixture.detail};
+  delayedDetail = defer();
+  app.watchChecksums(d1Task);
+  delayedWindow = defer();
+  await advanceClock(10500);
+  assert.equal(calls.filter(([name]) => name === "window").length, count + 1);
+  const updated = structuredClone(windowResponse(review.summary.view_revision, offset));
+  const file = updated.rows.find(row => row.row_id !== null && !row.is_container);
+  file.recorded_checksum = "a".repeat(32);
+  file.has_baseline = true;
+  file.checksum_provenance = "verify";
+  delayedDetail.resolve({disposition:"unavailable", view_revision:review.summary.view_revision,
+    node_id:selected.node_id, detail:null, snapshot:null});
+  delayedDetail = null;
+  delayedWindow.resolve(updated);
+  delayedWindow = null;
+  await tick(false);
+  assert.equal(review.window.rows.find(row => row.row_id === file.row_id).recorded_checksum, file.recorded_checksum);
+  assert.equal(review.follow, follow);
+  assert.equal(review.window.offset, offset);
+  assert.equal(review.detail.state, "unavailable", "the old detail cannot attest a moved row");
+  review.localNodeId = priorNode;
+  review.detail = priorDetail;
+  app.watchChecksums(null);
+  await advanceClock(10500);
+  assert.equal(calls.filter(([name]) => name === "window").length, count + 1);
+}
 // A lifecycle change also releases a lost, checkable control outcome, and its
 // messages leave with it, so none names the Check outcome the release hid.
 const lostControlReview = d1Task.review.inventoryReview;

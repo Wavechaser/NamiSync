@@ -3601,6 +3601,15 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   assert.match(text(activeRow.children[2]), mode === "verify" ? /Verified/ : /Baselined/);
   assert.equal(original[0].parentElement, null, "departed rows are detached");
   const settledPresence = activeRow.children[2].children[0];
+  const cell = activeRow.children[3];
+  const digest = "c".repeat(32);
+  reusedReview.window = {...reusedReview.window, rows:reusedReview.window.rows.map(row =>
+    row.node_id === target.node_id ? {...row, has_baseline:true, recorded_checksum:digest,
+      checksum_provenance:"adopted"} : row)};
+  reusedPane.render(reusedTask);
+  assert.equal(cell.textContent, digest.slice(0, 8), "patch the existing checksum cell");
+  assert.equal(cell.title, "Adopted checksum: " + digest);
+  assert.ok(activeRow.children[6].textContent.includes("Adopted"));
   reusedReview.window = {...reusedReview.window, rows:reusedReview.window.rows.map(row => ({...row}))};
   reusedPane.render(reusedTask);
   assertSameNode(activeRow.children[2].children[0], settledPresence, "unchanged presence creates no new cell contents");

@@ -28,7 +28,7 @@ export async function runShellAction(row, action, side) {
 
 export function createReviewCommands({
   tasks, nav, renderTasks, scheduleRail, currentTask, taskPageShown, userGesture, observeOriginalExecution,
-  observeSessionCommands, retryIndependentCancelOutcome,
+  observeSessionCommands, retryIndependentCancelOutcome, detailsExpanded,
 }) {
   function retireInventoryNavigation(review, retireAction = false) {
     if (review === null) return;
@@ -548,6 +548,103 @@ export function createReviewCommands({
       || cachedFollowTarget(task, review, adapter, target);
   }
 
+  // A quiet or continuously superseded progress read can miss a commit.
+  // Watch the published window, independently of progress demand and Follow.
+  let checksumTimer = null;
+  function watchChecksums(task) {
+    const active = task !== null && taskSessionState(task) === "active" && !closeHoldsReview(task)
+      && ["sync-execution", "baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)
+      && (task.snapshot.sessionKind === "sync-execution" || shownFunction(task) === "verify");
+    if (!active) {
+      if (checksumTimer !== null) window.clearTimeout(checksumTimer);
+      checksumTimer = null;
+    } else if (checksumTimer === null) {
+      const published = visibleSurface(task).review(task)?.window;
+      checksumTimer = window.setTimeout(() => {
+        checksumTimer = null;
+        const shown = currentTask();
+        if (!shown || !taskPageShown()) return;
+        watchChecksums(shown);
+        if (checksumTimer !== null) void refreshChecksums(shown, published);
+      }, 10000);
+    }
+  }
+
+  async function refreshChecksums(task, published) {
+    const surface = visibleSurface(task);
+    const review = surface.review(task);
+    if (!review || surface.loading(task) || review.pending != null) return;
+    const revision = review.summary.view_revision;
+    const session = task.snapshot.sessionId;
+    const lease = leaseOf(review.action, nav.view);
+    const current = reply => lease() && surface.owner(review) === task && !closeHoldsReview(task)
+      && task.snapshot.sessionId === session && taskSessionState(task) === "active"
+      && review.summary.view_revision === revision && reply.view_revision === revision;
+    const detail = surface.inventory ? review.detail : review.planDetail;
+    const focus = focusedNode(review);
+    const reads = [];
+    if (review.window === published) {
+      reads.push(surface.window(task.id, revision, published.offset, 256).then(reply => {
+        if (!current(reply) || review.window !== published || reply.disposition !== "current"
+            || (!surface.inventory && reply.execution.session_id !== session)) return;
+        // Keep selection, highlight, progress and Follow entirely with their
+        // existing owners. Only update the stored evidence of matching rows.
+        let changed = false;
+        const rows = published.rows.map((row, index) => {
+          const next = reply.rows[index];
+          if (next?.node_id !== row.node_id) return row;
+          if (surface.inventory) {
+            const {has_baseline, recorded_checksum, checksum_provenance} = next;
+            if (recorded_checksum === row.recorded_checksum && checksum_provenance === row.checksum_provenance) return row;
+            changed = true;
+            return {...row, has_baseline, recorded_checksum, checksum_provenance};
+          }
+          if (JSON.stringify(row.execution?.evidence) === JSON.stringify(next.execution?.evidence)) return row;
+          changed = true;
+          return {...row, execution: {...row.execution, evidence: next.execution.evidence}};
+        });
+        if (changed) {
+          review.window = {...published, rows};
+          renderTasks();
+        }
+      }));
+    }
+    // Follow can move the viewport while the same item stays open.
+    if (detailsExpanded() && focus != null && detail) {
+      if (surface.inventory && detail.state === "current" && detail.row.node_id === focus) {
+        const prior = detail.response;
+        reads.push(getInventoryDetail(task.id, revision, focus).then(reply => {
+          if (!current(reply) || review.detail !== detail || detail.response !== prior
+              || reply.disposition === "conflict") return;
+          detail.state = reply.disposition;
+          detail.response = reply;
+          renderTasks();
+        }));
+      } else if (!surface.inventory && detail.nodeId === focus && detail.viewRevision === revision
+          && !review.window.rows.some(row => row.node_id === focus)) {
+        async function readFocus() {
+          const prior = detail.liveRow;
+          // Returning to a tab can restore the focused node without its index.
+          if (!Number.isSafeInteger(detail.index)) {
+            const anchor = await getPlanAnchor(task.id, revision, focus);
+            if (!current(anchor) || review.planDetail !== detail || anchor.disposition !== "current"
+                || anchor.node_id !== focus || !Number.isSafeInteger(anchor.index)) return;
+            detail.index = anchor.index;
+          }
+          const reply = await readPlanWindow(task.id, revision, detail.index, 1);
+          if (!current(reply) || review.planDetail !== detail || detail.liveRow !== prior || reply.disposition !== "current"
+              || reply.execution.session_id !== session || reply.rows[0]?.node_id !== focus
+              || review.window.rows.some(row => row.node_id === focus)) return;
+          detail.liveRow = reply.rows[0];
+          renderTasks();
+        }
+        reads.push(readFocus());
+      }
+    }
+    // An unavailable ledger leaves the last published evidence until retry.
+    await Promise.allSettled(reads);
+  }
+
   function cancelAutomaticReview(task) {
     if (task.review.cadence.automaticReviewTimer != null) window.clearTimeout(task.review.cadence.automaticReviewTimer);
     task.review.cadence.automaticReviewTimer = null;
@@ -881,7 +978,8 @@ export function createReviewCommands({
         const ticket = reads.captureRefresh(request);
         const highlightRun = review.highlightRun.token;
         const windowRequest = review.windowRequest.token;
-        const detail = review.detail?.state === "current" ? review.detail : null;
+        const detail = detailsExpanded() && review.detail?.state === "current" ? review.detail : null;
+        const prior = detail?.response;
         task.review.cadence.automaticReadAt = performance.now();
         const [windowRead, detailRead] = await Promise.allSettled([
           readInventoryWindow(task.id, revision, offset, 256),
@@ -908,8 +1006,9 @@ export function createReviewCommands({
             && review.summary.highlight_revision === highlightRevision) {
           review.summary = highlightSummary;
           review.window = window;
-          if (detailResponse !== null && detailResponse.disposition === "current"
-              && detailResponse.view_revision === revision && review.detail === detail) {
+          if (detailResponse !== null && detailResponse.disposition !== "conflict"
+              && detailResponse.view_revision === revision && review.detail === detail && detail.response === prior) {
+            detail.state = detailResponse.disposition;
             detail.response = detailResponse;
           }
           renderTasks();
@@ -1401,7 +1500,7 @@ export function createReviewCommands({
     blocks: (pending) => pending === "view",
     facts: (review) => [review.summary.request_id, review.summary.view_revision,
       focusedNode(review)],
-    open: (review, _task, row) => ({ detail: { nodeId: row.node_id,
+    open: (review, _task, row) => ({ detail: { nodeId: row.node_id, index: row.visible_index ?? focusedIndex(review),
       viewRevision: review.summary.view_revision, action: review.action.token,
       state: "loading", response: null, message: null } }),
     async read(task, review, ctx) {
@@ -2239,7 +2338,7 @@ export function createReviewCommands({
   }
 
   return {
-    leaveLocation, switchTaskPane, taskFunctionOptions,
+    leaveLocation, switchTaskPane, taskFunctionOptions, watchChecksums,
     resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
     currentReviewTask, retainedReviewTask, currentInventoryTask, followEligible, executionRefusalMessage,

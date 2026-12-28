@@ -133,7 +133,7 @@ const historyPage = createHistoryPage((render) => createHistoryCommands({
   },
 }));
 const {
-  leaveLocation, switchTaskPane, taskFunctionOptions,
+  leaveLocation, switchTaskPane, taskFunctionOptions, watchChecksums,
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
   cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
   currentReviewTask, retainedReviewTask, currentInventoryTask, followEligible, executionRefusalMessage,
@@ -142,6 +142,7 @@ const {
   planCallbacks, inventoryCallbacks,
 } = createReviewCommands({
   tasks, nav, renderTasks, scheduleRail, currentTask, taskPageShown,
+  detailsExpanded: () => panel.detailsExpanded,
   userGesture: () => panel.userGesture?.(),
   observeOriginalExecution: (...args) => taskCommands.observeOriginalExecution(...args),
   observeSessionCommands: (...args) => observeSessionCommands(...args),
@@ -391,6 +392,7 @@ function renderTasks() {
     panel.render(task, task === null ? null : views.get(task.id));
   }
   const onReview = task !== null && panel.reviewShown;
+  watchChecksums(onReview ? task : null);
   const { page } = nav.location;
   const onRecords = page === "history" || page === "locations" || page === "database";
   titleSelector.hidden = !onReview && !onRecords && panel.setupSelector.hidden;

@@ -80,6 +80,8 @@ class InventoryReviewState:
     # The ledger the projection's location and row ids were read from. A read or
     # change by them compares it and refuses any other.
     ledger_instance: str | None = field(default=None, kw_only=True)
+    # Preserve only the last live window if a restore retires this ledger.
+    last_checksums: dict[str, tuple[str, str] | None] = field(default_factory=dict, init=False, repr=False)
     selected_row_ids: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     highlight_revision: int = field(default=0, kw_only=True)
     highlighted_node_ids: frozenset[str] = field(default_factory=frozenset, kw_only=True)

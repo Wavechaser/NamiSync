@@ -1310,8 +1310,12 @@ selection/highlight mutations and their conflict/no-op results therefore expose
 one exact execution shape without changing `PlanReviewState`. Window and detail
 reads snapshot task, session, delivery generation, Plan view revision and
 execution revision while holding the task owner, perform workflow and ledger
-reads after releasing it, then require the exact snapshot before returning.
-The live and pre-execution fast paths do not call the ledger. A stale snapshot
+reads after releasing it, then require the exact snapshot for retained review.
+Pre-execution windows avoid the ledger. Live Sync windows read committed
+evidence for their operation ids under the committed Plan and execution
+binding. They recheck the session, generation, view and live status, then
+use the latest compact overlay. Live Integrity windows check the ledger
+instance and match row and path within the location. A stale snapshot
 returns a typed conflict and never combines old Plan structure with newer
 execution facts.
 

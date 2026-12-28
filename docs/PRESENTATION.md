@@ -64,7 +64,7 @@ The web adapter projects that truth onto the existing Plan summary and rows.
 One execution revision guards the summary, window overlays and exact detail.
 Before execution the summary has no session or terminal facts. During execution
 it identifies the current session, retains compact operation and automatic-
-verification facts separately, and exposes no ledger evidence. A terminal
+verification facts separately, and adds committed copy evidence on window reads. A terminal
 session release replaces only facts proved by the captured workflow review: its
 item-free result axes, typed failure counts, location-only trash context and
 bounded retained item/evidence reads. Missing retained items remain unknown.
@@ -126,8 +126,12 @@ ledger read. Retained operation and automatic-verification lookups use only the
 distinct requested operation identities; current evidence uses one bounded
 workflow query over those identities. Adapter task/session/generation, Plan view
 and execution revisions are snapshotted before those external reads and exactly
-revalidated afterward. Pre-execution and live windows perform no ledger query,
-and no window or detail scans the complete run.
+revalidated afterward for retained review. Pre-execution windows perform no
+ledger query. Live Sync reads cache uniquely owned copy targets from the
+frozen selection for the run. Only requested identities reach the
+ledger. The live read rechecks the session, generation and view and combines
+the evidence with current compact events, even if progress advanced meanwhile.
+Terminal publication invalidates a pending live read.
 
 ## Tree identity and meaning
 
@@ -605,8 +609,11 @@ reuse these values and serialize only the requested slice; current detail uses
 one exact ledger row read for domain subjects. Its separate revisioned snapshot
 supplies complete scan-time paths and warning diagnostics for rowless folders
 and notices without ledger or filesystem access. The browser never derives their
-full paths from compact labels. Window checksum presentation uses only the immutable
-row's recorded attestation: nullable lowercase full digest, rendered as an eight
+full paths from compact labels. Window checksums start from the published
+attestation. Active integrity windows refresh stored evidence in one batch,
+matching ledger, location, row and path. If a restore retires the ledger,
+the view retains its last valid window of checksums and uses the original
+publication for other rows. The nullable lowercase digest uses an eight
 character prefix with the full value in a tooltip. Presence/freshness changes
 do not erase that evidence or trigger per-row reads or hashing. View updates
 stage replacement sequence values before
@@ -737,6 +744,12 @@ lookup and cache rules. Off-window and collapsed targets still resolve through t
 cached authoritative anchors can land locally while their identity remains valid.
 The shared cadence coalesces independent overlay refresh demand, including exact
 highlighted details that a Follow window alone cannot satisfy.
+Every ten seconds the visible active review checks for a window that has
+not been replaced, even if newer progress kept overtaking its refreshes.
+This read can patch only matching checksums and provenance. It drops a
+reply if the publication, session, view or window changed. Open detail
+refreshes independently so Follow can keep moving. Sync uses its focused
+item's index and rechecks the node identity in the one-row response.
 Passive local landings in both tables stay within loaded viewport coverage when
 the window can fill the viewport, avoiding an incidental edge refill. Short
 windows retain normal coverage requests; user scrolling is unchanged.

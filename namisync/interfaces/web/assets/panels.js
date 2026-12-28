@@ -148,5 +148,6 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     focusPreviousRun: () => (content === review.element ? review : inventory).focusPreviousRun(),
     // Whether a task review page, Plan or Integrity, is shown.
     get reviewShown() { return content === review.element || content === inventory.element; },
+    get detailsExpanded() { return detailsState.expanded; },
   });
 }

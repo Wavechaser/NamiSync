@@ -446,6 +446,9 @@ class _Service:
     def read_task_execution_evidence(self, task_id, operation_ids):
         return ExecutionEvidenceWindow("d" * 32, ())
 
+    def read_live_execution_evidence(self, request_id, session_id, operation_ids):
+        return ExecutionEvidenceWindow("d" * 32, ())
+
     def close_task(self, task_id, session_id, delivery, detach):
         self.lifecycle_calls.append(("close_task", task_id, session_id, delivery))
         detach()
@@ -578,6 +581,8 @@ def _inventory_read_registry(*, selected_paths=(), subtree_roots=(), path="one.t
             self.projection_calls += 1
             assert request_id == REQUEST
             return projection, details
+        def read_inventory_checksums(self, location_id, row_ids, *, ledger_instance):
+            return {}
         def read_inventory_detail(self, location_id, row_id, *, ledger_instance):
             assert ledger_instance == details.ledger_instance
             self.detail_calls.append((location_id, row_id))

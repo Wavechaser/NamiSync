@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from pathlib import Path
 
 from namisync.core.evidence import ContentEvidence, Outcome, Provenance
@@ -197,7 +197,7 @@ def read_retained_operation_items(
     review: RetainedExecutionReview,
     operation_ids: tuple[str, ...],
 ) -> RetainedExecutionItemWindow:
-    _admit_retained_ids(operation_ids)
+    admit_execution_ids(operation_ids)
     return RetainedExecutionItemWindow(
         review.binding.task_id,
         review.binding.run_id,
@@ -213,7 +213,7 @@ def read_retained_integrity_items(
     review: RetainedExecutionReview,
     operation_ids: tuple[str, ...],
 ) -> RetainedIntegrityItemWindow:
-    _admit_retained_ids(operation_ids)
+    admit_execution_ids(operation_ids)
     return RetainedIntegrityItemWindow(
         review.binding.task_id,
         review.binding.run_id,
@@ -239,19 +239,21 @@ def retained_evidence_subjects(
     )
 
 
-def _admit_retained_ids(operation_ids: tuple[str, ...]) -> None:
+def admit_execution_ids(operation_ids: tuple[str, ...]) -> None:
     if type(operation_ids) is not tuple:
-        raise TypeError("retained execution operation ids must be an exact tuple")
+        raise TypeError("execution operation ids must be an exact tuple")
     if len(operation_ids) > RETAINED_EXECUTION_READ_LIMIT:
         raise RetainedExecutionReadLimitError(
-            "retained execution read exceeds 256 operation identities"
+            "execution read exceeds 256 operation identities"
         )
     if any(type(operation_id) is not str or not operation_id for operation_id in operation_ids):
-        raise ValueError("retained execution operation identity is invalid")
+        raise ValueError("execution operation identity is invalid")
 
 
-def _target_ownership(plan: Plan, selected: set[str]) -> dict[str, bool]:
-    touches: dict[str, set[str]] = {}
+def _target_ownership(plan: Plan, selected: Set[str]) -> dict[str, bool]:
+    # Plan ids are unique. Count each operation once per key, including
+    # moves whose source and destination share one normalized spelling.
+    touches: dict[str, int] = {}
     for operation in plan.operations:
         operation_id = str(operation.op_id)
         if operation_id not in selected:
@@ -263,16 +265,40 @@ def _target_ownership(plan: Plan, selected: set[str]) -> dict[str, bool]:
         ):
             keys.add(normalize_relative_path(operation.prior_target_rel_path))
         for key in keys:
-            touches.setdefault(key, set()).add(operation_id)
+            touches[key] = touches.get(key, 0) + 1
     return {
-        operation_id: len(
-            touches[normalize_relative_path(operation.target_rel_path)]
-        ) == 1
+        operation_id: touches[normalize_relative_path(operation.target_rel_path)] == 1
         for operation_id, operation in (
             (str(operation.op_id), operation) for operation in plan.operations
         )
         if operation_id in selected
     }
+
+
+def live_copy_operations(plan: Plan, selected: frozenset[str]) -> dict[str, PlanOperation]:
+    """Index only copies with one owner across the complete frozen selection."""
+    owners = _target_ownership(plan, selected)
+    return {op.op_id: op for op in plan.operations
+            if op.kind in COPY_LIKE_KINDS and owners.get(op.op_id)}
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceTarget:
+    operation_id: str
+    kind: OperationKind
+    target_key: str | None
+    unique: bool
+
+
+def read_live_copy_evidence(
+    repository: LedgerRepository, run_token: str, operations: tuple[PlanOperation, ...],
+) -> ExecutionEvidenceWindow:
+    # Until release the matching committed receipt is the only success witness.
+    # An absent receipt can still be pending, so publish only coherent content.
+    targets = tuple(_EvidenceTarget(op.op_id, op.kind, normalize_relative_path(op.target_rel_path), True)
+                    for op in operations)
+    results = _read_targets(repository, run_token, targets)
+    return ExecutionEvidenceWindow(run_token, tuple(value for value in results if value.content is not None))
 
 
 def read_execution_evidence(
@@ -283,37 +309,40 @@ def read_execution_evidence(
     """Classify one bounded window without inferring complete-run ownership."""
 
     admit_execution_evidence_subjects(run_token, subjects)
-    eligible: list[tuple[ExecutionEvidenceSubject, str]] = []
-    for subject in subjects:
-        if is_successful_copy(subject.item):
-            eligible.append((subject, normalize_relative_path(subject.item.path)))
+    targets = tuple(_EvidenceTarget(
+        subject.item.item_id, subject.item.kind,
+        normalize_relative_path(subject.item.path) if is_successful_copy(subject.item) else None,
+        subject.target_owner_unique,
+    ) for subject in subjects)
+    return ExecutionEvidenceWindow(run_token, _read_targets(repository, run_token, targets))
 
+
+def _read_targets(
+    repository: LedgerRepository, run_token: str, targets: tuple[_EvidenceTarget, ...],
+) -> tuple[ExecutionEvidenceResult, ...]:
     snapshot = repository.read_execution_evidence(
         run_token,
         tuple(
-            ExecutionEvidenceKey(subject.item.item_id, target_key)
-            for subject, target_key in eligible
+            ExecutionEvidenceKey(target.operation_id, target.target_key)
+            for target in targets if target.target_key is not None
         ),
     )
     receipts = {receipt.operation_token: receipt for receipt in snapshot.receipts}
     inventory = {row.rel_path_key: row for row in snapshot.inventory}
     results: list[ExecutionEvidenceResult] = []
-    for subject in subjects:
-        item = subject.item
-        if not is_successful_copy(item):
-            results.append(_result(item.item_id, ExecutionEvidenceState.NOT_APPLICABLE))
+    for target in targets:
+        if target.target_key is None:
+            results.append(_result(target.operation_id, ExecutionEvidenceState.NOT_APPLICABLE))
             continue
-        target_key = normalize_relative_path(item.path)
-        receipt = receipts.get(item.item_id)
-        if not _is_matching_receipt(receipt, item.kind, target_key):
-            results.append(_result(item.item_id, ExecutionEvidenceState.UNRECORDED))
+        receipt = receipts.get(target.operation_id)
+        if not _is_matching_receipt(receipt, target.kind, target.target_key):
+            results.append(_result(target.operation_id, ExecutionEvidenceState.UNRECORDED))
             continue
-        assert receipt is not None
         state, content = _coherent_state(
-            snapshot, run_token, subject, inventory.get(target_key)
+            snapshot, run_token, target.unique, inventory.get(target.target_key)
         )
-        results.append(ExecutionEvidenceResult(item.item_id, state, content))
-    return ExecutionEvidenceWindow(run_token, tuple(results))
+        results.append(ExecutionEvidenceResult(target.operation_id, state, content))
+    return tuple(results)
 
 
 def admit_execution_evidence_subjects(
@@ -335,7 +364,7 @@ def admit_execution_evidence_subjects(
 def _coherent_state(
     snapshot: ExecutionEvidenceSnapshot,
     expected_run_token: str,
-    subject: ExecutionEvidenceSubject,
+    target_owner_unique: bool,
     row: InventorySnapshot | None,
 ) -> tuple[ExecutionEvidenceState, ContentEvidence | None]:
     run = snapshot.run
@@ -344,7 +373,7 @@ def _coherent_state(
         or run.run_token != expected_run_token
         or run.activity_kind != "sync"
         or run.target_location_id is None
-        or not subject.target_owner_unique
+        or not target_owner_unique
         or row is None
         or row.location_id != run.target_location_id
         or row.presence.value != "present"

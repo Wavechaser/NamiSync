@@ -29,13 +29,14 @@ const advanceClock = async (milliseconds) => {
 globalThis.performance = {now: () => clock};
 Object.assign(window, {
   setTimeout(callback, delay) {
-    assert.ok(delay >= 0 && delay <= 500);
+    assert.ok(delay === 10000 || (delay >= 0 && delay <= 500));
     const due = clock + delay;
     const paint = () => {
       executionPaints.delete(paint); paintDue.delete(paint);
       clock = Math.max(clock, due); callback();
     };
-    executionPaints.add(paint); paintDue.set(paint, due);
+    if (delay <= 500) executionPaints.add(paint);
+    paintDue.set(paint, due);
     return paint;
   },
   clearTimeout(callback) { executionPaints.delete(callback); paintDue.delete(callback); },
@@ -797,7 +798,8 @@ const setupSource = `
   }
 `;
 const planReviewSource = `
-  export function createPlanReviewPanel(callbacks) {
+  export function createPlanReviewPanel(callbacks, detailsState) {
+    globalThis.planReviewHarness.details = detailsState;
     globalThis.planReviewHarness.callbacks = {...callbacks,
       onWindow(review, offset, overlaps = (window) => window.offset === offset, settled) {
         callbacks.onWindow(review, offset, overlaps, settled);
@@ -892,7 +894,7 @@ const viewSelectorSource = `
 
 const appModules = await assetModules(assetRoot, {
   ...await reviewProbeAssets(assetRoot, `
-    viewToken: () => nav.view.token, refreshTasks, readPlan, taskFunctionOptions
+    viewToken: () => nav.view.token, refreshTasks, readPlan, taskFunctionOptions, watchChecksums
   `, `
     planReads: (task) => tableReadOwner(task),
     queuePlanFollow: review => queueReviewFollow(review, PLAN_SURFACE),
@@ -4913,6 +4915,43 @@ planWindows.at(-1).resolve(noopWindow(1019));
 await until(() => !noopTask.review.executionWindowRefreshRunning);
 assert.equal(noopTask.review.executionWindowDirty, false, "cached Follow cannot strand dirty demand");
 assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic Follow preserves within-window scroll");
+
+// An open item can remain focused when Follow scrolls the window away.
+{
+  const review = noopTask.review.review;
+  const previous = review.summary;
+  const open = noopWindow(7);
+  open.rows.length = 1;
+  const row = open.rows[0];
+  row.operation_kind = "copy";
+  row.execution.evidence = {state:"recorded-copy", content:{digest:"b".repeat(32)}};
+  const priorFocus = review.localNodeId;
+  const priorDetail = review.planDetail;
+  review.localNodeId = row.node_id;
+  review.planDetail = {nodeId: row.node_id, viewRevision:previous.view_revision};
+  globalThis.planReviewHarness.details.expanded = true;
+  const base = planWindows.length;
+  globalThis.taskHarness.watchChecksums(null);
+  globalThis.taskHarness.watchChecksums(noopTask);
+  const anchors = planAnchors.length;
+  noopTask.review.cadence.automaticReadAt = clock + 10000;
+  await advanceClock(10500);
+  assert.equal(planAnchors.length, anchors + 1);
+  planAnchors.at(-1).resolve({disposition:"current", view_revision:previous.view_revision, node_id:row.node_id, index:7});
+  await turns();
+  assert.equal(planWindows.length, base + 2);
+  assert.deepEqual(calls.at(-1).slice(-2), [7, 1]);
+  planWindows[base].resolve(noopWindow(1019));
+  planWindows[base + 1].resolve(open);
+  await until(() => !noopTask.review.executionWindowRefreshRunning);
+  await until(() => review.planDetail.liveRow != null);
+  assert.equal(review.planDetail.liveRow.execution.evidence.content.digest, "b".repeat(32));
+  assert.equal(review.window.offset, 1019);
+  assert.equal(review.follow.scrollOffset, null);
+  globalThis.planReviewHarness.details.expanded = false;
+  review.localNodeId = priorFocus;
+  review.planDetail = priorDetail;
+}
 
 {
   noopTask.review.cadence.automaticReviewAt = clock;

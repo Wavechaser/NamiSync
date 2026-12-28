@@ -2102,10 +2102,38 @@ class TaskRegistry:
                 raise TaskUnavailableError("inventory view is unavailable")
             result = view.window(expected_revision=expected_revision, offset=offset, limit=limit,
                                  anchor_node_id=anchor_node_id)
-            if task.ordinary_integrity is not None:
-                result["integrity"] = task.ordinary_integrity.wire(
-                    (row["row_id"], view.projection.row_for_id(row["row_id"]).rel_path_key)
-                    for row in result["rows"] if row["row_id"] is not None)
+            if task.ordinary_integrity is None:
+                return result
+            subjects = {
+                row["row_id"]: view.projection.row_for_id(row["row_id"]).rel_path_key
+                for row in result["rows"] if row["row_id"] is not None
+            }
+            result["integrity"] = task.ordinary_integrity.wire(subjects.items())
+            if task.session_kind == "inventory" or task.session_released or not subjects:
+                return result
+            identity = task.session_id, task.generation, view.view_revision
+        try:
+            checksums = self._lifecycle.read_inventory_checksums(
+                view.projection.location_id, tuple(subjects), ledger_instance=view.ledger_instance,
+            )
+        except RememberedLocationReplaced:
+            checksums = None
+        with task.condition:
+            self._require_inventory_read_task_locked(task)
+            if (self._inventory_views.get(task_id) is not view
+                    or identity != (task.session_id, task.generation, view.view_revision)):
+                return view.window(expected_revision=-1, offset=offset, limit=limit, anchor_node_id=anchor_node_id)
+            if checksums is not None:
+                latest = {}
+                for row_id, path in subjects.items():
+                    content = checksums.get((row_id, path))
+                    latest[row_id] = None if content is None else (content.digest.hex(), content.provenance.value)
+                view.last_checksums = latest
+            for row in result["rows"]:
+                if row["row_id"] in view.last_checksums:
+                    stored = view.last_checksums[row["row_id"]]
+                    row["has_baseline"] = stored is not None
+                    row["recorded_checksum"], row["checksum_provenance"] = stored or (None, None)
             return result
 
     def get_inventory_detail(self, task_id: str, *, expected_revision: int, node_id: str) -> dict[str, object]:
@@ -2276,7 +2304,8 @@ class TaskRegistry:
                     if row["operation_id"] is not None
                 )
             )
-            if task.execution_summary is None:
+            live = task.execution_summary is None and task.execution_session_id is not None
+            if task.execution_summary is None and not live:
                 return _decorate_execution_window(
                     window,
                     self._execution_summary_locked(task),
@@ -2284,7 +2313,8 @@ class TaskRegistry:
                     task.execution_integrity_results,
                     {},
                 )
-            expected_run_id = task.execution_summary.run_id
+            session_id = task.execution_session_id
+            expected_run_id = None if live else task.execution_summary.run_id
             snapshot = (
                 task.session_id,
                 task.generation,
@@ -2292,6 +2322,26 @@ class TaskRegistry:
                 view.view_revision,
                 execution_revision,
             )
+
+        if live:
+            evidence_window = self._lifecycle.read_live_execution_evidence(
+                view.request_id, session_id, operation_ids,
+            )
+            evidence = _execution_evidence_map(evidence_window, set(operation_ids))
+            with task.condition:
+                self._require_plan_view_locked(task, view)
+                # Item events can advance the overlay during the read. A new
+                # session, changed view or terminal publication invalidates it.
+                if (snapshot[:4] != (task.session_id, task.generation, task.request_id, view.view_revision)
+                        or task.execution_session_id != session_id or task.execution_summary is not None):
+                    return {
+                        **view.window(expected_revision=-1, offset=offset, limit=limit),
+                        "execution": self._execution_summary_locked(task),
+                    }
+                return _decorate_execution_window(
+                    window, self._execution_summary_locked(task), task.execution_operation_results,
+                    task.execution_integrity_results, evidence,
+                )
 
         operation_window = self._lifecycle.read_task_execution_items(
             task_id,
@@ -4155,6 +4205,12 @@ def _retained_execution_maps(
         if item_id not in expected or item_id in integrity:
             raise RuntimeError("retained integrity item has invalid data")
         integrity[item_id] = value
+    return operations, integrity, _execution_evidence_map(evidence_window, expected)
+
+
+def _execution_evidence_map(
+    evidence_window: ExecutionEvidenceWindow, expected: set[str] | frozenset[str],
+) -> dict[str, dict[str, object]]:
     evidence: dict[str, dict[str, object]] = {}
     for result in evidence_window.results:
         if type(result) is not ExecutionEvidenceResult:
@@ -4162,7 +4218,7 @@ def _retained_execution_maps(
         if result.operation_id not in expected or result.operation_id in evidence:
             raise RuntimeError("retained execution evidence is duplicated")
         evidence[result.operation_id] = _execution_evidence_wire(result)
-    return operations, integrity, evidence
+    return evidence
 
 
 def _decorate_execution_window(

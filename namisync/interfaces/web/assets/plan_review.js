@@ -708,6 +708,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       return;
     }
     details.setTitle(row.display);
+    if (current.window.execution.session_id !== null && current.window.execution.result === null
+        && row.execution?.evidence?.content != null) {
+      details.fact("Evidence digest", row.execution.evidence.content.digest,
+        { fullWidth: true, className: "nami-checksum" });
+    }
     if (record.workPane(currentTask) === "verify") {
       const automatic = row.execution?.automatic_verification;
       details.fact("Verification", automatic == null ? "Awaiting verification result" : executionLabel(automatic.result));
@@ -1309,7 +1314,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (focusNodeId === null) focusedPlanRow = null;
     else {
       const visibleFocus = review.window.rows.find((row) => row.node_id === focusNodeId);
-      if (visibleFocus !== undefined) focusedPlanRow = visibleFocus;
+      if (visibleFocus !== undefined) {
+        focusedPlanRow = visibleFocus;
+        if (review.planDetail) review.planDetail.liveRow = null;
+      } else if (review.planDetail?.liveRow?.node_id === focusNodeId && focusNodeId != null
+          && review.window.execution.result === null) focusedPlanRow = review.planDetail.liveRow;
       else if (focusedPlanRow?.node_id !== focusNodeId) focusedPlanRow = null;
     }
     renderDetail(review.executionDetail ?? null, focusedPlanRow);

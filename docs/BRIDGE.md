@@ -913,7 +913,10 @@ raw size/mtime and rollup, or an informational warning. Its nullable
 ancestors and on notices. It remains stored baseline evidence for modified,
 missing and reappeared rows and never claims verification of current bytes.
 `checksum_provenance` is present with the digest (`copy`, `readback`,
-`verify` or `adopted`) and otherwise null.
+`verify` or `adopted`) and otherwise null. During Baseline, Verify or
+Rebaseline, window reads refresh this digest, its provenance and
+`has_baseline` together from the matching ledger instance, location,
+row and path. The scan's other facts and selection stay fixed.
 The source-owned exact
 shapes are serialized by `inventory_review.py` and validated by `bridge.js`.
 `InventoryFilter` admits present, unverified, verified, modified, reappeared,
@@ -1128,7 +1131,9 @@ ExecutionEvidence}`. Compact operation result is exactly `{result,reason,
 recording,recording_reason,detail_omitted_count}`; compact integrity result is
 exactly `{result,reason,recording,record_disposition,detail_omitted_count}`.
 Their closed enum and cross-field rules are the corresponding event-v5 rules.
-Evidence is null before retained review. Otherwise it is exactly `{state,
+Evidence is null before execution. Live windows expose content only after
+a matching copy receipt and coherent same-run attestation commit. The
+page uses the window evidence for live Details. Evidence is exactly `{state,
 content}`, where state is `recorded-copy|already-verified|unrecorded|superseded|
 not-applicable`; content is present only for the first two states and is exactly
 `{algorithm:"xxh3_128",digest:32-lowercase-hex,size:Scalar64,

@@ -22,6 +22,7 @@ from namisync.core.integrity import (
     IntegrityRecordCommand,
     IntegrityResult,
     InventoryState,
+    RecordDisposition,
 )
 from namisync.core.models import FileIdentity
 from namisync.core.pathing import normalize_relative_path
@@ -34,7 +35,8 @@ from namisync.db.repositories import (
     LedgerRepository,
 )
 from namisync.db.timestamps import encode_utc
-from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.service import ExecutionSession, NamiSyncService
+from namisync.interfaces.task_port import TaskUnavailableError
 from namisync.core.session import Disposition, OperationResult, SessionState
 from namisync.workflows import (
     CopiedSubjectScope,
@@ -45,6 +47,7 @@ from namisync.workflows import (
     ExecutionDetails,
     ExecutionRefusalView,
     LocalWorkflowRuntime,
+    RememberedLocationReplaced,
     RetainedExecutionBinding,
 )
 from namisync.workflows.execution_review import (
@@ -61,6 +64,8 @@ from _db_fixtures import NOW, attestation, file_stat, operation, plan, setup_rec
 
 from namisync.core.preflight import RefusalCode
 from namisync.workflows.models import RefusalView
+from namisync.workflows.runtime import _LiveExecution
+from namisync.workflows.selection import derive_execution_selection
 
 
 def test_copied_subject_scope_admits_canonical_identity_without_mutating_bindings():
@@ -208,6 +213,11 @@ def test_retained_review_indexes_exact_items_and_complete_selection_ownership() 
         prior_target_path="same.bin", source=stat, target=stat, intended=stat,
     )
     plan_value = plan((first, competitor, excluded, same_key_move))
+    selected = frozenset((first.op_id, competitor.op_id, same_key_move.op_id))
+    assert review_module.live_copy_operations(plan_value, selected) == {}
+    assert review_module.live_copy_operations(plan_value, selected - {competitor.op_id}) == {
+        first.op_id: first,
+    }
     operation_item = _item(first)
     exclusion_item = _item(excluded, Outcome.SKIPPED)
     move_item = _item(same_key_move)
@@ -440,6 +450,89 @@ def test_retained_summary_preserves_axes_omissions_and_mixed_failure_facts() -> 
 
 
 
+def test_live_execution_reads_only_committed_window_from_bound_run(tmp_path: Path) -> None:
+    stat = file_stat(identity_index=91, volume_serial="target-serial")
+    copy = operation(OperationKind.COPY, source=stat, intended=stat)
+    value = plan((copy,))
+    setup = setup_recorder(tmp_path / "ledger.db", value)
+    runtime = LocalWorkflowRuntime(setup.recorder.path, tmp_path / "history.db")
+    service = object.__new__(NamiSyncService)
+    service._runtime = runtime
+    service._lock = Lock()
+    excluded = frozenset()
+    state = Mock(phase="committed", execution_session=ExecutionSession(setup.run_token, "session"),
+                 user_deselected=excluded, selection_decision=derive_execution_selection(value, user_deselected=excluded))
+    state.artifact.plan = value
+    state.artifact.request.ledger_instance_id = None
+    service._plan_selections = {"plan": state}
+    live = _LiveExecution(NOW)
+    runtime._live_executions[setup.run_token] = live
+    read = service.read_live_execution_evidence
+    ids = (copy.op_id,)
+    try:
+        with pytest.raises(TaskUnavailableError):
+            read("plan", "other-session", ids)
+        with pytest.raises(RetainedExecutionReadLimitError):
+            read("plan", "session", ids * 257)
+        assert read("plan", "session", ids).results == ()
+        assert runtime._ledger_reader is None
+        live.ledger_instance_id = runtime._ledger_instance_id()
+        assert read("plan", "session", ids).results == ()
+        index = live.copy_operations
+        evidence = attestation(stat)
+        setup.run.record_copied(copy.op_id, evidence)
+        assert read("plan", "session", ("other",)).results == ()
+        assert read("plan", "session", ids) == ExecutionEvidenceWindow(setup.run_token, (
+            ExecutionEvidenceResult(copy.op_id, ExecutionEvidenceState.RECORDED_COPY, evidence.content),
+        ))
+        assert live.copy_operations is index
+        live.ledger_instance_id = None
+        state.artifact.request.ledger_instance_id = "other-ledger"
+        assert read("plan", "session", ids).results == ()
+        state.artifact.request.ledger_instance_id = runtime._ledger_instance_id()
+        assert read("plan", "session", ids).results[0].content == evidence.content
+        runtime._live_executions.clear()
+        assert read("plan", "session", ids).results == ()
+    finally:
+        runtime.close()
+        setup.recorder.close()
+
+
+def test_inventory_checksum_window_tracks_replacement_but_not_stale_write(tmp_path: Path) -> None:
+    stat = file_stat(identity_index=92, volume_serial="target-serial")
+    copy = operation(OperationKind.COPY, source=stat, intended=stat)
+    setup = setup_recorder(tmp_path / "ledger.db", plan((copy,)))
+    runtime = LocalWorkflowRuntime(setup.recorder.path, tmp_path / "history.db")
+    try:
+        old = attestation(stat, digest_byte=1)
+        new = attestation(stat, digest_byte=2, provenance=Provenance.ADOPTED)
+        identity = setup.run.record_copied(copy.op_id, old)
+        key = identity.row_id, identity.rel_path_key
+        ledger = runtime._ledger_instance_id()
+        read = runtime.read_inventory_checksums
+        ids = (identity.row_id,)
+        location = setup.target_location_id
+        with pytest.raises(ValueError, match="window"):
+            read(location, ids * 257, ledger_instance=ledger)
+        with pytest.raises(RememberedLocationReplaced):
+            read(location, ids, ledger_instance="other-ledger")
+        assert read(setup.source_location_id, ids, ledger_instance=ledger) == {}
+        assert read(location, ids, ledger_instance=ledger) == {key: old.content}
+        command = IntegrityRecordCommand(
+            IntegrityMode.REBASELINE, "replace", identity.row_id, identity.location_id,
+            identity.rel_path_key, identity.scope_token, InventoryState.PRESENT,
+            stat, old, new, False, False,
+        )
+        assert setup.run.record_integrity(command) is RecordDisposition.APPLIED
+        assert read(location, ids, ledger_instance=ledger) == {key: new.content}
+        stale = replace(command, item_id="stale", attestation=old)
+        assert setup.run.record_integrity(stale) is RecordDisposition.STALE
+        assert read(location, ids, ledger_instance=ledger) == {key: new.content}
+    finally:
+        runtime.close()
+        setup.recorder.close()
+
+
 def test_execution_review_classifies_five_states_from_current_ledger(
     tmp_path: Path,
 ) -> None:
@@ -513,6 +606,8 @@ def test_execution_review_classifies_five_states_from_current_ledger(
         )
         with LedgerRepository(setup.recorder.path) as repository:
             window = read_execution_evidence(repository, setup.run_token, subjects)
+            live = review_module.read_live_copy_evidence(repository, setup.run_token, operations)
+        assert live.results == window.results[:2]
 
         assert tuple(result.state for result in window.results) == (
             ExecutionEvidenceState.RECORDED_COPY,
@@ -588,6 +683,7 @@ def test_mismatched_receipt_is_unrecorded_and_incoherent_stat_is_superseded(
                 mismatch = read_execution_evidence(
                     repository, setup.run_token, (subject,)
                 )
+                assert review_module.read_live_copy_evidence(repository, setup.run_token, (copy,)).results == ()
             assert mismatch.results[0].state is ExecutionEvidenceState.UNRECORDED
             writer = connect_ledger_writer(setup.recorder.path)
             try:

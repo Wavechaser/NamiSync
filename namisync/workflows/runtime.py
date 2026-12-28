@@ -30,7 +30,7 @@ from namisync.core.execution import (
 )
 from namisync.core.database_work import DatabaseWorkReporter
 from namisync.core.recovery import RecoveryExecution, RecoveryQueue, RecoveryRefused, RecoveryStore, RecoveryTask, ResumeBlocked
-from namisync.core.evidence import RecordingStatus
+from namisync.core.evidence import ContentEvidence, RecordingStatus
 from namisync.core.exception_graph import retire_exception_graph
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
@@ -63,6 +63,7 @@ from namisync.core.planning import (
     MappingSnapshot,
     OperationKind,
     Plan,
+    PlanOperation,
     PreservationPolicy,
     SyncOptions,
     calculate_required_bytes,
@@ -219,12 +220,16 @@ from .inventory import (
     _join_volume_root,
 )
 from .execution_review import (
+    RETAINED_EXECUTION_READ_LIMIT,
     RetainedExecutionReview,
     admit_execution_evidence_subjects,
+    admit_execution_ids,
     build_retained_execution_review,
     copied_path_scope,
     is_successful_copy,
+    live_copy_operations,
     read_execution_evidence as classify_execution_evidence,
+    read_live_copy_evidence,
     read_retained_integrity_items,
     read_retained_operation_items,
     retained_evidence_subjects,
@@ -610,12 +615,16 @@ def prune_removals(result: HistoryPruneResult) -> str:
     return "Removed " + " and ".join(parts) + "." if parts else "No details were removed."
 
 
+InventoryChecksums = dict[tuple[str, str], ContentEvidence | None]
+
+
 @dataclass(slots=True)
 class _LiveExecution:
     started_at: datetime
     # Bound by the first recorder or restored with a pause. A reviewed
     # ledger stays on the commitment.
     ledger_instance_id: str | None = None
+    copy_operations: dict[str, PlanOperation] | None = None
 
 
 class LocalWorkflowRuntime:
@@ -3376,6 +3385,37 @@ class LocalWorkflowRuntime:
         with self._ledger_read() as repository:
             return classify_execution_evidence(repository, run_token, subjects)
 
+    def read_live_execution_evidence(
+        self, run_token: str, operation_ids: tuple[str, ...], *,
+        plan: Plan, selection: frozenset[str], ledger_instance: str | None,
+    ) -> ExecutionEvidenceWindow:
+        admit_execution_ids(operation_ids)
+        empty = ExecutionEvidenceWindow(run_token, ())
+        with self._lock:
+            self._require_open()
+            live = self._live_executions.get(run_token)
+            if live is None or not operation_ids:
+                return empty
+            expected = ledger_instance or live.ledger_instance_id
+            copies = live.copy_operations
+        if expected is None:
+            return empty
+        if copies is None:
+            # Index once, away from the runtime lock. The run owns this cache
+            # across pauses and drops it with its start record at settlement.
+            copies = live_copy_operations(plan, selection)
+            with self._lock:
+                if self._live_executions.get(run_token) is not live:
+                    return empty
+                live.copy_operations = copies
+        operations = tuple(copies[key] for key in operation_ids if key in copies)
+        if not operations:
+            return empty
+        with self._ledger_read() as repository:
+            if repository.ledger_instance_id() != expected:
+                return empty
+            return read_live_copy_evidence(repository, run_token, operations)
+
     def capture_execution_review(
         self,
         binding: RetainedExecutionBinding,
@@ -3516,6 +3556,21 @@ class LocalWorkflowRuntime:
                 location_id,
                 None if not selected_paths else selected_paths,
             )
+
+    def read_inventory_checksums(
+        self, location_id: int, row_ids: tuple[str, ...], *, ledger_instance: str,
+    ) -> InventoryChecksums:
+        """One bounded location window. A reused row id cannot attest an old path."""
+        if type(row_ids) is not tuple or len(row_ids) > RETAINED_EXECUTION_READ_LIMIT:
+            raise ValueError("inventory checksum read exceeds one review window")
+        self._require_open()
+        if not row_ids:
+            return {}
+        with self._ledger_read() as repository:
+            rows = repository.get_inventory_by_row_ids(location_id, row_ids)
+        self.require_ledger_instance(ledger_instance)
+        return {(row.row_id, row.rel_path_key): None if row.attestation is None else row.attestation.content
+                for row in rows}
 
     def read_inventory_row(self, location_id: int, row_id: str) -> InventorySnapshot | None:
         """Read exactly one location-owned current subject and its evidence."""

@@ -34,6 +34,7 @@ const ROW_HEIGHT = 24;
 function sameRow(first, second, ignored = null) {
   const keys = Object.keys(first);
   return keys.length === Object.keys(second).length && keys.every((key) => key === ignored
+    || key === "recorded_checksum" || key === "checksum_provenance" || key === "has_baseline"
     || Object.prototype.hasOwnProperty.call(second, key) && (first[key] === second[key]
       || (typeof first[key] === "object" && typeof second[key] === "object"
         && JSON.stringify(first[key]) === JSON.stringify(second[key]))));
@@ -410,10 +411,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderPresence(state, row);
     // A scan notice is not an item, so its item cells stay empty.
     const itemCell = (value) => row.warning !== null ? "" : cellText(value);
-    const checksum = element("div", "nami-file-row__cell nami-inventory-row__checksum nami-integrity-row__checksum", itemCell(row.recorded_checksum?.slice(0, 8)));
-    const adopted = row.checksum_provenance === "adopted";
-    checksum.title = row.warning !== null ? "" : row.recorded_checksum === null ? "No stored baseline evidence"
-      : `${adopted ? "Adopted" : "Stored baseline"} checksum: ${row.recorded_checksum}`;
+    const checksum = element("div", "nami-file-row__cell nami-inventory-row__checksum nami-integrity-row__checksum");
     const sizeValue = row.is_container ? row.rollup.size : row.size;
     const size = element("div", "nami-file-row__cell nami-file-row__size nami-inventory-row__size",
       itemCell(byteCount(sizeValue)));
@@ -423,14 +421,23 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const modified = element("div", "nami-file-row__cell nami-plan-row__modified nami-inventory-row__modified",
       itemCell(localTime(row.mtime_ns)));
     modified.title = row.mtime_ns === null ? "" : `Own modified time: ${modifiedTime(row.mtime_ns)}`;
+    const notes = element("div", "nami-file-row__cell nami-file-row__notes");
+    paintChecksum(row, checksum, notes);
+    paintHighlight(rowElement, checkbox, row);
+    rowElement.append(state, checksum, size, modified, notes);
+  }
+
+  function paintChecksum(row, checksum, notes) {
+    const adopted = row.checksum_provenance === "adopted";
+    renderText(checksum, row.warning !== null ? "" : cellText(row.recorded_checksum?.slice(0, 8)));
+    checksum.title = row.warning !== null ? "" : row.recorded_checksum === null ? "No stored baseline evidence"
+      : `${adopted ? "Adopted" : "Stored baseline"} checksum: ${row.recorded_checksum}`;
     const notesText = [row.warning?.detail, adopted ? "Adopted" : null, row.acknowledged ? "Acknowledged" : null,
       row.warning === null && row.is_container && row.rollup.size_overflow ? "Size overflow" : null,
       row.warning === null && row.is_container && row.rollup.size_partial ? "Partial size" : null]
       .filter(Boolean).join(" · ");
-    const notes = element("div", "nami-file-row__cell nami-file-row__notes", notesText);
+    renderText(notes, notesText);
     notes.title = notesText;
-    paintHighlight(rowElement, checkbox, row);
-    rowElement.append(state, checksum, size, modified, notes);
   }
 
   function ensureTree() {
@@ -456,6 +463,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           return false;
         }
         renderPresence(rowElement.children[2], row, undefined, true);
+        if (previous.recorded_checksum !== row.recorded_checksum || previous.checksum_provenance !== row.checksum_provenance) {
+          paintChecksum(row, rowElement.children[3], rowElement.children[6]);
+        }
         if (reuseHighlight) paintHighlight(rowElement, selectionControls.get(row.node_id), row);
         return true;
       },
