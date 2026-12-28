@@ -65,11 +65,13 @@ options under [Selection and per-run options](#selection-and-per-run-options),
 and `--json` and `--operations-file PATH` under [Machine
 Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, the filters under [Ledger Commands](#ledger-commands),
-`--database PATH` and `--history-database PATH`. For every command, neither database path may be
-the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
-(compared by the file or place each path names, so another spelling or a
-hard link of one file counts): such a pair is a `Configuration error:` naming the
-overlap, exit `2`, before any file is opened. For `sync`, both
+`--database PATH` and `--history-database PATH`. Every command rejects an
+invalid database spelling, including C0 controls and names ending in a dot
+or space, as an input error (exit `2`, `database-path-invalid`). Neither
+database path may be at or below the other's main, claim or SQLite sidecar
+(`.claim`, `-wal`, `-shm` or `-journal`). Another spelling or a hard link of
+one file counts. This overlap is a configuration error (exit `2`) before
+any database folder or file is created. For `sync`, both
 database files must be distinct and outside the managed roots; defaults are
 the local
 `%LOCALAPPDATA%\NamiSync-Development\ledger.db` and

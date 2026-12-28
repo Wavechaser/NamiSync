@@ -99,7 +99,7 @@ _IN_WORKER = Unreachable(
 )
 _COMMAND_INPUT = (
     "_run_sync", "_run_location_workflow", "_run_history", "_run_maintenance",
-    "_change_missing_visibility",
+    "_change_missing_visibility", "_main",
 )
 
 TABLE: dict[str, Entry] = {

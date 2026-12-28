@@ -2000,12 +2000,15 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
   database artifact: fresh-pair detection, `database_artifacts_present` and pair
   reservations consider only the main file and its `-wal`, `-shm` and `-journal`
   sidecars, and the desktop path lease (`AppPathLease.bind_databases`) pins only
-  the two main files. Neither database path may be the other's, or the other's
-  with `.claim`, `-wal`, `-shm` or `-journal` added (decided by
+  the two main files. Neither database path may be at or below the other's main,
+  claim or SQLite sidecar (`.claim`, `-wal`, `-shm` or `-journal`, decided by
   `core/place_identity.py`, so case, `\\?\`, admin-share and hard-link
   spellings of one file count as one; the suffix set is the database layer's
   `DATABASE_FILE_SUFFIXES`): taking the claim would create the other's main,
-  and SQLite would overwrite it as a sidecar. `require_distinct_database_paths` refuses
+  and SQLite would overwrite it as a sidecar. Creating a parent folder at
+  such a path would block the file. For absent folders, `folder_uses_file`
+  also compares the folded components below a shared existing ancestor.
+  `require_distinct_database_paths` refuses
   such a pair with `ValueError` naming the overlap before any file is opened:
   in the service constructor, which every adapter reaches first (the CLI's
   `Configuration error`, exit `2`), in `validate_database_pair`, and before

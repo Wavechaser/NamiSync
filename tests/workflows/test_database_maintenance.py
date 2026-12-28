@@ -264,6 +264,17 @@ def test_one_file_by_two_spellings_is_refused_as_the_pair_before_any_file(
     assert sorted(str(path) for path in tmp_path.rglob("*")) == before
 
 
+@pytest.mark.parametrize("suffix", ("", ".claim", "-wal", "-shm", "-journal"))
+def test_database_files_cannot_be_folders_for_the_peer(tmp_path: Path, suffix: str) -> None:
+    main = tmp_path / "data" / "pair.db"
+    nested = main.parent / f"PAIR.db{suffix}" / "sub" / "other.db"
+    for ledger, history in ((main, nested), (nested, main)):
+        for call in _pair_calls(ledger, history, tmp_path / "absent"):
+            with pytest.raises(ValueError, match="folder"):
+                call()
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_names_ntfs_keeps_distinct_are_admitted_as_a_pair(tmp_path: Path) -> None:
     # Pins an M2-B16 decision: Path equality (str.lower) equated ``k.db`` and
     # ``K.db`` with U+212A KELVIN SIGN, so the pair was refused; NTFS keeps

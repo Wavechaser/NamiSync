@@ -12,7 +12,7 @@ import stat
 from typing import Iterator
 
 from namisync.core.database_work import DatabaseWorkPhase, DatabaseWorkReporter
-from namisync.core.place_identity import file_set_member, same_place
+from namisync.core.place_identity import file_set_member, folder_uses_file, same_place
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.claims import (
     DATABASE_FILE_SUFFIXES,
@@ -145,11 +145,12 @@ class DatabasePairRefusedError(RuntimeError):
 
 
 def require_distinct_database_paths(ledger: Path, history: Path) -> None:
-    """Refuse, with ``ValueError``, a database path that is the other's or one of its files.
+    """Refuse a database path at or below a file of the other database.
 
     Taking a claim creates ``<main>.claim``, and SQLite creates the sidecars,
     so a main at one of those paths would be created or overwritten by the
-    other database. Takes resolved paths and opens nothing; whether two paths
+    other database. Creating a parent folder there also blocks the file.
+    Takes resolved paths and opens nothing; whether two paths
     name one file is decided by ``place_identity``, so an extended-length,
     admin-share or hard-link spelling of the same file is refused too.
     """
@@ -161,6 +162,7 @@ def require_distinct_database_paths(ledger: Path, history: Path) -> None:
             if (file_set_member(main, store, ("", *DATABASE_FILE_SUFFIXES)) is not None
                     or file_set_member(store, main, DATABASE_FILE_SUFFIXES) is not None):
                 raise ValueError("ledger and history must be distinct from the recovery database")
+    shared_folder = same_place(ledger.parent, history.parent)
     for role, main, other_role, other in (
         ("history", history, "ledger", ledger), ("ledger", ledger, "history", history),
     ):
@@ -171,6 +173,13 @@ def require_distinct_database_paths(ledger: Path, history: Path) -> None:
                 f"{suffix} file; the ledger and history databases must use distinct "
                 "paths, neither one the other's path with .claim, -wal, -shm or "
                 "-journal added"
+            )
+        if not shared_folder and folder_uses_file(
+            main.parent, other, ("", *DATABASE_FILE_SUFFIXES),
+        ):
+            raise ValueError(
+                f"the {role} database path {main} uses a file of the "
+                f"{other_role} database as a folder"
             )
 
 

@@ -127,6 +127,7 @@ from namisync.workflows.runtime import (
     VERIFY_KIND,
     LocalWorkflowRuntime,
     default_database_paths,
+    validate_database_spelling,
     is_history_activity_filter,
 )
 from namisync.workflows.selection import (
@@ -284,6 +285,7 @@ __all__ = [
     "volume_roots",
     "resolve_reviewed_binding",
     "default_database_paths",
+    "validate_database_spelling",
     "apply_plan_projection_selection",
     "build_plan_projection",
     "build_inventory_projection",

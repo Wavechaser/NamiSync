@@ -70,6 +70,7 @@ from namisync.interfaces.service import (
     SyncPathInputError,
     classify_result,
     default_database_paths,
+    validate_database_spelling,
     is_operation_id,
     parse_commit_token,
 )
@@ -996,6 +997,13 @@ def _main(
             if namespace.command in _GROUPED_COMMANDS
             else namespace.command
         )
+
+    try:
+        for path in (namespace.database, namespace.history_database):
+            if path:
+                validate_database_spelling(path)
+    except PathValidationError as error:
+        return _invalid_database_path(error, errors)
 
     if namespace.command == "settings":
         return _run_settings(namespace, output, errors)
@@ -2018,6 +2026,13 @@ def _run_history(
         return EXIT_FAILED
     finally:
         _close_service(service, stderr)
+
+
+def _invalid_database_path(error: ValueError, stderr: TextIO) -> int:
+    print(f"Input error: a database path is not valid: {_safe(error)}", file=stderr)
+    print("Check --database and --history-database. Nothing was changed.", file=stderr)
+    _reason("input", "database-path-invalid")
+    return EXIT_USAGE
 
 
 def _database_paths(namespace: argparse.Namespace) -> tuple[Path, Path]:
@@ -3596,13 +3611,7 @@ def _run_maintenance(
         except ValueError as error:
             if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
                 return code
-            print(f"Input error: a database path is not valid: {_safe(error)}", file=stderr)
-            print(
-                "Check --database and --history-database. Nothing was changed.",
-                file=stderr,
-            )
-            _reason("input", "database-path-invalid")
-            return EXIT_USAGE
+            return _invalid_database_path(error, stderr)
         # The claim files live beside the databases, and maintenance creates no folder.
         missing = [
             (role, path.parent)

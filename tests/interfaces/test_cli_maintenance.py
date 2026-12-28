@@ -653,6 +653,8 @@ def test_an_invalid_database_path_is_an_input_error_that_touches_nothing(
     for flags in (
         ["--database", str(tmp_path / "le?dger.db"), "--history-database", str(history)],
         ["--database", str(ledger), "--history-database", str(tmp_path / "hist|ory.db")],
+        _flags(tmp_path / "l\a.db", history),
+        _flags(ledger, tmp_path / "bad\x1f" / "history.db"),
     ):
         run = _main([*arguments, *flags])
 
@@ -1389,6 +1391,45 @@ def test_a_database_at_the_other_ones_claim_path_is_a_configuration_error(
         assert run.err.startswith(f"Configuration error: the {role} database path ")
         assert "database's .claim file" in run.err
     assert [path.name for path in tmp_path.iterdir()] == ["root"]
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("command", ("history", "inventory"))
+def test_nested_databases_are_refused_before_creating_the_parent(
+    tmp_path: Path, command: str, reverse: bool,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    main = tmp_path / "absent" / "nested.db"
+    nested = main / "peer.db"
+    flags = _flags(nested, main) if reverse else _flags(main, nested)
+    arguments = [command, str(root)] if command == "inventory" else [command]
+
+    run = _main([*arguments, *flags])
+
+    assert (run.code, run.out) == (EXIT_USAGE, ""), run
+    assert run.err.startswith("Configuration error:")
+    assert "folder" in run.err
+    assert list(tmp_path.iterdir()) == [root]
+
+
+@pytest.mark.parametrize("command", (
+    ["settings", "show"], ["settings", "set", "deletion-policy", "additive"],
+    ["history"], ["recent"], ["inventory", "root"], ["sync", "root", "target", "--plan-only"],
+))
+@pytest.mark.parametrize("name", ("settings.json.", "settings.json ", "h\a.db"))
+def test_invalid_history_spelling_is_refused_before_settings_or_pair_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str], name: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("root").mkdir()
+    Path("target").mkdir()
+    run = _main([*command, "--json", "--database", "ledger.db", "--history-database", name])
+
+    assert run.code == EXIT_USAGE, run
+    result = json.loads(run.out)
+    assert (result["reason"], result["reason_detail"]) == ("input", "database-path-invalid")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["root", "target"]
 
 
 def test_the_commands_share_the_cli_argument_bound(tmp_path: Path) -> None:

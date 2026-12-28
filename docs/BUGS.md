@@ -4392,15 +4392,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0373"></a>
 
-- MINOR - OPEN (2026-12-15). Absent settings trailing-dot aliasing. With no
-  `settings.json` yet, `--history-database <dir>\settings.json.` is accepted
-  by `settings show`, `settings set`, `history` and `recent` (exit `0`), while
-  `check`, `backup` and the database-creating commands refuse it as an
-  ambiguous suffix. Windows strips the trailing dot, so the History path and
-  settings name one file. No harmful path was found: once `settings.json`
-  exists, the identity check refuses it. Cause: for an absent file
-  `file_set_member` falls back to spelling, which does not fold trailing dots
-  or spaces (`core/place_identity.py`). Found at M2-B12's checkpoint review.
+- MINOR - FIXED (2026-12-28). Absent settings trailing-dot aliasing.
+  Settings, History and recent locations accepted `--history-database`
+  pointing to `settings.json.` while settings were absent. Windows can
+  strip that dot. The CLI relied on identity comparison before all commands
+  had checked spelling. Common admission now rejects ambiguous components
+  before resolution, including trailing spaces and relative paths ending in
+  a dot. The identity comparison is unchanged.
 
 <a id="bug-0366"></a>
 
@@ -4429,16 +4427,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0321"></a>
 
-- MINOR - OPEN (2026-11-27). Nested database path validation gap. On first
-  use with `nested.db` as the ledger and `nested.db/history.db` as History,
-  NamiSync creates a directory at the ledger's main path and both claim
-  files, then refuses with `inconsistent-pair` and exit `4`. No database is
-  written. Cause: path validation
-  compares the two mains and each other's claim and sidecar paths, but not
-  one main used as the other's parent, so creation makes History's folder
-  before the pair is checked. It needs an invalid path combination. Expected
-  correction: a configuration error before any directory is created. Found
-  in the M2-A4 closure review and carried forward (user decision).
+- MINOR - FIXED (2026-12-28). Nested database path validation gap. First
+  use with `nested.db` as the ledger and `nested.db/history.db` as History
+  could create a directory at the ledger path and leave claim files before
+  refusing the pair. Pair admission checked file equality but missed a file
+  used as an ancestor. It now rejects either database below the other's
+  main, claim or SQLite sidecar before creating folders or claims. Checks
+  cover both roles, including absent ancestors.
 
 <a id="bug-0320"></a>
 
@@ -5054,18 +5049,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0371"></a>
 
-- MINOR - OPEN (2026-12-15). Database path input misclassification. A
-  database path holding a control character (`--database <dir>\l<U+0007>.db`)
-  is not refused as `2` "a database path is not valid", as a `?` is: `check`
-  exits `4` "could not start: [Errno 22]", `backup` and `restore` exit `4`
-  "Database pair refused: backup-failed / restore-failed ... Nothing was
-  changed" (contradicting `restore-failed`'s meaning), and `sync` and
-  `inventory` exit `3` `database-unavailable` with "preserve them for
-  inspection", which reads as damage. Nothing is changed. Cause not traced;
-  inferred: database path validation refuses reserved characters but not
-  control characters, so the OS error reaches each command's own handler.
-  Pre-existing (`check` on
-  base `5ca53cbb`); found at M2-B12's checkpoint review.
+- MINOR - FIXED (2026-12-28). Database path input misclassification.
+  A control character such as U+0007 in a database path reached filesystem
+  calls. Maintenance reported a failed check, backup or restore, while sync
+  and inventory reported an unavailable database. The spelling check missed
+  C0 controls and some commands skipped it. Common CLI admission now checks
+  both options before dispatch and returns input error `2` without writing.
 
 <a id="bug-0370"></a>
 

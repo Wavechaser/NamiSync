@@ -556,6 +556,15 @@ def build_plan_node_tree(request_id: str, plan_value: Plan) -> NodeTree:
     )
 
 
+def validate_database_spelling(path: str) -> None:
+    """Check an option before Windows can strip ambiguous dots and spaces."""
+
+    if any(ord(char) < 32 for char in path):
+        raise PathValidationError("database path contains a control character")
+    # Preserve relative navigation while checking the spelling before resolve().
+    lexical_absolute_path(os.path.normpath(Path(path).absolute()))
+
+
 def default_database_paths() -> tuple[Path, Path]:
     base = os.environ.get("LOCALAPPDATA")
     root = Path(base) if base else Path.home() / "AppData" / "Local"

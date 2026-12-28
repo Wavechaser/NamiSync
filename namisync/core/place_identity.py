@@ -131,6 +131,29 @@ def file_set_member(
     return None
 
 
+def folder_uses_file(
+    folder: str | os.PathLike[str],
+    main: str | os.PathLike[str],
+    suffixes: Iterable[str],
+) -> bool:
+    """Would using this folder require a member of the file set as a directory?"""
+
+    place = observe_place(folder)
+    for suffix in suffixes:
+        member = observe_place(f"{os.fspath(main)}{suffix}")
+        # An absent member can be a future parent under another spelling of
+        # the same existing ancestor. Compare whole folded components.
+        if (
+            member.tail and member.identity is not None
+            and member.identity == place.identity
+            and place.tail[:len(member.tail)] == member.tail
+        ):
+            return True
+        if _at_or_under(place, member):
+            return True
+    return False
+
+
 def is_at_or_under(
     path: str | os.PathLike[str], root: str | os.PathLike[str],
 ) -> bool:
@@ -143,8 +166,10 @@ def is_at_or_under(
     every place whose anchor is on the same volume.
     """
 
-    place = observe_place(path)
-    root_place = observe_place(root)
+    return _at_or_under(observe_place(path), observe_place(root))
+
+
+def _at_or_under(place: PlaceObservation, root_place: PlaceObservation) -> bool:
     if _spelling_under(place.spelling, root_place.spelling):
         return True
     if (

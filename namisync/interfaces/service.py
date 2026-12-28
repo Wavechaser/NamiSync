@@ -94,6 +94,7 @@ from namisync.workflows import (
     VolumeResolutionRequired,
     VolumeResolutionState,
     default_database_paths,
+    validate_database_spelling,
     integrity_request,
     parse_commit_token,
     PlanOptionOverrides,
@@ -4908,6 +4909,7 @@ __all__ = [
     "SyncPathInputError",
     "classify_result",
     "default_database_paths",
+    "validate_database_spelling",
     "is_operation_id",
     "parse_commit_token",
 ]

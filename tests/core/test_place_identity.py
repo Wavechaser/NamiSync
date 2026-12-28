@@ -11,6 +11,7 @@ import namisync.core.place_identity as place_identity
 from namisync.core.pathing import PathValidationError, lexical_absolute_path
 from namisync.core.place_identity import (
     file_set_member,
+    folder_uses_file,
     is_at_or_under,
     observe_place,
     same_place,
@@ -59,6 +60,17 @@ def test_an_alias_of_a_file_not_yet_made_is_that_place(
         aliases.spell(kind, aliases.home / "ledger.db2"), aliases.home / "ledger.db",
         ("", ".claim", "-wal", "-shm"),
     ) is None
+
+
+@pytest.mark.parametrize("kind", ALIAS_KINDS)
+def test_an_absent_file_cannot_be_a_folder_through_an_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    main = aliases.home / "new" / "ledger.db"
+    for name, expected in (("LEDGER.db", True), ("ledger.db-wal", True), ("ledger.dbx", False)):
+        folder = aliases.spell(kind, main.parent / name / "sub")
+        assert folder_uses_file(folder, main, ("", "-wal")) is expected
 
 
 @pytest.mark.parametrize("kind", ALIAS_KINDS)
