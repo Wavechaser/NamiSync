@@ -139,6 +139,48 @@ def test_service_uses_explicit_settings_path_and_has_no_database_import(
     assert not any(name == "namisync.db" or name.startswith("namisync.db.") for name in imports)
 
 
+@pytest.mark.parametrize("member", ("semantic.json", "presets.json"))
+@pytest.mark.parametrize("role", ("ledger", "history"))
+def test_database_folders_respect_custom_settings_and_presets(
+    tmp_path: Path, member: str, role: str,
+) -> None:
+    settings = tmp_path / "profile" / "semantic.json"
+    nested = settings.parent / member / "sub" / "nested.db"
+    with pytest.raises(ValueError, match="folder"):
+        NamiSyncService(
+            nested if role == "ledger" else tmp_path / "ledger.db",
+            nested if role == "history" else tmp_path / "history.db",
+            settings_path=settings,
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("member", ("ledger.db", "history.db-wal", "recovery.db.claim"))
+def test_custom_settings_folder_cannot_consume_a_database_file(tmp_path: Path, member: str) -> None:
+    with pytest.raises(ValueError, match="folder"):
+        NamiSyncService(
+            tmp_path / "ledger.db", tmp_path / "history.db",
+            settings_path=tmp_path / member / "semantic.json",
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("folder", ("settings.json", "presets.json", "settings.json.bak"))
+def test_custom_settings_replace_the_default_location_through_reopen(
+    tmp_path: Path, folder: str,
+) -> None:
+    ledger = tmp_path / "ledger.db"
+    history = tmp_path / folder / "history.db"
+    settings = tmp_path / "profile" / "semantic.json"
+    with NamiSyncService(ledger, history, settings_path=settings) as service:
+        assert service.initialize_database_contracts().state == "ready"
+        saved = service.commit_semantic_settings(SemanticSettingsPatchView(deletion_policy="additive"))
+    with NamiSyncService(ledger, history, settings_path=settings) as service:
+        assert service.check_databases().contract.state == "ready"
+        assert service.adopt_database_contracts().state == "ready"
+        assert service.read_semantic_settings() == saved
+
+
 def test_settings_path_cannot_alias_a_database_or_managed_root(
     tmp_path: Path,
 ) -> None:

@@ -2024,11 +2024,14 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
   and SQLite would overwrite it as a sidecar. Creating a parent folder at
   such a path would block the file. For absent folders, `folder_uses_file`
   also compares the folded components below a shared existing ancestor.
-  `require_database_paths` refuses
-  such a pair with `ValueError` naming the overlap before any file is opened:
-  in the service constructor, which every adapter reaches first (the CLI's
-  `Configuration error`, exit `2`), in `validate_database_pair`, and before
-  check, backup and restore take their claims.
+  `DatabasePlacement` in `workflows/database_pair.py` applies the same rule
+  to recovery in each database folder. It also protects the settings and
+  Presets files against use as folders, even before the first Inventory.
+  An explicit settings store replaces the ledger default throughout pair
+  admission and maintenance. Presets follow that store. An exact collision
+  with Presets still refuses Presets alone at use. The service constructor,
+  pair validation and maintenance refuse a conflicting folder before
+  creation or claims (CLI configuration error, exit `2`).
 - **Refusals.** `DatabaseClaimRefused` extends `DatabaseAdmissionError`, as
   `DatabaseBusyError` does, so a claim refusal is an admission refusal to
   existing handlers; each carries the main file's `path`.

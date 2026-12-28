@@ -4391,16 +4391,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0527"></a>
 
-- MINOR - OPEN (2026-12-28). Reserved file placement validation gap. History
-  is accepted below `settings.json`, `presets.json` or `recovery.db` beside
-  the ledger. When no such file exists, the first inventory creates a folder
-  with the reserved name. Under `settings.json`, planning and
-  `settings show` exit `4` with access denied from then on. Later use of
-  presets or saved tasks was not tried. Cause: `require_distinct_database_paths`
-  (`workflows/database_pair.py`) looks for a file used as a folder only between
-  the two databases, and the recovery, settings and presets checks compare the
-  files themselves. [BUG-0321](#bug-0321) corrected the case between the
-  databases. Present before Segment O.
+- MINOR - FIXED (2026-12-29). Reserved file placement validation gap.
+  First Inventory could create a History folder at `settings.json`,
+  `presets.json` or `recovery.db` beside the ledger, blocking later use.
+  The [peer check](#bug-0321) missed companion files. Workflow pair
+  admission and runtime now share `DatabasePlacement`, which checks
+  future folders against the database sets and selected store paths
+  before creation. Tested both roles, absent and existing files through
+  a junction, custom settings, legal split pairs and Presets-only refusal.
 
 <a id="bug-0378"></a>
 

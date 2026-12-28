@@ -75,8 +75,11 @@ before either folder or claim is created. Every command rejects empty values for
 C0 controls and names ending in a dot or space
 as an input error (exit `2`, `database-path-invalid`). Neither
 database path may be at or below the other's main, claim or SQLite sidecar
-(`.claim`, `-wal`, `-shm` or `-journal`). Another spelling or a hard link of
-one file counts. This overlap is a configuration error (exit `2`) before
+(`.claim`, `-wal`, `-shm` or `-journal`). Each database folder also reserves
+`recovery.db` with its claim and sidecars. Keep `settings.json` and
+`presets.json` beside the ledger free for use as files. Another spelling
+or a hard link of one file counts. Using a reserved file as a folder is
+a configuration error (exit `2`) before
 any database folder or file is created. For `sync`, both
 database files must be distinct and outside the managed roots; defaults are
 the local

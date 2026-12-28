@@ -54,7 +54,7 @@ from namisync.core.pathing import (
     to_extended_length_path,
     validate_relative_path,
 )
-from namisync.core.place_identity import file_set_member, is_at_or_under, same_place
+from namisync.core.place_identity import is_at_or_under, same_place
 from namisync.core.planning import (
     DeletionPolicy,
     FilterSet,
@@ -99,7 +99,7 @@ from namisync.core.scalars import (
     scalar_64_to_text,
 )
 from namisync.db.claims import (
-    DATABASE_FILE_SUFFIXES, DatabaseClaim, DatabaseInUse, DatabaseMaintenanceActive,
+    DatabaseClaim, DatabaseInUse, DatabaseMaintenanceActive,
     acquire_database_claim, acquire_existing_shared_claim, claim_path,
     require_database_writable,
 )
@@ -135,7 +135,7 @@ from namisync.db.history import (
 )
 from namisync.db.recorder import LedgerRecorder, SyncRunRecorder
 from namisync.db.recovery import (
-    DesktopRecovery, RECOVERY_NAME, RecoveryRejected, recovery_path, saved_work_blocks,
+    DesktopRecovery, RecoveryRejected, recovery_path, saved_work_blocks,
 )
 from namisync.db.repositories import (
     InventoryCursorError,
@@ -148,7 +148,6 @@ from namisync.db.repositories import (
 from namisync.db.presets import (
     InventoryPreset,
     PresetLocation,
-    PresetStore,
     PresetsRefused,
     PresetsState,
     SyncPreset,
@@ -252,6 +251,8 @@ from .database_maintenance import (
     restore_database_from_backup,
 )
 from .database_pair import (
+    DATABASE_MEMBERS,
+    DatabasePlacement,
     DatabasePairContract,
     DatabasePairRefusedError,
     DatabasePairState,
@@ -260,7 +261,6 @@ from .database_pair import (
     classify_ledger,
     ensure_database_pair,
     initialize_database_pair,
-    require_database_paths,
     upgrade_database_pair,
 )
 from .models import (
@@ -645,31 +645,13 @@ class LocalWorkflowRuntime:
     ) -> None:
         self.ledger_path = validate_database_path(ledger_path)
         self.history_path = validate_database_path(history_path)
-        self._recovery_paths = tuple(dict.fromkeys(
-            main.parent / RECOVERY_NAME for main in (self.ledger_path, self.history_path)
-        ))
-        # The store owns the settings path's spelling: resolving the file
-        # itself can race a save (M2-B18).
-        self._settings_store = SemanticSettingsStore(
-            self.ledger_path.parent / "settings.json"
-            if settings_path is None
-            else settings_path
+        self._placement = DatabasePlacement(
+            self.ledger_path, self.history_path,
+            None if settings_path is None else SemanticSettingsStore(settings_path),
         )
+        self._settings_store = self._placement.settings
         self.settings_path = self._settings_store.path
-        # By identity, so an admin-share or ``\\?\`` spelling of a database
-        # main, its claim or a SQLite sidecar is refused too.
-        if any(
-            file_set_member(self.settings_path, main, ("", *DATABASE_FILE_SUFFIXES))
-            is not None
-            for main in (self.ledger_path, self.history_path, *self._recovery_paths)
-        ):
-            raise ValueError(
-                "semantic settings must use a path distinct from both databases"
-            )
-        require_database_paths(self.ledger_path, self.history_path)
-        # Beside settings.json; its placement is checked at each use, so a
-        # misplaced presets file refuses presets only.
-        self._preset_store = PresetStore(self.settings_path.parent / "presets.json")
+        self._preset_store = self._placement.presets
         self.presets_path = self._preset_store.path
         self.clock = clock or SystemClock()
         self._desktop_family = ContextVar[str | None]("desktop_family", default=None)
@@ -794,6 +776,7 @@ class LocalWorkflowRuntime:
                 self.ledger_path, self.history_path,
                 ledger_database=self._ledger_database,
                 history_database=self._history_database,
+                settings=self._settings_store,
             )
 
     def classify_ledger_contract(self) -> DatabasePairState:
@@ -833,6 +816,7 @@ class LocalWorkflowRuntime:
                     self.ledger_path, self.history_path,
                     ledger_database=self._ledger_database,
                     history_database=self._history_database,
+                    settings=self._settings_store,
                 )
             except DatabaseBusyError as error:
                 contract = DatabasePairContract(
@@ -853,6 +837,7 @@ class LocalWorkflowRuntime:
                 self.ledger_path, self.history_path,
                 ledger_database=self._ledger_database,
                 history_database=self._history_database,
+                settings=self._settings_store,
             )
             if (
                 fallback.state is DatabasePairState.READY and contract is not None
@@ -870,6 +855,7 @@ class LocalWorkflowRuntime:
                 self.ledger_path, self.history_path,
                 ledger_database=self._ledger_database,
                 history_database=self._history_database,
+                settings=self._settings_store,
             )
 
     def upgrade_database_contracts(
@@ -887,6 +873,7 @@ class LocalWorkflowRuntime:
         with self._database_pair_lock:
             return upgrade_database_pair(
                 self.ledger_path, self.history_path, create=create, report=report,
+                settings=self._settings_store,
             )
 
     def validate_database_paths(self) -> None:
@@ -908,7 +895,9 @@ class LocalWorkflowRuntime:
 
         with self._maintenance_lock:
             self._require_open()
-            return check_database_pair(self.ledger_path, self.history_path)
+            return check_database_pair(
+                self.ledger_path, self.history_path, settings=self._settings_store,
+            )
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
         """What interrupted operations and updates left beside each database, ledger first.
@@ -918,12 +907,16 @@ class LocalWorkflowRuntime:
         """
 
         self._require_open()
-        return list_pair_leftovers(self.ledger_path, self.history_path)
+        return list_pair_leftovers(
+            self.ledger_path, self.history_path, settings=self._settings_store,
+        )
 
     def delete_database_file(self, role: str, token: str) -> str:
         with self._maintenance_lock:
             self._require_open()
-            return delete_listed_file(self.ledger_path, self.history_path, role, token)
+            return delete_listed_file(
+                self.ledger_path, self.history_path, role, token, settings=self._settings_store,
+            )
 
     def review_restore(self, role: str, backup: str) -> RestoreReview:
         """What restoring a listed backup would use, and whether History can record it.
@@ -955,6 +948,7 @@ class LocalWorkflowRuntime:
             self._require_open()
             return backup_database_pair(
                 self.ledger_path, self.history_path, clock=self.clock,
+                settings=self._settings_store,
             )
 
     def reset_database(
@@ -964,6 +958,7 @@ class LocalWorkflowRuntime:
             self._require_open()
             result = reset_one_database(
                 self.ledger_path, self.history_path, role, confirm, clock=self.clock,
+                settings=self._settings_store,
             )
             if result is None or result.reset is None:
                 return result
@@ -1046,6 +1041,7 @@ class LocalWorkflowRuntime:
                 self.ledger_path, self.history_path,
                 ledger_database=self._ledger_database,
                 history_database=self._history_database,
+                settings=self._settings_store,
             )
 
     def _database(self, *, history: bool = False) -> DatabaseConnectionOwner:
@@ -1154,14 +1150,11 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 f"{path} is not a path to an ordinary file: {error}"
             ) from None
-        for role, main in (
-            ("ledger", self.ledger_path), ("history", self.history_path),
-            *(("recovery", path) for path in self._recovery_paths),
-        ):
-            suffix = file_set_member(logical, main, ("", *DATABASE_FILE_SUFFIXES))
-            if suffix is not None:
-                which = "database" if not suffix else f"database's {suffix} file"
-                raise ValueError(f"{logical} is the {role} {which}")
+        member = self._placement.database_file(logical)
+        if member is not None:
+            role, suffix = member
+            which = "database" if not suffix else f"database's {suffix} file"
+            raise ValueError(f"{logical} is the {role} {which}")
         if same_place(logical, self.settings_path):
             raise ValueError(f"{logical} is the settings file")
         for role, root in (("source", source), ("target", target)):
@@ -2524,10 +2517,9 @@ class LocalWorkflowRuntime:
     def _presets_misplaced(self) -> bool:
         """Whether presets.json is settings.json or any file of either database."""
 
-        return same_place(self.presets_path, self.settings_path) or any(
-            file_set_member(self.presets_path, main, ("", *DATABASE_FILE_SUFFIXES))
-            is not None
-            for main in (self.ledger_path, self.history_path, *self._recovery_paths)
+        return (
+            same_place(self.presets_path, self.settings_path)
+            or self._placement.database_file(self.presets_path) is not None
         )
 
     def _require_presets_placement(self) -> None:
@@ -4456,10 +4448,8 @@ class LocalWorkflowRuntime:
         if self.ledger_path == self.history_path:
             raise ValueError("ledger and history databases must use distinct paths")
         managed_roots = tuple(Path(root) for root in roots)
-        validate_database_path(self.ledger_path, managed_roots=managed_roots)
-        validate_database_path(self.history_path, managed_roots=managed_roots)
-        for path in self._recovery_paths:
-            for suffix in ("", *DATABASE_FILE_SUFFIXES):
+        for role, path in self._placement.databases:
+            for suffix in DATABASE_MEMBERS if role == "recovery" else ("",):
                 validate_database_path(f"{path}{suffix}", managed_roots=managed_roots)
         try:
             validate_database_path(

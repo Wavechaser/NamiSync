@@ -275,6 +275,32 @@ def test_database_files_cannot_be_folders_for_the_peer(tmp_path: Path, suffix: s
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("name", (
+    "settings.json", "presets.json", "recovery.db", "recovery.db.claim",
+    "recovery.db-wal", "recovery.db-shm", "recovery.db-journal",
+))
+@pytest.mark.parametrize("existing", (False, True))
+def test_companion_file_cannot_be_a_folder_through_an_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, existing: bool,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    member = aliases.home / name
+    if existing:
+        member.write_bytes(b"keep")
+    main = aliases.home / "main.db"
+    nested = Path(aliases.spell("junction", aliases.home / name.upper())) / "sub" / "peer.db"
+    before = sorted(aliases.home.iterdir())
+    for call in _pair_calls(main, nested, tmp_path / "absent"):
+        with pytest.raises(ValueError, match="folder"):
+            call()
+    if name.startswith("recovery.db"):
+        with pytest.raises(ValueError, match="folder"):
+            initialize_database_pair(nested, main)
+    assert sorted(aliases.home.iterdir()) == before
+    if existing:
+        assert member.read_bytes() == b"keep"
+
+
 def test_names_ntfs_keeps_distinct_are_admitted_as_a_pair(tmp_path: Path) -> None:
     # Pins an M2-B16 decision: Path equality (str.lower) equated ``k.db`` and
     # ``K.db`` with U+212A KELVIN SIGN, so the pair was refused; NTFS keeps

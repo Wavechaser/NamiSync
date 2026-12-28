@@ -1533,6 +1533,17 @@ def test_nested_databases_are_refused_before_creating_the_parent(
     assert list(tmp_path.iterdir()) == [root]
 
 
+@pytest.mark.parametrize("name", ("settings.json", "presets.json", "recovery.db"))
+def test_first_inventory_refuses_history_under_a_reserved_file(tmp_path: Path, name: str) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    data = tmp_path / "data"
+    flags = _flags(data / "ledger.db", data / name / "history.db")
+    run = _main(["inventory", str(root), *flags])
+    assert run.code == EXIT_USAGE and "folder" in run.err and name in run.err, run
+    assert list(tmp_path.iterdir()) == [root]
+
+
 @pytest.mark.parametrize("command", (
     ["settings", "show"], ["settings", "set", "deletion-policy", "additive"],
     ["history"], ["recent"], ["inventory", "root"], ["sync", "root", "target", "--plan-only"],

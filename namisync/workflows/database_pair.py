@@ -37,7 +37,9 @@ from namisync.db.contracts import (
     retry_database_validation,
 )
 from namisync.db.maintenance import DatabaseCreationFailed, create_database, database_exists
+from namisync.db.presets import PresetStore
 from namisync.db.recovery import RECOVERY_NAME
+from namisync.db.settings import SemanticSettingsStore
 from namisync.db.migration import (
     DatabaseBackupFailed,
     DatabaseMigration,
@@ -146,53 +148,79 @@ class DatabasePairRefusedError(RuntimeError):
         self.contract = contract
 
 
-def require_database_paths(ledger: Path, history: Path) -> None:
-    """Refuse a database path at or below a file of the other database.
+DATABASE_MEMBERS = ("", *DATABASE_FILE_SUFFIXES)
 
-    Taking a claim creates ``<main>.claim``, and SQLite creates the sidecars,
-    so a main at one of those paths would be created or overwritten by the
-    other database. Creating a parent folder there also blocks the file.
-    Takes resolved paths and opens nothing; whether two paths
-    name one file is decided by ``place_identity``, so an extended-length,
-    admin-share or hard-link spelling of the same file is refused too.
-    """
 
-    if same_place(ledger, history):
-        raise ValueError("ledger and history databases must use distinct paths")
-    for store in {ledger.parent / RECOVERY_NAME, history.parent / RECOVERY_NAME}:
-        for main in (ledger, history):
-            if (file_set_member(main, store, ("", *DATABASE_FILE_SUFFIXES)) is not None
-                    or file_set_member(store, main, DATABASE_FILE_SUFFIXES) is not None):
-                raise ValueError("ledger and history must be distinct from the recovery database")
-    shared_folder = same_place(ledger.parent, history.parent)
-    for role, main, other_role, other in (
-        ("history", history, "ledger", ledger), ("ledger", ledger, "history", history),
-    ):
-        suffix = file_set_member(main, other, DATABASE_FILE_SUFFIXES)
-        if suffix is not None:
-            raise ValueError(
-                f"the {role} database path {main} is the {other_role} database's "
-                f"{suffix} file; the ledger and history databases must use distinct "
-                "paths, neither one the other's path with .claim, -wal, -shm or "
-                "-journal added"
-            )
-        if not shared_folder and folder_uses_file(
-            main.parent, other, ("", *DATABASE_FILE_SUFFIXES),
+class DatabasePlacement:
+    """Names reserved by a pair. Recheck identity whenever using the names."""
+
+    def __init__(
+        self, ledger: Path, history: Path, settings: SemanticSettingsStore | None = None,
+    ) -> None:
+        # The stores resolve the parent, not a leaf undergoing atomic replacement.
+        self.settings = (
+            SemanticSettingsStore(ledger.parent / "settings.json") if settings is None else settings
+        )
+        self.presets = PresetStore(self.settings.path.parent / "presets.json")
+        mains = (("ledger", ledger), ("history", history))
+        folders = [ledger.parent]
+        if not same_place(ledger.parent, history.parent):
+            folders.append(history.parent)
+        recovery = tuple(folder / RECOVERY_NAME for folder in folders)
+        self.databases = (*mains, *(("recovery", path) for path in recovery))
+
+        if same_place(ledger, history):
+            raise ValueError("ledger and history databases must use distinct paths")
+        for role, main, other_role, other in (
+            ("history", history, "ledger", ledger), ("ledger", ledger, "history", history),
         ):
-            raise ValueError(
-                f"the {role} database path {main} uses a file of the "
-                f"{other_role} database as a folder"
-            )
-    # Even a loopback share can fail WAL initialization after reservation.
-    # Check both roles before either can create a folder or take a claim.
-    if is_unc_path(ledger) or is_unc_path(history):
-        raise ValueError("Use local drive paths for both databases instead of UNC shares.")
+            suffix = file_set_member(main, other, DATABASE_FILE_SUFFIXES)
+            if suffix is not None:
+                raise ValueError(
+                    f"the {role} database path {main} is the {other_role} database's "
+                    f"{suffix} file; the ledger and history databases must use distinct "
+                    "paths, neither one the other's path with .claim, -wal, -shm or "
+                    "-journal added"
+                )
+            for store in recovery:
+                if (file_set_member(main, store, DATABASE_MEMBERS) is not None
+                        or file_set_member(store, main, DATABASE_FILE_SUFFIXES) is not None):
+                    raise ValueError("ledger and history must be distinct from the recovery database")
+        if self.database_file(self.settings.path) is not None:
+            raise ValueError("semantic settings must use a path distinct from both databases")
+
+        # Exact Presets conflicts are local to Presets. Creating a directory
+        # at that name, however, would obstruct the store on first use.
+        companions = (self.settings.path, self.presets.path)
+        for path in companions:
+            if not any(same_place(path.parent, folder) for folder in folders):
+                folders.append(path.parent)
+        if len(folders) > 1:
+            for folder in folders:
+                for role, main in self.databases:
+                    if folder_uses_file(folder, main, DATABASE_MEMBERS):
+                        raise ValueError(f"{folder} uses a file of the {role} database as a folder")
+                for path in companions:
+                    if folder_uses_file(folder, path, ("",)):
+                        raise ValueError(f"{folder} uses {path} as a folder")
+        # Even a loopback share can fail WAL initialization after reservation.
+        if is_unc_path(ledger) or is_unc_path(history):
+            raise ValueError("Use local drive paths for both databases instead of UNC shares.")
+
+    def database_file(self, path: Path) -> tuple[str, str] | None:
+        for role, main in self.databases:
+            suffix = file_set_member(path, main, DATABASE_MEMBERS)
+            if suffix is not None:
+                return role, suffix
+        return None
 
 
-def resolve_database_pair(ledger_path: str | Path, history_path: str | Path) -> tuple[Path, Path]:
+def resolve_database_pair(
+    ledger_path: str | Path, history_path: str | Path, settings: SemanticSettingsStore | None,
+) -> tuple[Path, Path]:
     ledger = validate_database_path(ledger_path)
     history = validate_database_path(history_path)
-    require_database_paths(ledger, history)
+    DatabasePlacement(ledger, history, settings)
     return ledger, history
 
 
@@ -202,10 +230,11 @@ def validate_database_pair(
     *,
     ledger_database: DatabaseConnectionOwner | None = None,
     history_database: DatabaseConnectionOwner | None = None,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairContract:
     """Classify cold files without writes, or validate supplied live owners."""
 
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
 
     try:
         return retry_database_validation(lambda: _validate_database_pair_once(
@@ -388,6 +417,7 @@ def initialize_database_pair(
     *,
     ledger_database: DatabaseConnectionOwner | None = None,
     history_database: DatabaseConnectionOwner | None = None,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairContract:
     """Publish a fresh ledger then history, retracting only owned files on error.
 
@@ -404,18 +434,18 @@ def initialize_database_pair(
     ledger = validate_database_path(ledger_path)
     history = validate_database_path(history_path)
     state = classify_database_pair(
-        ledger, history, ledger_database=ledger_database, history_database=history_database,
+        ledger, history, ledger_database=ledger_database, history_database=history_database, settings=settings,
     )
     if state.state is not DatabasePairState.FRESH:
         return state
     with _creation_claims(ledger, history) as claims:
         state = validate_database_pair(
             ledger, history,
-            ledger_database=ledger_database, history_database=history_database,
+            ledger_database=ledger_database, history_database=history_database, settings=settings,
         )
         if state.state is not DatabasePairState.FRESH:
             return state
-        return _publish_fresh_pair(ledger, history, claims)
+        return _publish_fresh_pair(ledger, history, claims, settings)
 
 
 @contextmanager
@@ -438,6 +468,7 @@ def _creation_claims(ledger: Path, history: Path) -> Iterator[MaintenanceClaims]
 
 def _publish_fresh_pair(
     ledger: Path, history: Path, claims: MaintenanceClaims,
+    settings: SemanticSettingsStore | None,
 ) -> DatabasePairContract:
     owned: dict[Path, OwnedArtifactLease] = {}
     try:
@@ -453,7 +484,7 @@ def _publish_fresh_pair(
         _require_owned(owned[history])
         _discard_reserved_sidecars(history, owned)
 
-        ready = validate_database_pair(ledger, history)
+        ready = validate_database_pair(ledger, history, settings=settings)
         if ready.state is not DatabasePairState.READY:
             raise RuntimeError("published database pair failed its contract check")
     except BaseException as error:
@@ -513,6 +544,7 @@ def classify_database_pair(
     *,
     ledger_database: DatabaseConnectionOwner | None = None,
     history_database: DatabaseConnectionOwner | None = None,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairContract:
     """Classify the pair for admission, telling a pair in use from an unusable one.
 
@@ -527,7 +559,7 @@ def classify_database_pair(
 
     contract = validate_database_pair(
         ledger_path, history_path,
-        ledger_database=ledger_database, history_database=history_database,
+        ledger_database=ledger_database, history_database=history_database, settings=settings,
     )
     if contract.state in (DatabasePairState.FRESH, DatabasePairState.READY):
         return contract
@@ -541,7 +573,7 @@ def classify_database_pair(
             return contract
         return validate_database_pair(
             ledger_path, history_path,
-            ledger_database=ledger_database, history_database=history_database,
+            ledger_database=ledger_database, history_database=history_database, settings=settings,
         )
     except DatabaseClaimRefused as error:
         return _refused("database-in-use", guidance=str(error))
@@ -592,6 +624,7 @@ def ensure_database_pair(
     *,
     ledger_database: DatabaseConnectionOwner | None = None,
     history_database: DatabaseConnectionOwner | None = None,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairContract:
     """Require a ready pair before admitting work that can mutate both stores.
 
@@ -605,12 +638,12 @@ def ensure_database_pair(
 
     contract = classify_database_pair(
         ledger_path, history_path,
-        ledger_database=ledger_database, history_database=history_database,
+        ledger_database=ledger_database, history_database=history_database, settings=settings,
     )
     message = None
     if contract.state is DatabasePairState.FRESH:
         try:
-            contract = initialize_database_pair(ledger_path, history_path)
+            contract = initialize_database_pair(ledger_path, history_path, settings=settings)
         except DatabaseClaimRefused as error:
             # As the runtime refuses a ready pair's writer under maintenance.
             message = str(error)
@@ -630,6 +663,7 @@ def ensure_database_pair(
 def upgrade_database_pair(
     ledger_path: str | Path, history_path: str | Path, *, create: bool,
     report: DatabaseWorkReporter | None = None,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairUpgrade:
     """Migrate an older pair, or create the missing database of an incomplete one.
 
@@ -664,7 +698,7 @@ def upgrade_database_pair(
     ledger = validate_database_path(ledger_path)
     history = validate_database_path(history_path)
     observe(DatabaseWorkPhase.CHECKING, None)
-    contract = validate_database_pair(ledger, history)
+    contract = validate_database_pair(ledger, history, settings=settings)
     if not (
         contract.state is DatabasePairState.MIGRATION_REQUIRED
         or (contract.state is DatabasePairState.INCOMPLETE and create)
@@ -687,7 +721,7 @@ def upgrade_database_pair(
             )
         with hold_maintenance_claims(ledger, history) as claims:
             observe(DatabaseWorkPhase.CHECKING, None)
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
             if contract.state is DatabasePairState.MIGRATION_REQUIRED:
                 unavailable = "migration-unavailable"
                 # Both files first, so a process holding only History cannot
@@ -749,7 +783,7 @@ def upgrade_database_pair(
                 # the surviving database is left as found, not migrated.
                 return DatabasePairUpgrade(contract)
             observe(DatabaseWorkPhase.CHECKING, None)
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
     except DatabaseClaimRefused as error:
         contract = _refused("database-in-use", guidance=str(error))
     except (DatabaseDamagedError, DatabaseBackupFailed, DatabaseMigrationFailed) as error:

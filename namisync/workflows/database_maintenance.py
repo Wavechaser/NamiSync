@@ -258,17 +258,19 @@ def _unavailable(reason: str, error: BaseException) -> DatabasePairContract:
     ))
 
 
-def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> DatabasePairCheck:
+def check_database_pair(
+    ledger_path: str | Path, history_path: str | Path, *, settings: SemanticSettingsStore | None = None,
+) -> DatabasePairCheck:
     """Report the pair's contract and check each role, in any pair state."""
 
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             checks = (
                 check_database(ledger, history=False, claim=claims.ledger, other=history),
                 check_database(history, history=True, claim=claims.history, other=ledger),
             )
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
             files = []
             for main, is_history, claim, other in (
                 (ledger, False, claims.ledger, history), (history, True, claims.history, ledger),
@@ -286,6 +288,7 @@ def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> Da
 
 def list_pair_leftovers(
     ledger_path: str | Path, history_path: str | Path,
+    *, settings: SemanticSettingsStore | None = None,
 ) -> tuple[DatabaseLeftoverListing, ...]:
     """The abandoned temporaries and the backups beside each database, ledger first.
 
@@ -296,7 +299,7 @@ def list_pair_leftovers(
     exclusive operation (``check``, a forget) is refused in that moment.
     """
 
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     listings = []
     for role, main, other in (("ledger", ledger, history), ("history", history, ledger)):
         state, files = "unavailable", None
@@ -314,11 +317,15 @@ def list_pair_leftovers(
     return tuple(listings)
 
 
-def delete_listed_file(ledger_path: Path, history_path: Path, role: str, token: str) -> str:
+def delete_listed_file(
+    ledger_path: Path, history_path: Path, role: str, token: str, *,
+    settings: SemanticSettingsStore | None = None,
+) -> str:
     """Only the owning database's writers can publish or rotate this file."""
 
     if role not in ROLES:
         raise ValueError("unknown database role")
+    ledger_path, history_path = resolve_database_pair(ledger_path, history_path, settings)
     main, other = (ledger_path, history_path) if role == "ledger" else (history_path, ledger_path)
     removed = False
     try:
@@ -346,6 +353,7 @@ def listed_backup(
 
 def backup_database_pair(
     ledger_path: str | Path, history_path: str | Path, *, clock: Clock,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairBackup:
     """Back up a ready pair, ledger then History, then rotate each role's backups.
 
@@ -354,13 +362,13 @@ def backup_database_pair(
     History's failed is kept and reported.
     """
 
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     backups: list[DatabaseBackup] = []
     claims = None
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             now = clock.now()
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
             if contract.state is not DatabasePairState.READY:
                 return DatabasePairBackup(contract)
             for role, path, claim in (
@@ -411,6 +419,7 @@ def _saved_tasks() -> DatabasePairContract:
 def reset_one_database(
     ledger_path: Path, history_path: Path, role: str,
     confirm: Callable[[ResetReview], str | None], *, clock: Clock,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairReset | None:
     """Hold both claims through review, confirmation and publication.
 
@@ -420,7 +429,7 @@ def reset_one_database(
 
     if role not in ROLES:
         raise ValueError("reset replaces the ledger or History")
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     reset = None
     try:
         with hold_maintenance_claims(ledger, history) as claims:
@@ -445,7 +454,7 @@ def reset_one_database(
             )
             if reset is None:
                 return None
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
             instance_id = (
                 reset.instance_id if role == "ledger"
                 else read_ledger_instance(ledger, claim=claims.ledger)
@@ -508,7 +517,7 @@ def restore_database_from_backup(
 
     if role not in ROLES:
         raise ValueError("restore replaces the ledger or History")
-    ledger, history = resolve_database_pair(ledger_path, history_path)
+    ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             now = clock.now()
@@ -548,7 +557,7 @@ def restore_database_from_backup(
                     auto_prune_disabled=disable_pruning() if error.unconfirmed else None,
                 )
             disabled = disable_pruning()
-            contract = validate_database_pair(ledger, history)
+            contract = validate_database_pair(ledger, history, settings=settings)
             instance_id = (
                 restored.instance_id if role == "ledger"
                 else read_ledger_instance(ledger, claim=claims.ledger)
