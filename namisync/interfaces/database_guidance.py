@@ -82,6 +82,7 @@ def _neutral_history(remedy) -> str | None:
             f"Close any program holding {remedy.file}. If it still cannot be written, "
             "check its read-only attribute and permissions."
         ),
+        "file-required": f"Check that the path for {remedy.file} is free or holds a writable file.",
         "release-file": f"Close the program that holds {remedy.file} before the next run.",
         "free": (
             "Another program may have held History, or its disk may be full: close "
@@ -91,13 +92,15 @@ def _neutral_history(remedy) -> str | None:
     }.get(remedy.kind)
 
 
-# --- the command line ----------------------------------------------------------
-
-_START = "Start NamiSync, or run a sync or inventory command, once"
-CLI_CLAIM_ACCESS = (
+CLAIM_ACCESS = (
     "Close any program holding a .claim file beside either database. Check that "
     "both folders are writable and each .claim path is free or holds a writable file."
 )
+
+
+# --- the command line ----------------------------------------------------------
+
+_START = "Start NamiSync, or run a sync or inventory command, once"
 _BACKUP_IN_PLACE = (
     "Close every NamiSync process and keep the ledger and its sidecars together. "
     "Use a separate backup with namisync restore ledger <backup file>. "
@@ -384,6 +387,8 @@ def _cli_direction(reason: str | None, facts) -> str | None:
             "instead and keeps the unusable files beside it." if facts.restorable else None,
         )
     if reason == "backup-failed":
+        if facts.cause == "claim-access":
+            return CLAIM_ACCESS
         if facts.cause == "update-unwritten":
             return f"{_update_space(facts)}, then start NamiSync again."
         direction = {
@@ -553,6 +558,8 @@ class DesktopGuidance:
         if reason in RESET_REASONS:
             return self._unusable(facts)
         if reason == "backup-failed":
+            if facts.cause == "claim-access":
+                return CLAIM_ACCESS
             if facts.cause == "update-unwritten":
                 return f"{_update_space(facts)}, then {_START_AGAIN}."
             return _joined(

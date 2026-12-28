@@ -26,7 +26,7 @@ from namisync.interfaces.command_ingress import (
     ingress_bytes,
 )
 from namisync.interfaces.database_guidance import (
-    CLI_CLAIM_ACCESS,
+    CLAIM_ACCESS,
     RESET_REASONS,
     cli_check,
     cli_check_meaning,
@@ -3877,7 +3877,7 @@ def _maintenance_os_error(
 ) -> int:
     # Met by check only, while taking the claim files; check writes nothing.
     print(f"{label} could not start: {_safe(error)}", file=stderr)
-    print(f"{CLI_CLAIM_ACCESS} Nothing was changed.", file=stderr)
+    print(f"{CLAIM_ACCESS} Nothing was changed.", file=stderr)
     if selected is not None:
         print(selected(stderr), file=stderr)
     _reason("could-not-start")

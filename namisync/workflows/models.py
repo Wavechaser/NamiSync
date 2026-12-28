@@ -282,6 +282,8 @@ class HistoryRemedyKind(StrEnum):
     # Windows denies creating files in its folder, or writing ``file``.
     ALLOW_FOLDER = "allow-folder"
     ALLOW_FILE = "allow-file"
+    # A directory occupies a path needed for a file.
+    FILE_REQUIRED = "file-required"
     # Another program holds ``file``, or may have held or filled its disk.
     RELEASE_FILE = "release-file"
     FREE = "free"

@@ -735,7 +735,9 @@ path is still quoted.
   direction, a damaged one the pointers above; a pair with no databases says
   there is nothing to back up); exit `4` on `backup-failed` (from `restore`
   the same reason exits `3`), which prints any backup already published first
-  and says it was kept. A database with foreign key violations is
+  and says it was kept. If acquiring the claims fails with an access
+  error, no backup was written. The guidance matches `check` and names
+  possible holders, the claim files and their folders. A database with foreign key violations is
   `backup-failed`: no copy of it is published or rotated in. A refusal ends
   with one line decided from the result: `The backups listed above were
   kept.` when a backup was published first, `Nothing was changed.` for
@@ -913,6 +915,8 @@ service, renders and maps exits; the owners are the desktop's.
   `--review-only` and then `--commit TOKEN` with the same options.
   `--json` requires one of those flags. A changed review, unavailable
   History or another user of its claim refuses the commit (exit `3`).
+  Review distinguishes a folder occupying the History claim path from a
+  denial of permission to create files in History's parent folder.
   With nothing to remove it exits `0`. If free pages remain, confirmation
   compacts History without recording another run. A stopped prune or failed
   compaction exits `4`. Ctrl+C reports what the completed batches removed.

@@ -34,6 +34,10 @@ _LEDGER, _HISTORY = Path(r"D:\N\ledger.db"), Path(r"D:\N\history.db")
 _OPTIONS = r"--database 'D:\N\ledger.db' --history-database 'D:\N\history.db'"
 _CHECK = f"namisync check {_OPTIONS}"
 _HELP = f"namisync restore --help {_OPTIONS}"
+_CLAIM_ACCESS = (
+    "Condition. Close any program holding a .claim file beside either database. Check that "
+    "both folders are writable and each .claim path is free or holds a writable file."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -240,6 +244,8 @@ _TEXTS = (
       + "\n\nTo start with new databases, archive or delete the history database file "
       "D:\\N\\history.db and its -wal, -shm, and -journal sidecars, then start NamiSync "
       "again the same way.")),
+    ("backup-failed", DatabaseFacts("pair", cause=DatabaseCause.CLAIM_ACCESS),
+     _CLAIM_ACCESS, _CLAIM_ACCESS),
     ("backup-failed", DatabaseFacts("ledger"),
      "Condition.",
      "Condition."),
@@ -377,6 +383,9 @@ _HISTORY_TEXTS = (
       "check its read-only attribute and permissions."),
      ("Close any program holding history.db. If it still cannot be written, "
       "check its read-only attribute and permissions.")),
+    ("file-required",
+     "Check that the path for history.db is free or holds a writable file.",
+     "Check that the path for history.db is free or holds a writable file."),
     ("release-file",
      "Close the program that holds history.db before the next run.",
      "Close the program that holds history.db before the next run."),

@@ -105,6 +105,46 @@ def test_history_refusals_use_recorders_directions(tmp_path, state, direction):
     assert (path.read_bytes() if path.exists() else None) == before
 
 
+@pytest.mark.parametrize("obstacle", ["claim-folder", "parent", "parent-extended", "held"])
+def test_prune_review_names_the_actual_access_problem(tmp_path, monkeypatch, obstacle):
+    from contextlib import nullcontext
+    from namisync.db import claims
+
+    _seed(tmp_path)
+    history = tmp_path / "history.db"
+    claim = tmp_path / "history.db.claim"
+    options = _databases(tmp_path)
+    if obstacle == "parent-extended":
+        options = (*options[:-1], "\\\\?\\" + str(history))
+    before = history.read_bytes()
+    if obstacle == "claim-folder":
+        claim.unlink(missing_ok=True)
+        claim.mkdir()
+    elif obstacle.startswith("parent"):
+        access = claims._require_access
+
+        def deny_parent(path, *args):
+            if path == history.parent:
+                raise PermissionError(13, "denied", str(path))
+            return access(path, *args)
+
+        monkeypatch.setattr(claims, "_require_access", deny_parent)
+    with acquire_database_claim(history, exclusive=True) if obstacle == "held" else nullcontext():
+        args = ("prune-history", "--review-only", *options)
+        code, _, text = _cli(*args)
+        machine_code, result = _json(*args)
+    assert code == machine_code == 3
+    assert (result["reason"], result["reason_detail"]) == ("prune-refused", "history-unavailable")
+    assert not result.get("review")
+    for message in (text, _texts(result)):
+        assert "Nothing was changed." in message
+        assert ("database maintenance holds History" in message) == (obstacle == "held")
+        assert ("cannot create files in History's folder" in message) == obstacle.startswith("parent")
+        if obstacle == "claim-folder":
+            assert "history.db.claim" in message and "writable file" in message
+    assert history.read_bytes() == before
+
+
 @pytest.mark.parametrize("closed", [False, True])
 def test_unreadable_confirmation_preserves_history(tmp_path, closed):
     _seed(tmp_path)

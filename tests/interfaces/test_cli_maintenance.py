@@ -1193,9 +1193,11 @@ def test_run_verify_needs_the_original_records_when_a_database_is_missing(tmp_pa
 
 
 @pytest.mark.parametrize("directory", (True, False))
-def test_check_explains_an_inaccessible_claim(tmp_path: Path, directory: bool) -> None:
+@pytest.mark.parametrize("role", ("ledger", "history"))
+@pytest.mark.parametrize("command", ("check", "backup"))
+def test_maintenance_explains_an_inaccessible_claim(tmp_path, directory, role, command):
     ledger, history = _pair(tmp_path)
-    claim = Path(f"{ledger}.claim")
+    claim = tmp_path / f"{role}.db.claim"
     if directory:
         claim.unlink(missing_ok=True)
         claim.mkdir()
@@ -1203,13 +1205,52 @@ def test_check_explains_an_inaccessible_claim(tmp_path: Path, directory: bool) -
         claim.touch()
         claim.chmod(0o444)
     try:
-        run = _main(["check", *_flags(ledger, history)])
+        before = _listing(tmp_path)
+        arguments = [command, *_flags(ledger, history)]
+        run = _main(arguments)
         assert run.code == EXIT_FAILED
-        assert ".claim" in run.err and "writable file" in run.err and "holding" in run.err
+        assert claim.name in run.err and "writable file" in run.err and "holding" in run.err
+        assert "Nothing was changed." in run.err and "preserve them" not in run.err
         assert run.err.splitlines()[-1] == _selected(ledger, history)
+        machine = _main([*arguments, "--json"])
+        result = json.loads(machine.out)
+        assert machine.code == result["exit_code"] == EXIT_FAILED
+        assert "writable file" in " ".join(m["text"] for m in result["messages"])
+        if command == "backup":
+            assert (result["reason"], result["reason_detail"]) == ("maintenance-refused", "backup-failed")
+            assert "writable file" in result["pair"]["guidance"]
+            assert result["backups"] == result["removed"] == result["removal_failures"] == []
+        else:
+            assert result["reason"] == "could-not-start"
+        assert _listing(tmp_path) == before
     finally:
         if not directory:
             claim.chmod(0o666)
+
+
+@pytest.mark.parametrize("fail_history", [False, True])
+def test_failure_after_claims_is_not_a_claim_refusal(tmp_path, monkeypatch, fail_history):
+    from namisync.workflows import database_maintenance
+
+    ledger, history = _pair(tmp_path)
+    backup = database_maintenance.backup_database
+
+    def fail(path, **kwargs):
+        if kwargs["history"] == fail_history:
+            raise PermissionError("backup destination denied")
+        return backup(path, **kwargs)
+
+    monkeypatch.setattr(database_maintenance, "backup_database", fail)
+    run = _main(["backup", *_flags(ledger, history), "--json"])
+    result = json.loads(run.out)
+    assert run.code == EXIT_FAILED and result["reason_detail"] == "backup-failed"
+    text = " ".join(m["text"] for m in result["messages"])
+    assert "backup destination denied" in text and ".claim" not in text
+    assert [b["role"] for b in result["backups"]] == (["ledger"] if fail_history else [])
+    assert ("The backups listed above were kept." in text) == fail_history
+    assert ("Nothing was changed." in text) != fail_history
+    if fail_history:
+        assert Path(result["backups"][0]["path"]).is_file()
 
 
 def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_backup(
@@ -1546,6 +1587,9 @@ def test_maintenance_commands_are_refused_while_a_run_holds_a_claim(
             assert run.err.splitlines()[0] == "Database pair refused: database-in-use."
             assert "in use by NamiSync work" in run.err
             assert _closing(run, ledger, history) == "Nothing was changed."
+        result = json.loads(_main(["backup", *flags, "--json"]).out)
+        assert result["exit_code"] == EXIT_REFUSED and result["reason_detail"] == "database-in-use"
+        assert result["backups"] == [] and "writable file" not in result["pair"]["guidance"]
         assert _listing(tmp_path) == before
     finally:
         child.kill()

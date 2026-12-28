@@ -5289,16 +5289,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0528"></a>
 
-- MINOR - OPEN (2026-12-28). Claim access guidance misdirection. With a folder
-  at either database's `.claim` path, `backup` exits `4` with the general
-  direction for unreadable databases. With one at History's claim,
-  `prune-history --review-only` says NamiSync cannot create files in History's
-  folder and suggests correcting its permissions. `backup` shows the claim path
-  only in its raw error. Neither command writes anything. Cause:
-  [BUG-0494](#bug-0494) corrected `check` alone. `backup` still uses the
-  `backup-failed` direction (`interfaces/database_guidance.py`), and
-  `_history_access_problem` (`workflows/runtime.py`) takes any denied path that
-  is a folder for History's own. Present before Segment O.
+- MINOR - FIXED (2026-12-28). Claim access guidance misdirection.
+  Backup lost the claim acquisition phase and suggested unreadable databases.
+  Prune treated a directory occupying History's claim as a denial on its
+  parent. Backup now carries the claim failure to the same guidance as
+  [check](#bug-0494). History names the occupied path and distinguishes
+  its parent. Checked text and JSON, real contention, parent denial and a
+  later backup failure with and without a published ledger copy.
 
 <a id="bug-0495"></a>
 

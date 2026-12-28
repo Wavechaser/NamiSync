@@ -115,6 +115,7 @@ class DatabaseCause(StrEnum):
     """What went wrong, where one reason has more than one next step."""
 
     # Why a backup was not written.
+    CLAIM_ACCESS = "claim-access"
     FOREIGN_KEYS = "foreign-keys"
     DAMAGED = "damaged"
     # The backup an update makes before it changes anything could not be written.

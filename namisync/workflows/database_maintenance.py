@@ -361,6 +361,7 @@ def backup_database_pair(
     history = Path(history_path).resolve()
     require_distinct_database_paths(ledger, history)
     backups: list[DatabaseBackup] = []
+    claims = None
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             now = clock.now()
@@ -395,6 +396,11 @@ def backup_database_pair(
             _refused(error.reason, guidance=str(error), facts=error.facts), tuple(backups),
         )
     except (sqlite3.Error, OSError) as error:
+        if claims is None and isinstance(error, OSError):
+            return DatabasePairBackup(_refused(
+                "backup-failed", guidance=f"Could not acquire the database claims: {error}",
+                facts=DatabaseFacts("pair", cause=DatabaseCause.CLAIM_ACCESS),
+            ))
         return DatabasePairBackup(_unavailable("backup-failed", error), tuple(backups))
     return DatabasePairBackup(
         contract, tuple(backups), tuple(removed), tuple(failures), tuple(unlisted),

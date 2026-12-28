@@ -2023,7 +2023,10 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
   forbids new files SQLite's own `-wal` and `-shm` creation would fail too; a
   directory at the `.claim` name, or a missing parent, is a failure only the
   claim has. A `LockFileEx` error other than `ERROR_LOCK_VIOLATION` is likewise
-  raised as an `OSError`, not reported as contention.
+  raised as an `OSError`, not reported as contention. Backup reports
+  `claim-access` for an OS failure while acquiring the pair of claims.
+  After acquisition, failure to publish the first or second backup
+  retains its own diagnosis and any backup already published.
 - **Writers hold it shared.** `LedgerRecorder` takes its database's claim after
   any schema creation has released its exclusive claim and before its writer
   connection opens, and releases it after that connection closes; a failed
