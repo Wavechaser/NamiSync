@@ -119,6 +119,16 @@ def maintenance_file_bytes(directory: Path) -> dict[str, bytes]:
     }
 
 
+def database_main_and_wal_bytes(*mains: Path) -> dict[str, bytes | None]:
+    return {
+        f"{main.name}{suffix}": (
+            Path(f"{main}{suffix}").read_bytes() if Path(f"{main}{suffix}").exists() else None
+        )
+        for main in mains
+        for suffix in ("", "-wal")
+    }
+
+
 def damage_table_pages(main: Path) -> None:
     """Overwrite the headers of pages 5-7, which the schema read never reaches.
 

@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.interfaces._location_cli import _databases
+
 from _place_aliases import PlaceAliases, admin_share
 from namisync.core.planning import FilterSet
 from namisync.db.contracts import DatabaseBusyError
@@ -70,13 +72,6 @@ def _result(code: int, output: str, errors: str) -> dict:
 def _json(*arguments: str) -> tuple[int, dict, str]:
     code, output, errors = _cli(*arguments)
     return code, _result(code, output, errors), errors
-
-
-def _databases(tmp_path: Path) -> tuple[str, ...]:
-    return (
-        "--database", str(tmp_path / "ledger.db"),
-        "--history-database", str(tmp_path / "history.db"),
-    )
 
 
 def _roots(tmp_path: Path) -> tuple[Path, Path]:

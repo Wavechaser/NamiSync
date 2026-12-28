@@ -45,6 +45,7 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _db_fixtures import NOW, file_stat, operation, plan, seed_history_run, setup_recorder
+from _db_fixtures import database_main_and_wal_bytes as _bytes
 from _db_fixtures import (
     maintenance_file_bytes as _files,
     snapshot_ledger_instance as _instance,
@@ -124,16 +125,6 @@ def test_recovery_placement_and_output_share_identity(tmp_path):
 def _add_run(ledger: Path) -> None:
     copy = operation(OperationKind.COPY, source=file_stat(identity_index=9), target=None)
     setup_recorder(ledger, plan((copy,)), run_token="b" * 32).recorder.close()
-
-
-def _bytes(*mains: Path) -> dict[str, bytes | None]:
-    return {
-        f"{main.name}{suffix}": (
-            Path(f"{main}{suffix}").read_bytes() if Path(f"{main}{suffix}").exists() else None
-        )
-        for main in mains
-        for suffix in ("", "-wal")
-    }
 
 
 def _backup(ledger: Path, history: Path, *, clock: _Clock | None = None):

@@ -34,6 +34,7 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 
 from _child_process import WAIT_SECONDS, Child
 from _db_fixtures import NOW, file_stat, operation, plan, seed_history_run, setup_recorder
+from _db_fixtures import maintenance_file_bytes as _files, database_main_and_wal_bytes as _bytes
 from _released_fixture import carried_rows, copy_released_pair, copy_released_role
 
 
@@ -96,23 +97,6 @@ else:
 print("held", flush=True)
 sys.stdin.read()
 """
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
-
-
-def _bytes(*mains: Path) -> dict[str, bytes | None]:
-    return {
-        f"{main.name}{suffix}": (
-            Path(f"{main}{suffix}").read_bytes() if Path(f"{main}{suffix}").exists() else None
-        )
-        for main in mains
-        for suffix in ("", "-wal")
-    }
 
 
 def _classify(main: Path, *, history: bool) -> str:

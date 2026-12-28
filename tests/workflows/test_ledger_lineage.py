@@ -48,6 +48,7 @@ from namisync.workflows.database_pair import (
 from namisync.workflows.runtime import LocalWorkflowRuntime
 
 from _db_fixtures import (
+    maintenance_file_bytes as _files,
     NOW,
     FakeClock,
     add_ledger_lineage,
@@ -60,13 +61,6 @@ from _released_fixture import copy_released_pair
 UTC = timezone.utc
 _CUT_A = datetime(2026, 1, 10, tzinfo=UTC)
 _CUT_B = datetime(2026, 2, 10, tzinfo=UTC)
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
 
 
 def _topology(main: Path) -> list[tuple]:

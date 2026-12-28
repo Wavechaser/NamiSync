@@ -27,18 +27,12 @@ from namisync.interfaces.cli import EXIT_FAILED, EXIT_REFUSED, EXIT_SUCCESS, mai
 
 from _child_process import WAIT_SECONDS
 from _db_fixtures import damage_table_pages
+from _db_fixtures import maintenance_file_bytes as _files
 from _released_fixture import carried_rows, copy_released_pair
 from _v5_fixture import V5_BACKUPS, copy_v5_with_current_history
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
 
 
 def _stamps(ledger: Path, history: Path) -> tuple[str, set[str | None]]:

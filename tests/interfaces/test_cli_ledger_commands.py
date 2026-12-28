@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interfaces._location_cli import _databases
+
 import namisync.db.repositories as repositories
 import namisync.workflows.runtime as runtime
 from namisync.core.planning import FilterSet
@@ -81,13 +83,6 @@ def _real(tmp_path: Path, *arguments: str) -> tuple[int, dict]:
     output = completed.stdout.decode("ascii")
     errors = completed.stderr.decode("ascii")
     return completed.returncode, _result(completed.returncode, output, errors)
-
-
-def _databases(tmp_path: Path) -> tuple[str, ...]:
-    return (
-        "--database", str(tmp_path / "ledger.db"),
-        "--history-database", str(tmp_path / "history.db"),
-    )
 
 
 def _texts(result: dict) -> str:

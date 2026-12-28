@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interfaces._location_cli import _databases
+
 import namisync.db.repositories as repositories
 from namisync.db.repositories import InventoryPopulationLimitError
 from namisync.db.schema import initialize_ledger
@@ -49,13 +51,6 @@ def _ended(machine: bool, *arguments: str, stdin: io.StringIO | None = None):
     result = json.loads(output)
     assert result["exit_code"] == code
     return code, "\n".join(message["text"] for message in result["messages"]), result
-
-
-def _databases(tmp_path: Path) -> tuple[str, ...]:
-    return (
-        "--database", str(tmp_path / "ledger.db"),
-        "--history-database", str(tmp_path / "history.db"),
-    )
 
 
 def _roots(tmp_path: Path) -> tuple[Path, Path]:

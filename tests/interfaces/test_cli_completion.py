@@ -17,6 +17,7 @@ from namisync.interfaces.cli import EXIT_FAILED, EXIT_REFUSED, EXIT_SUCCESS, mai
 import namisync.workflows.database_pair as database_pair
 
 from _db_fixtures import NOW, seed_history_run
+from _db_fixtures import maintenance_file_bytes as _files
 from _released_fixture import copy_released_pair, copy_released_role
 
 
@@ -30,13 +31,6 @@ _LEDGER_CREATED = (
     "Created a new ledger at {} because it was missing. The existing history is "
     "kept; its runs are shown as belonging to an earlier ledger."
 )
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
 
 
 def _read(main_file: Path, sql: str) -> list[tuple]:

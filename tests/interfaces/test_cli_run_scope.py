@@ -36,7 +36,7 @@ from namisync.workflows.database_maintenance import (
 )
 
 from _db_fixtures import NOW, FakeClock, stored_ledger_instance
-from tests.interfaces._location_cli import run_printed_command
+from tests.interfaces._location_cli import _databases, run_printed_command
 
 
 def _cli(*arguments: str, stdin: str = "") -> tuple[int, str, str]:
@@ -46,13 +46,6 @@ def _cli(*arguments: str, stdin: str = "") -> tuple[int, str, str]:
         list(arguments), stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr
     )
     return code, stdout.getvalue(), diagnostics(stderr.getvalue())
-
-
-def _databases(tmp_path: Path) -> tuple[str, ...]:
-    return (
-        "--database", str(tmp_path / "ledger.db"),
-        "--history-database", str(tmp_path / "history.db"),
-    )
 
 
 def _roots(tmp_path: Path, *names: str) -> tuple[Path, Path]:
