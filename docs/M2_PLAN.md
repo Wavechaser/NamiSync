@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-[O1–O3 and O5](#segment-o--optimization) are complete. S32–S40 and O6–O8 are proposed.
+[O1–O3 and O5](#segment-o--optimization) are complete. O6 and O7 are active. S32–S40 and O8 are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1061,7 +1061,7 @@ Made existing desktop work easier to find and inspect.
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
 - **Entry.** C and D are closed. O4 is accepted and waits for S38.
-  O6–O8 remain proposals. Refresh the
+  O6 and O7 are accepted. O8 remains proposed. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
@@ -1086,7 +1086,13 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 
-- **M2-O6 Faster ordinary verification with full coverage** (proposed).
+- **M2-O6 Faster ordinary verification with full coverage** (active, accepted 2026-12-28).
+  One runner commit in `tools/repo/ordinary.py`, its tools tests, TESTS,
+  TOOLS and the routine closeout instructions. Compare one serial baseline
+  with three consecutive runs on identical sources after O7. Each must
+  finish sooner including cleanup and match every ID, outcome and skip
+  reason (discount only generated fixture paths). Challenge incomplete
+  reports, failed children, unavailable storage and retry selection.
   Automate the [routine parallel run](TESTS.md#4-ordinary-repository) for
   checkpoint verification with isolated temporary fixtures on a fast local
   volume. If the volume lacks 8.3 names, collect the affected test IDs from
@@ -1126,7 +1132,14 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   showed the cost of waiting for History and of saving before a late
   commit. The user chose recovery first at confirmed Windows session
   end only. O8 owns the proposed follow-up. Current deadlines still apply.
-- **M2-O7 Reuse the reference schema on database opens** (proposed).
+- **M2-O7 Reuse the reference schema on database opens** (active, accepted 2026-12-28).
+  One change in `db/schema.py`, database schema tests and DATABASE.
+  Check admission and migration consumers. Require equivalent decisions,
+  one successful reference build per role per process and a lower median
+  for 20 repeated open-read-close calls per role on empty local databases
+  (three fresh processes per variant, ABBAAB). Report first opens separately.
+  Stop either row on lost equivalence or failed comparison. Review both
+  independently and record results in PERFORMANCE.
   For repeated ledger and History reads, build each role's immutable
   [expected topology](DATABASE.md#exact-topology-authority) lazily from
   its shipped statements and reuse it within the process. Close the private
