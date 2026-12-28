@@ -5,26 +5,30 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Saved Sync reconstruction after S38 — 2026-12-28, against `f7f1f9f9`
+## First M2 bugfix pass — 2026-12-28, against `f35c17c0`
 
-**Current state** — [O1–O7](M2_PLAN.md#segment-o--optimization) are
-complete. The user confirmed S38. O4 recommends keeping the current
-format. [Full open](PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
-took 8.244 s at the median. The eight-second target remains exploratory.
+**Current state** — [O9–O12](M2_PLAN.md#first-bugfix-pass) are on
+`milestone2`. O10–O12 are complete. O9 awaits desktop verification.
+[BUG-0524](BUGS.md#bug-0524) records a pre-existing empty argument
+selecting defaults. Use nonempty database options.
 
-**Verified** — [The shared pause](../evidence/EV-0078/README.md) matched
-across both revisions and opening paths, including all 90,000 ordered
-results and History. Independent reviews, 137 restart tests and all 13
-import contracts passed. The [fourth-pass serial run](M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
-covers the same product, tests and tools at `57bae03d`.
+**Verified** — Independent command review, 13 import contracts, 12,173
+ordinary passes with six environment skips, and 30 private desktop passes.
+The other headed run had 17 passes, 20 setup errors and seven failures.
 
-**Next** — O8, [G25–G26](M2_PLAN.md#segment-g--gui-polish)
-and release remain proposed. [Unowned](M2_PLAN.md#unowned) retains the
-Browse observations. D1 hardware stays with its originating thread.
-The earlier one-time clipboard permission was used.
+**Next** — With an interactive desktop, rerun the remaining
+[headed gate](TESTS.md#5-complete-and-headed-release) using
+`-m "headed and not background_headed"`. Automatic approval review
+rejected cherry-picking O13 from `codex/o13-probes` onto `milestone2`
+without explicit integration approval. After approval, integrate `ea60d72a`
+and repeat the checks named in the register. O8, [G25–G26](M2_PLAN.md#segment-g--gui-polish)
+and release remain proposed. Browse observations stay [unowned](M2_PLAN.md#unowned).
+D1 hardware stays with its originating thread. Prior clipboard permission was used.
 
-**In flight** — None.
+**In flight** — [Workspace holds](M2_PLAN.md#workspace-holds) lists the
+clean O13 worktree, remaining local branches and O9 diagnostics. O13 was
+reviewed separately. No active writers.
 
-**Not verified** — Grouping was measured in memory only. No grouped
-full open, live transfer, headed journey or release gate ran this session.
-The rail can still delay sibling Setup.
+**Not verified** — The input desktop reported `Screen-saver` and no foreground
+window. Frame capture failed with an invalid handle. The cause of the host
+and transport timeouts remains unconfirmed. No combined O13 or release gate.

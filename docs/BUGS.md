@@ -5047,6 +5047,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### CLI error ownership
 
+<a id="bug-0524"></a>
+
+- MODERATE - OPEN (2026-12-28). Empty database option conflation.
+  `settings show --database '' --json` exits 0 and reads from the
+  default settings location. An empty shell variable can select a
+  different pair than intended. CLI admission and path selection use
+  truth tests for both database options, treating an explicit empty
+  value like an omitted option. Present before O10. Reproduced on a
+  read with isolated app data. No write was attempted.
+
 <a id="bug-0371"></a>
 
 - MINOR - FIXED (2026-12-28). Database path input misclassification.

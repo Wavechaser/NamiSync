@@ -23,6 +23,16 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Service database and CLI errors (2026-12-28)
+
+The [first bugfix pass](docs/M2_PLAN.md#first-bugfix-pass) gives recovery
+steps that keep the ledger and its sidecars together. Database paths that
+would turn another database file into a folder are refused before creation.
+CLI planning distinguishes malformed settings from access failures.
+Unreadable confirmation input stops the command with exit 2. Review and
+follow-up instructions now explain saved work, ledger copies and how to
+list the relevant missing rows on the selected pair.
+
 #### Reassess large saved Syncs after S38 (2026-12-28)
 
 The [90,000-copy comparison](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-28)

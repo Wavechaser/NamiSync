@@ -19,7 +19,8 @@ full record.
 **Work order (2026-12-28).** Segment S closed its
 [fourth pass](#fourth-pass--consolidation-below-the-desktop).
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
-The first [bugfix pass](#first-bugfix-pass) starts at O9 independently of O8.
+The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks
+and local integration of O13.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -138,8 +139,7 @@ Checkpoints:
   `1c940e60`, closed 2026-11-27). Check, backup and restore run from the CLI;
   restore issues a new ledger instance that waiting work is checked against.
   [DATABASE](DATABASE.md#data-protection) owns the behavior.
-  - Open: [BUG-0320](BUGS.md#bug-0320), cold validation beside a live writer,
-    and [BUG-0321](BUGS.md#bug-0321), nested custom database paths.
+  - Open: [BUG-0320](BUGS.md#bug-0320), cold validation beside a live writer.
 - **M2-A5 Session progress and hold reason** (complete, 2026-11-27;
   `46c461a5` to `222b89b7`). Pause all and Resume all; a held session is
   `PAUSED` with no start time. [CORE](CORE.md) and
@@ -380,11 +380,11 @@ Checkpoints:
   owns the store, [DESKTOP_UI](DESKTOP_UI.md#run-note) the editor. The run list
   can show notes later. A generic annotation framework, a live task editor, note
   search and lineage UI are not planned here. Open:
-  [BUG-0470](BUGS.md#bug-0470) and [BUG-0471](BUGS.md#bug-0471).
+  [BUG-0470](BUGS.md#bug-0470).
 - **M2-B12 CLI parity** (complete, 2026-12-15; `ef35014c` to `d4d67df6`). The
   command line gains the desktop's commit, selection, verify and ledger actions,
   and machine output. [COMMANDLINE](COMMANDLINE.md) owns it. Open:
-  [BUG-0370](BUGS.md#bug-0370) to [BUG-0375](BUGS.md#bug-0375).
+  [BUG-0372](BUGS.md#bug-0372) and [BUG-0375](BUGS.md#bug-0375).
 - **M2-B12a Commit tokens** (complete, 2026-12-14; `ef35014c`). A reviewed plan
   is committed by a token that matches only that plan, selection and ledger
   ([COMMANDLINE](COMMANDLINE.md#commit-tokens)).
@@ -410,8 +410,7 @@ Checkpoints:
   [deferred](#unowned). Open: [BUG-0398](BUGS.md#bug-0398).
 - **M2-B13a Presets file and commands** (complete, 2026-12-15; `d9e89c4a`).
   [DATABASE](DATABASE.md#presets-store) owns the file, its versions, backup and
-  recovery, [BRIDGE](BRIDGE.md#preset-values) the commands. Open:
-  [BUG-0378](BUGS.md#bug-0378).
+  recovery, [BRIDGE](BRIDGE.md#preset-values) the commands.
 - **M2-B13b Presets UI** (complete, 2026-12-16; `b5520504` to `d4c3d87c`). Setup's
   Presets card applies, saves, renames, deletes and recovers
   ([DESKTOP_UI](DESKTOP_UI.md#presets)).
@@ -458,7 +457,7 @@ Checkpoints:
   [DATABASE](DATABASE.md#ledger-instance-and-ids) owns the rule. Open:
   [BUG-0462](BUGS.md#bug-0462), [BUG-0463](BUGS.md#bug-0463),
   [BUG-0465](BUGS.md#bug-0465), [BUG-0467](BUGS.md#bug-0467),
-  [BUG-0468](BUGS.md#bug-0468), [BUG-0469](BUGS.md#bug-0469).
+  [BUG-0468](BUGS.md#bug-0468).
   - The user ranks this kind of defect below executing an invalid plan but still
     meaningful, because a record attached to another folder's files makes the
     evidence untrustworthy.
@@ -1070,7 +1069,8 @@ Made existing desktop work easier to find and inspect.
   work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
-  and O5 closed on decisions. O8 remains proposed.
+  and O5 closed on decisions. O8 remains proposed. O9–O13 are the
+  [first bugfix pass](#first-bugfix-pass).
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1139,42 +1139,49 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 
 #### First bugfix pass
 
-User decision, 2026-12-28, after S40 and O7. Start from `69d7954b`.
-These corrections preserve database formats, custody, confirmation and
-effect ordering. Stop under [SCOPE](procedures/SCOPE.md) on a new boundary.
-Review each correction independently, commit by mechanism with its tests,
-[BUGS](BUGS.md) and affected subject docs, then exercise the integrated
-commands and run ordinary verification and import contracts. Apply the
-[headed gate](TESTS.md#5-complete-and-headed-release) for desktop changes. No timing
-claim, new recovery policy, ledger identity changes or GUI polish here.
+The user accepted these corrections on 2026-12-28 from `69d7954b`.
+Database formats, claims, confirmation and effect ordering stay unchanged.
+Each row has a separate review and commit. The [bug log](BUGS.md)
+holds the individual dispositions. O8 and GUI polish remain separate.
 
-- **M2-O9 Database recovery directions** (active, accepted 2026-12-28). BUG-0492, 0493,
-  0495, 0471 and 0494. [Guidance](INTERFACES.md#database-guidance)
-  words the next action from CLI context and claim errors. Check CLI maintenance,
-  run verification, notes and desktop guidance with selected paths.
-  Follow the advice with a moved backup and WAL, test ambiguous access
-  versus a known holder, an older pair and missing run evidence.
-- **M2-O10 Database path admission** (active, accepted 2026-12-28). BUG-0321, 0371 and
-  0373. Pair placement and common CLI database admission own nesting
-  and invalid spelling. Check both roles and absent paths through
-  read and creation commands, with no files or directories created on
-  refusal. Preserve valid aliases under [DATABASE](DATABASE.md).
-- **M2-O11 Settings errors** (active, accepted 2026-12-28). BUG-0370 and 0378. Settings
-  decoding and the planning read must retain format versus access
-  failures through [CLI classification](COMMANDLINE.md#output-and-exit-status).
-  Check settings and CLI cases for huge integers, unreadable settings,
-  malformed data, defaults and no changes.
-- **M2-O12 Command input and follow-up** (active, accepted 2026-12-28). BUG-0439, 0469,
-  0506 and 0374. CLI prompts, missing row directions, maintenance review
-  and token wording. Check closed and malformed input across all typed
-  prompts, custom pairs, saved work and commit tokens. No new review
-  claims or token fields.
-- **M2-O13 Test reliability and disputed reports** (active, accepted 2026-12-28). BUG-0473,
-  0491, 0398, 0363 and 0375. Exercise copied-dispatcher coordination,
-  bound diagnosis of the Plan and gallery probes under [TESTS](TESTS.md),
-  and recheck delayed Create status in the shell. Check both saved
-  verification flips against actual CLI copy phases. Retain unexplained intermittent failures as
-  open. Preserve assertion coverage and probe limits.
+The independent command review covered O9–O12 on `f35c17c0`, including
+recovery, actual Windows pipes and refusals before execution. All 13
+import contracts held. The [ordinary suite](TESTS.md#4-ordinary-repository)
+passed 12,173 cases including 12 recovered short-name cases. Five
+link-privilege cases and one admin-share case skipped. All 30 private
+desktop journeys passed. The remaining desktop gate is open after
+screen capture failed and native host and transport tests timed out.
+After O13 integration, review the combined changes and renew the
+ordinary and import checks. Retain the desktop results for unchanged inputs.
+
+- **M2-O9 Database recovery directions** (active, accepted 2026-12-28).
+  `394941c9` awaits the remaining [headed checks](TESTS.md#5-complete-and-headed-release).
+  [Recovery directions](INTERFACES.md#database-guidance) keep moved
+  backups with their sidecars, identify missing run evidence and
+  distinguish claim access failures from an active lock. A standalone
+  copy of an intact backup restored the ledger and preserved the
+  original and its WAL. BUG-0492, 0493, 0495, 0471 and 0494.
+- **M2-O10 Database path admission** (complete, 2026-12-28, `2d6a05cc`).
+  The CLI checks path spelling before resolution and pair admission
+  refuses a main, claim or sidecar used as a folder before creating
+  anything. BUG-0321, 0371 and 0373. Explicit [empty options](BUGS.md#bug-0524)
+  remain open.
+- **M2-O11 Settings errors** (complete, 2026-12-28, `462c0d5d`).
+  Oversized JSON integers are format errors. Planning distinguishes
+  unreadable settings from invalid values before submitting a task.
+  BUG-0370 and 0378.
+- **M2-O12 Command input and follow-up** (complete, 2026-12-28, `f35c17c0`).
+  [Typed confirmations](COMMANDLINE.md#output-and-exit-status) distinguish
+  unreadable input from a decline. Missing row hints identify the pair
+  and row set. Reviews describe saved work and the limits of ledger
+  identity. No token change. BUG-0439, 0469, 0506 and 0374.
+- **M2-O13 Test reliability and disputed reports** (active, accepted 2026-12-28).
+  Local commit `ea60d72a` on `codex/o13-probes` covers the copied Verify
+  pause deadline, delayed Create status and saved verification changes
+  through CLI sync. BUG-0473, 0363 and 0375 await integration and
+  [ordinary verification](TESTS.md#4-ordinary-repository) on the combined tree.
+  [BUG-0491](BUGS.md#bug-0491) and [BUG-0398](BUGS.md#bug-0398)
+  remain open. Neither intermittent failure has a demonstrated cause.
 
 ### Segment S — Simplify The Desktop
 
@@ -1561,6 +1568,12 @@ moves to a row or to Unowned. Items that no longer held were removed on
 
 Kept outside Git until the user decides or the named closeout releases them:
 
+- [First bugfix pass](#first-bugfix-pass). Keep `build/o13-probes`
+  on `codex/o13-probes` at `ea60d72a` until local integration is authorized
+  and verified. Keep `build/o9-headed-failures.txt` until the desktop rerun.
+  The O10 and O11 worktrees are gone. The local branches
+  `codex/o10-paths` and `codex/o11-settings` remain after approval review
+  declined their deletion. Their patches are on `milestone2`.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
   20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
 - In `build/`, awaiting the user: `venv-cp313-old` (the old 3.13 venv),

@@ -374,6 +374,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 indexes, History summaries, queue scheduling, database opens and ordinary
 tests. The [saved-task study](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
 recommended keeping the current format.
+The [first bugfix pass](docs/M2_PLAN.md#first-bugfix-pass) tightened
+database path checks and clarified recovery, settings and CLI confirmations.
 At confirmed Windows session end the chosen priority is to save recovery
 when History is locked. Implementing that decision remains proposed.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
