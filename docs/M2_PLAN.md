@@ -24,7 +24,8 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
-are accepted for GUI polish. Release remains proposed. The [shared switch](BUGS.md#bug-0513) and
+are implemented, with Explorer feedback pending on G25. Release remains
+proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1033,36 +1034,21 @@ Made existing desktop work easier to find and inspect.
   use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
 - **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
   selector and calendars in the gallery.
-- **M2-G25 Drag-and-drop Setup** (accepted, after D10, rides along).
-  Highlight the whole editable folder field under the pointer. Accept one
-  folder for Sync Source or Target, Integrity Root, Compare A or B, or
-  Storage. Apply the same rules as that field's picker, including Browse's
-  text-only draft. Never guess a side, start work or change another field.
-  Keep the previous value on refusal and ignore late replies after an edit
-  or task switch. Check [native drop handling](#specified-ride-alongs) in
-  the installed desktop, including Unicode, files, multiple items, empty
-  drops and drops outside the fields. No drop may open an item or navigate
-  the window. Preserve keyboard entry, folder picking and preset reordering.
-  One desktop commit covers the native bridge, picker command, Setup assets,
-  their direct tests and Bridge/Desktop docs. Challenge native path identity
-  and stale delivery with command and page probes plus installed WebView2
-  drops. Check Explorer separately since simulated long paths behave differently.
-  No new workflow, durable authorization or UNC guarantee.
-- **M2-G26 Live checksum visibility** (accepted, after G14 and G23).
-  During Sync execution, Baseline, Verify and Rebaseline, update visible
-  checksum cells and open details from committed ledger evidence without
-  waiting for completion or manual Refresh. Target 30 seconds from commit
-  for a continuously visible row. Read only the visible window and open
-  detail, without hashing files or rebuilding the table. Check new and
-  replaced checksums on both pages during long runs, including a pause,
-  scrolling and returning to a tab. Preserve selection and Follow. Never
-  present a failed recording as a newly stored checksum.
-  One commit covers guarded ledger reads, workflow and desktop review
-  adapters, window and detail rendering, direct tests and owning docs.
-  Challenge identity, timing and failed writes with controlled commits and
-  installed review checks. No changes to write policy or session outcomes.
-  Both rows require independent diff and integrated review, affected
-  ordinary tests and import checks. Repository stop rules apply.
+- **M2-G25 Drag-and-drop Setup** (implemented, 2026-12-28, `d32a4a44`,
+  scenario order `80df4ef7`). The six editable [folder fields](DESKTOP_UI.md#setup-and-location-flow)
+  accept one folder under picker rules. Browse takes only draft text.
+  Refused and stale drops keep the prior choice. Installed WebView2
+  checked Unicode, file and multi-item drops plus simulated empty and
+  outside drops. The user's [Explorer check](#specified-ride-alongs)
+  remains pending, particularly for long paths. No UNC guarantee.
+- **M2-G26 Live checksum visibility** (complete, 2026-12-28, `a2b1f4c1`).
+  [Review windows](PRESENTATION.md#retained-execution-review-and-evidence-classification)
+  and open details show committed evidence during Sync, Baseline, Verify
+  and Rebaseline. Installed tests checked new and replacement digests
+  before terminal publication. Probes covered Pause, scrolling, tab return,
+  Follow and stale reads. Both rows passed independent review. The 30-second
+  target for continuously visible rows remains a target, without a latency
+  measurement. Recording policy and session outcomes are unchanged.
 - **M2-G27 Storage review** (complete, 2026-12-28, `cf65f379`).
   [Storage](DESKTOP_UI.md#storage-review) keeps Back inside folder history.
   The icicle shows focus and drive space using one theme accent. The
