@@ -3334,9 +3334,14 @@ class NamiSyncService:
         return self._runtime.read_task_execution_evidence(task_id, operation_ids)
 
     def get_inventory_details(self, request_id: str) -> InventoryDetailsView:
+        return self.get_inventory_details_with_instance(request_id)[0]
+
+    def get_inventory_details_with_instance(self, request_id: str) -> tuple[InventoryDetailsView, str | None]:
+        """Keep the scan's ledger alongside its details for subsequent reads by id."""
+
         self._require_open()
         details = self._runtime.get_inventory_details(request_id)
-        return _inventory_details_view(details)
+        return _inventory_details_view(details), details.ledger_instance
 
     def get_task_inventory_projection(
         self, task_id: str, request_id: str,
@@ -3508,6 +3513,12 @@ class NamiSyncService:
 
         self._require_open()
         return self._runtime.read_ledger_instance()
+
+    def require_ledger_instance(self, expected: str) -> None:
+        """After reading by id, check the ledger before publishing the results."""
+
+        self._require_open()
+        self._runtime.require_ledger_instance(expected)
 
     def missing_row_scope(
         self,

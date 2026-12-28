@@ -2405,6 +2405,7 @@ def test_inventory_recall_service_view_uses_exact_safe_wire_scalars(summary):
 def test_br_g_18_typed_scan_warnings_reach_inventory_details_view() -> None:
     details = SimpleNamespace(
         request_id="refresh",
+        ledger_instance=None,
         resolution=SimpleNamespace(
             state=SimpleNamespace(value="resolved"),
             root_path="F:\\library",

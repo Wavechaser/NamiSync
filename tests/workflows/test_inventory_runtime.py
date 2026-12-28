@@ -2866,8 +2866,9 @@ def test_integrity_ledger_check_precedes_the_scan_and_saved_progress(
         runtime.close()
 
 
+@pytest.mark.parametrize("bound", (True, False), ids=("location-id", "unbound"))
 def test_integrity_ledger_instance_is_read_under_the_recorder_claim(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bound: bool,
 ) -> None:
     def pause_after_selection(selection, context, recorder):
         del selection, context, recorder
@@ -2893,8 +2894,11 @@ def test_integrity_ledger_instance_is_read_under_the_recorder_claim(
         prepared = runtime.prepare_verify(
             IntegrityRequest("under-claim", IntegrityMode.VERIFY, location_id=location_id)
         )
-        assert prepared.checkpoint.ledger_instance_id is None
-        session = runtime.open_verify(prepared.checkpoint)
+        checkpoint = prepared.checkpoint
+        assert checkpoint.ledger_instance_id == stored_ledger_instance(runtime.ledger_path)
+        if not bound:
+            checkpoint = replace(checkpoint, ledger_instance_id=None)
+        session = runtime.open_verify(checkpoint)
         with pytest.raises(PauseRequested, match="capture continuation"):
             session.run(RunContext(lambda _event: None, lambda: None))
 

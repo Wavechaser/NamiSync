@@ -19,6 +19,7 @@ import sys
 
 import pytest
 
+import namisync.db.repositories as repositories
 import namisync.workflows.runtime as runtime_module
 from namisync.db.repositories import LedgerRepository
 from namisync.interfaces.cli import EXIT_FAILED, EXIT_MISMATCH, EXIT_REFUSED, EXIT_SUCCESS, main
@@ -244,6 +245,131 @@ def test_verify_run_finds_the_corrupted_copy_when_nothing_is_restored(tmp_path: 
     assert code == EXIT_MISMATCH, (output, errors)
     assert "Integrity results: mismatched=1\n" in output
     assert "replaced" not in output + errors
+
+
+# Location starts and listings
+
+
+def _two_ledgers(tmp_path: Path) -> tuple[_Pair, Path]:
+    """Id 1 has one row and no mappings here, two rows and a mapping in the backup."""
+
+    pair = _Pair(tmp_path, "first", "extra", "second", "target")
+    empty = pair.backup()
+    for name in ("a.txt", "other.txt"):
+        (pair.folders["second"] / name).write_text(name, encoding="utf-8")
+    pair.done("sync", pair.folders["second"], pair.folders["target"], stdin="execute\n")
+    backup = pair.backup()
+    assert len([row for row in pair.rows() if row[1] == 1]) == 2
+    pair.restore_elsewhere(empty)
+    (pair.folders["first"] / "a.txt").write_text("first", encoding="utf-8")
+    pair.done("baseline", pair.folders["first"])
+    pair.done("inventory", pair.folders["extra"])
+    assert _owners(pair.rows()) == {"first"} and pair.rows()[0][1] == 1
+    return pair, backup
+
+
+@pytest.mark.parametrize("machine", (False, True), ids=("text", "json"))
+@pytest.mark.parametrize("command", ("inventory", "baseline", "verify", "rebaseline"))
+@pytest.mark.parametrize("prepared", (False, True), ids=("lookup", "before-observer"))
+def test_location_start_stays_with_the_ledger_that_named_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, prepared: bool, machine: bool,
+) -> None:
+    pair, backup = _two_ledgers(tmp_path)
+    stamp = snapshot_ledger_instance(pair.ledger)
+    restored: list[tuple] = []
+
+    def contents() -> list[tuple]:
+        return pair.query(pair.ledger, "SELECT * FROM locations ORDER BY id") + pair.rows()
+
+    def restore() -> None:
+        pair.restore_elsewhere(backup)
+        restored.extend(contents())
+
+    if prepared:
+        _then(monkeypatch, LocalWorkflowRuntime, f"prepare_{command}", restore)
+    else:
+        _then(monkeypatch, LedgerRepository, "get_location", restore)
+    history = f"SELECT run_token, ledger_instance_id FROM history_runs WHERE activity_kind = '{command}'"
+    before = set(pair.query(pair.history, history))
+    args = ("--path", "a.txt", "--accept-current-evidence") if command == "rebaseline" else ()
+    code, output, errors = pair.cli(command, "--location-id", 1, *args, *(("--json",) if machine else ()))
+
+    assert code == (EXIT_FAILED if prepared else EXIT_REFUSED), (output, errors)
+    assert restored and contents() == restored
+    added = set(pair.query(pair.history, history)) - before
+    if prepared:
+        assert len(added) == 1 and added.pop()[1] == stamp
+        shown = pair.done("history", "--kind", command)
+        assert "failed" in shown and "(earlier ledger)" in shown
+    else:
+        assert not added
+    if machine:
+        report = json.loads(output)
+        if prepared:
+            assert "namisync locations" in report["result"]["error"]
+        else:
+            assert (report["reason"], report["reason_detail"]) == ("admission-refused", "ledger-replaced")
+            assert "result" not in report
+        errors = "\n".join(item["text"] for item in report["messages"])
+    assert "ledger was replaced" in errors and "namisync locations" in errors
+    assert "These databases were selected with --database " in errors
+    assert "run None" not in errors and "fix the ledger path" not in errors
+
+
+@pytest.mark.parametrize("machine", (False, True), ids=("text", "json"))
+@pytest.mark.parametrize("step", ("close_session", "list_inventory"))
+def test_inventory_prints_neither_rows_nor_mappings_from_a_replaced_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: bool, step: str,
+) -> None:
+    pair, backup = _two_ledgers(tmp_path)
+    _then(monkeypatch, NamiSyncService, step, lambda: pair.restore_elsewhere(backup))
+    code, output, errors = pair.cli("inventory", pair.folders["first"], *(("--json",) if machine else ()))
+
+    assert code == EXIT_FAILED, (output, errors)
+    if machine:
+        report = json.loads(output)
+        assert (report["reason"], report["reason_detail"]) == ("could-not-finish", "ledger-replaced")
+        assert report["location"]["observed_count"] == 1
+        assert report["result"]["filesystem"] == "completed"
+        assert report["result"]["recording"] == report["result"]["audit"] == "ok"
+        assert "rows" not in report and "mappings" not in report
+        errors = "\n".join(item["text"] for item in report["messages"])
+    else:
+        assert "observed=1" in output and "Rows:" not in output and "Mapping" not in output
+    assert "other.txt" not in output and "ledger was replaced" in errors
+    assert "namisync locations" in errors and "Nothing was changed" not in errors
+
+
+@pytest.mark.parametrize("machine", (False, True), ids=("text", "json"))
+@pytest.mark.parametrize("step", ("counts", "second-page"))
+def test_locations_abandons_the_whole_list_on_restore_before_counts_or_the_next_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: bool, step: str,
+) -> None:
+    pair, backup = _two_ledgers(tmp_path)
+    monkeypatch.setattr(repositories, "LOCATION_PAGE_SIZE", 1)
+    assert len(json.loads(pair.done("locations", "--json"))["locations"]) == 2
+    if step == "counts":
+        _then(monkeypatch, NamiSyncService, "list_locations", lambda: pair.restore_elsewhere(backup))
+    else:
+        listing = NamiSyncService.list_locations
+
+        def between_pages(self, *, after=None):
+            if after is not None:
+                pair.restore_elsewhere(backup)
+            return listing(self, after=after)
+
+        monkeypatch.setattr(NamiSyncService, "list_locations", between_pages)
+    code, output, errors = pair.cli("locations", *(("--json",) if machine else ()))
+
+    assert code == EXIT_REFUSED, (output, errors)
+    if machine:
+        report = json.loads(output)
+        assert (report["reason"], report["reason_detail"]) == ("admission-refused", "ledger-replaced")
+        assert "locations" not in report
+        errors = "\n".join(item["text"] for item in report["messages"])
+    else:
+        assert not output
+    assert "ledger was replaced" in errors and "namisync locations" in errors
 
 
 # missing acknowledge and missing restore

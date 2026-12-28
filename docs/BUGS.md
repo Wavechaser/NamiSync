@@ -5213,15 +5213,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0467"></a>
 
-- MINOR - OPEN (2026-12-23). Inventory listing instance loss. If another process
-  restores the ledger after `namisync inventory ROOT` finished its scan and
-  before it lists the rows, the command prints another folder's rows and
-  mappings under the scanned root and exits `0`. Cause: `_render_inventory` lists by
-  the scan's location id and ignores the ledger instance the scan's details
-  carry. Display only: the scan was recorded in the replaced ledger, and nothing
-  is written after it. Reproduced for the rows with a restore placed between the
-  two steps; the mappings were read from the code. Older than M2-B22, whose
-  checkpoint review found it.
+- MINOR - FIXED (2026-12-28). Inventory listing instance loss. If another process
+  restored the ledger after an inventory scan, the CLI could print another
+  folder's rows and mappings under the scanned root and exit `0`. Cause:
+  `_render_inventory` listed by location id alone. It now checks the scan's
+  ledger after reading both and before showing either. A replacement leaves
+  the completed scan and recording outcomes intact and ends the listing with
+  exit `4`. Real restores covered both gaps and the related `locations` reads
+  ([BUG-0462](#bug-0462)).
 
 <a id="bug-0466"></a>
 
@@ -5256,14 +5255,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0463"></a>
 
-- MINOR - OPEN (2026-12-23). Command-line location instance loss. An
-  inventory or integrity run started with `--location-id` names no ledger
-  instance, so a restore in another process between its folder lookup and its
-  History observer could store the old id with the replacement ledger's stamp,
-  and History could then name another folder. Cause: only a location id
-  remembered by the desktop carries its instance
-  ([BUG-0460](#bug-0460)). Read from the code, not reproduced; the window is
-  one command's start.
+- MINOR - FIXED (2026-12-28). Command-line location instance loss. A restore
+  between folder lookup and History admission could stamp a location id with
+  the replacement ledger's instance and make History name another folder.
+  Cause: a typed `--location-id` reached the workflow without an instance.
+  Inventory and integrity now bind it before lookup and carry it through the
+  same lookup, History and registration checks as a remembered id
+  ([BUG-0460](#bug-0460)) or a run target ([BUG-0466](#bug-0466)). Real
+  restores covered all four commands. An id typed after a restore still
+  refers to the current ledger.
 
 <a id="bug-0462"></a>
 
@@ -5274,7 +5274,9 @@ entries to fit a batch; use explicit record offsets/limits.
   the `list_locations` cursor take a location id from an earlier page read
   without its ledger instance. The counts were reproduced, the paging was read
   from the code. Display only: Forget and Purge commit only against their own
-  review's token. Refresh reads the list again.
+  review's token. Refresh reads the list again. The CLI's `locations` now
+  checks every page and its counts against the instance read before the
+  first page and discards the list on replacement. The desktop remains open.
 
 ### CLI commit tokens
 

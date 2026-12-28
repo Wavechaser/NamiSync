@@ -470,6 +470,19 @@ and perform no missing reconciliation; ambiguity prints candidates for an
 explicit `--mount` retry. A selected location is never inferred from another
 argument or a mapping role.
 
+For a scan by `--location-id`, the id belongs to the ledger present when
+lookup begins. A restore or reset during lookup refuses the start with
+exit `3` (`admission-refused`, `ledger-replaced`). If the session starts but
+the ledger changed before its claim, it fails with exit `4` before scanning
+and its History entry belongs to the earlier ledger. Use `namisync locations`
+to check the id again. A command cannot tell whether an id came from a list
+copied before it started.
+
+If the ledger changes after an inventory scan and before the listing is
+ready, the command keeps the scan details and its recording and History
+outcomes, omits both rows and mappings, and exits `4` (`could-not-finish`,
+`ledger-replaced`). Scan the folder again by path or check its id afresh.
+
 #### Run-scoped verify
 
 `verify --run RUN` verifies exactly the files one sync run copied: the targets
@@ -904,7 +917,10 @@ service, renders and maps exits; the owners are the desktop's.
   per 150,000-row location and 1.3 s for the whole command at 450,000 rows
   in three locations. A location removed between its page and its counts
   (a concurrent forget) prints `location N: no longer in the ledger` and is
-  left out of `--json`. With no ledger yet, or none recorded, it says so and
+  left out of `--json`. If a restore or reset replaces the ledger while
+  pages and counts are read, the command discards the list, exits `3`
+  (`admission-refused`, `ledger-replaced`) and asks for a fresh listing.
+  With no ledger yet, or none recorded, it says so and
   exits `0`, creating nothing.
 - `prune-history` reviews two groups by the local date each run ended.
   Before the first date it keeps changes only. Before the second it
@@ -1359,7 +1375,7 @@ the recorded text, whose next step is the desktop's. By command:
   `result`.
 - `inventory`, `baseline`, `verify`, `rebaseline`: `databases`, `location`
   (the inventory details, or the resolution that was refused) and `result`;
-  `inventory` adds `rows` and `mappings`, the others every item as `items`,
+  `inventory` adds `rows` and `mappings` when listed, the others every item as `items`,
   and `verify --run` adds `run_scope`, the workflow's `RunScope` with its
   copied paths.
 - `history`: `runs`, `next_cursor` (`null` when no more runs match) and

@@ -960,6 +960,9 @@ def test_inventory_mapping_guidance_preserves_zero_one_many_roles(
             assert location_id == 7
             return mapping_ids
 
+        def require_ledger_instance(self, expected):
+            assert expected == "a" * 32
+
     details = SimpleNamespace(
         request_id="inventory",
         state="resolved",
@@ -980,6 +983,7 @@ def test_inventory_mapping_guidance_preserves_zero_one_many_roles(
         Service(),
         _record_for_result(OperationResult(SessionState.COMPLETED)),
         details,
+        "a" * 32,
         (),
         output,
         errors,

@@ -255,6 +255,9 @@ TABLE: dict[str, Entry] = {
     "namisync.interfaces.service.LocationResolutionError": Site(
         ("_run_location_workflow",), "renders the location resolution it carries",
     ),
+    "namisync.interfaces.service.PlanningRefusedError": Unreachable(
+        "only desktop task starts and replacements admit a Setup option view"
+    ),
     "namisync.interfaces.service.SyncPathInputError": Site(
         ("_run_sync",), "a refused root pair, worded for the sync roots",
     ),
@@ -285,9 +288,9 @@ TABLE: dict[str, Entry] = {
         ("_run_location_workflow",), "an unknown location, worded as every command's",
     ),
     "namisync.workflows.inventory.RememberedLocationReplaced": Site(
-        ("_run_location_workflow", "_change_missing_visibility"),
-        "a ledger replaced between a command's steps: verify --run names the run, "
-        "a missing-row change says how many rows it had changed",
+        ("_run_location_workflow", "_change_missing_visibility", "_run_locations"),
+        "a ledger replaced between steps: preserve completed scans and missing changes, "
+        "retry --run by run or look up location ids afresh",
     ),
     "namisync.workflows.inventory.VolumeResolutionRequired": Unreachable(
         "the service turns it into LocationResolutionError at a location start; "

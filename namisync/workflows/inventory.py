@@ -178,7 +178,8 @@ class LocationCandidate:
     An id names a folder only in the ledger instance it was read from, so a
     remembered candidate carries that instance in ``ledger_instance`` and is
     admitted by no other (``RememberedLocationReplaced``). None is for an id
-    that was not read from a ledger here, such as one given on the command line.
+    that was not read from a ledger here. Scan requests bind even a typed id
+    to the current instance before looking it up.
 
     A desktop choice of a literal path keeps the volume and relative path
     it resolved to. These constrain the next admission without authorizing it.
@@ -1592,7 +1593,7 @@ def bind_inventory_request(
     database: Callable[[], DatabaseConnectionOwner] | None = None,
 ) -> InventoryWorkflowRequest:
     request = _exact_inventory_request(request)
-    binding = _bind_request_location(
+    binding, ledger_instance = _bind_request_location(
         request.root_path,
         request.location_id,
         request.selected_mount,
@@ -1607,7 +1608,7 @@ def bind_inventory_request(
         binding,
         request.selected_paths,
         request.subtree_roots,
-        request.ledger_instance,
+        ledger_instance,
     )
 
 
@@ -1620,7 +1621,7 @@ def bind_integrity_request(
     database: Callable[[], DatabaseConnectionOwner] | None = None,
 ) -> IntegrityWorkflowRequest:
     request = _exact_integrity_request(request)
-    binding = _bind_request_location(
+    binding, ledger_instance = _bind_request_location(
         request.root_path,
         request.location_id,
         request.selected_mount,
@@ -1636,7 +1637,7 @@ def bind_integrity_request(
         request.mode,
         request.selected_paths,
         request.stale_before,
-        ledger_instance_id=request.ledger_instance,
+        ledger_instance_id=ledger_instance,
     )
 
 
@@ -2783,7 +2784,14 @@ def _bind_request_location(
     backend: VolumeBindingBackend,
     resolver: MountedVolumeResolver,
     database: Callable[[], DatabaseConnectionOwner] | None = None,
-) -> LocationBinding:
+) -> tuple[LocationBinding, str | None]:
+    # A typed id names the ledger at lookup. Capture it before the candidate
+    # check so the lookup, History and registration all answer to that ledger.
+    if location_id is not None and ledger_instance is None:
+        with LedgerRepository(
+            ledger_path, database=None if database is None else database(),
+        ) as repository:
+            ledger_instance = repository.ledger_instance_id()
     candidate = (
         LocationCandidate.remembered(
             location_id,
@@ -2805,7 +2813,7 @@ def _bind_request_location(
     )
     if result.state is LocationCandidateState.RESOLVED:
         assert result.binding is not None
-        return result.binding
+        return result.binding, ledger_instance
     if result.resolution is not None:
         raise VolumeResolutionRequired(result.resolution)
     if result.detail == _REMEMBERED_LOCATION_GONE:

@@ -106,14 +106,13 @@ READS = frozenset({
     "validate_database_contracts", "database_placement_admitted",
     "validate_plan_output_path", "validate_database_paths", "check_databases",
     "get_plan_review", "preview_selection", "issue_commit_token",
-    "get_execution_details", "get_inventory_details", "list_inventory",
+    "get_execution_details", "get_inventory_details_with_instance", "list_inventory",
     "mapping_ids_for_location", "list_history", "get_history_summary",
     "get_history_items", "get_session", "observe", "wait", "unsubscribe",
     # M2-B12e's ledger and settings readers.
     "read_setup_options", "read_settings", "remembered_locations", "list_inventory_page",
     "missing_row_scope", "list_history_page",
-    # M2-B22's instance read, before a missing-row change's scope.
-    "read_ledger_instance",
+    "read_ledger_instance", "require_ledger_instance",
     # M2-B3a's location listing and per-location counts.
     "list_locations", "read_location_counts",
     # M2-B3a's forget and purge reviews: one read snapshot of the ledger and History's claim.
@@ -415,7 +414,8 @@ def test_the_table_counts() -> None:
     # D6 adds StorageLocationUnavailable for the desktop-only Storage scan.
     # D10 adds ComparisonLocationUnavailable for desktop comparisons.
     # O11 adds the planning settings read failure row.
-    assert kinds == {"Row": 27, "Site": 16, "Unreachable": 37}
+    # O23 puts the desktop-only Setup refusal on the service.
+    assert kinds == {"Row": 27, "Site": 16, "Unreachable": 38}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

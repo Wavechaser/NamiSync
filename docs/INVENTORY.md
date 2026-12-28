@@ -447,6 +447,13 @@ produce multiple mounted candidates, the refusal lists them and requires an
 explicit `--mount` retry. Offline, missing-root, and unavailable-root states
 perform no missing reconciliation and give state-specific recovery guidance.
 
+For a typed location id the workflow takes the ledger instance before lookup.
+The candidate check after lookup, the History subject stamp and the check
+under the recorder's claim before location registration all use that same
+instance. A run-scoped verify keeps the instance its run supplied. Whether
+Inventory starts by id or by path, the completed scan supplies the instance
+for [listing its rows and mappings](COMMANDLINE.md#m1-location-and-integrity-commands).
+
 ## Expectations Of Other Modules
 
 - Scanner supplies observations and completeness/scope, but writes nothing.

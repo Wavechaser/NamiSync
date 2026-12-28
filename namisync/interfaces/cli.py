@@ -104,9 +104,12 @@ _LAYOUT_CONTROL = re.compile(
 # the command line the same review comes from running the command again.
 _DESKTOP_PLAN_AGAIN = "Plan again to review it against the current ledger."
 _SYNC_PLAN_AGAIN = "Rerun the same sync command to review a new plan."
-# As above for an integrity run, which names a ledger here only for verify --run.
+# As above for a location start. Only --run can be retried with the same token.
 _DESKTOP_CHOOSE_AGAIN = "Choose the folder again."
 _RUN_AGAIN = "Run this command again."
+_FIND_LOCATION_AGAIN = (
+    "Run namisync locations to find the folder's id, then run this command again with it."
+)
 # How a result names that failure; it is also the run's recording-open issue.
 _INTEGRITY_LEDGER_CHANGED = "IntegrityLedgerChanged: "
 _RESOLVE_THEN_PLAN_AGAIN = "Resolve the listed refusals, then plan again."
@@ -1769,14 +1772,24 @@ def _run_location_workflow(
                 return _run_verify_could_not_start(error, stderr)
             return _unknown_location(location_id, stderr)
         except RememberedLocationReplaced:
-            # Only --run names a ledger; a typed --location-id is the user's.
-            print(
-                "Verify refused: The ledger was replaced (restored or reset) while run "
-                f"{_safe(run_token)} was looked up, so the location it wrote may be "
-                "another folder there.",
-                file=stderr,
-            )
-            print(f"Nothing was verified. {_RUN_AGAIN}", file=stderr)
+            if run_token is not None:
+                print(
+                    "Verify refused: The ledger was replaced (restored or reset) while run "
+                    f"{_safe(run_token)} was looked up, so the location it wrote may be "
+                    "another folder there.",
+                    file=stderr,
+                )
+                print(f"Nothing was verified. {_RUN_AGAIN}", file=stderr)
+            else:
+                print(
+                    f"{namespace.command.capitalize()} refused: The ledger was replaced "
+                    f"(restored or reset) during lookup, so location {location_id} may "
+                    "be another folder now.",
+                    file=stderr,
+                )
+                print(f"Nothing was started. {_FIND_LOCATION_AGAIN}", file=stderr)
+                if selected is not None:
+                    print(selected(stderr), file=stderr)
             _reason("admission-refused", "ledger-replaced")
             return EXIT_REFUSED
         except (OSError, ValueError) as error:
@@ -1821,10 +1834,12 @@ def _run_location_workflow(
                     stderr,
                     observed_items=observed_items,
                 )
-                record = _run_again_wording(record)
-                details = None
+                replaced = _run_again_wording(record, by_id=location_id is not None)
+                if replaced is not None:
+                    record = replaced
+                details = ledger_instance = None
                 try:
-                    details = service.get_inventory_details(session.request_id)
+                    details, ledger_instance = service.get_inventory_details_with_instance(session.request_id)
                 except KeyError:
                     pass
             except Exception as error:
@@ -1846,6 +1861,7 @@ def _run_location_workflow(
                     service,
                     record,
                     details,
+                    ledger_instance,
                     selected_paths,
                     stdout,
                     stderr,
@@ -1865,12 +1881,28 @@ def _run_location_workflow(
                     stdout,
                     stderr,
                 )
+        except RememberedLocationReplaced:
+            _record("result", record.result)
+            print(
+                "The scan completed, but the ledger was replaced (restored or reset). "
+                "Its rows and mappings cannot be listed for this scan.",
+                file=stderr,
+            )
+            print(_FIND_LOCATION_AGAIN if location_id is not None else
+                  "Run namisync locations for a fresh list or scan the folder again by path.", file=stderr)
+            if selected is not None:
+                print(selected(stderr), file=stderr)
+            _render_result_warnings(record.result, stderr)
+            _reason("could-not-finish", "ledger-replaced")
+            return EXIT_FAILED
         except Exception as error:
             # The session settled; a typed error reading what it recorded ends
             # with its result, never as a refusal.
             if (code := _typed_end(error, stderr, nothing=None, settled=record)) is not None:
                 return code
             raise
+        if replaced is not None and location_id is not None and selected is not None:
+            print(selected(stderr), file=stderr)
         return _exit_for_record(record)
     finally:
         _close_service(service, stderr)
@@ -2534,15 +2566,28 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
             return ended
         listed = []
         try:
+            ledger_instance = service.read_ledger_instance()
             after = None
             while True:
                 page = service.list_locations(after=after)
                 for location in page.locations:
                     counts = service.read_location_counts(location.location_id)
                     listed.append({"location": location, "counts": counts})
+                service.require_ledger_instance(ledger_instance)
                 if page.next_after is None:
                     break
                 after = page.next_after
+        except RememberedLocationReplaced:
+            print(
+                "The ledger was replaced (restored or reset) during listing. "
+                "Run namisync locations again for a fresh list.",
+                file=stderr,
+            )
+            selected = _selected_databases(namespace, ledger, history)
+            if selected is not None:
+                print(selected(stderr), file=stderr)
+            _reason("admission-refused", "ledger-replaced")
+            return EXIT_REFUSED
         except DatabaseAdmissionError as error:
             return _ledger_refused(error, namespace, ledger, history, stderr)
         except Exception as error:
@@ -3293,11 +3338,7 @@ def _change_missing_visibility(
                 if counts.applied else nothing,
                 file=stderr,
             )
-            print(
-                "Run namisync locations to find the folder's id, then run this command "
-                "again with it.",
-                file=stderr,
-            )
+            print(_FIND_LOCATION_AGAIN, file=stderr)
             if selected is not None:
                 print(selected(stderr), file=stderr)
             if not counts.applied:
@@ -4324,6 +4365,7 @@ def _render_inventory(
     service: NamiSyncService,
     record: SessionRecordView,
     details,
+    ledger_instance: str | None,
     selected_paths: tuple[str, ...],
     output: TextIO,
     errors: TextIO,
@@ -4344,7 +4386,10 @@ def _render_inventory(
     if details.location_id is None:
         print("Inventory completed without a retained location id.", file=errors)
         return
+    assert ledger_instance is not None  # A completed scan recorded its location.
     rows = service.list_inventory(details.location_id, selected_paths)
+    mappings = service.mapping_ids_for_location(details.location_id)
+    service.require_ledger_instance(ledger_instance)
     _record("rows", rows)
     print(f"Rows: {len(rows)}", file=output)
     for row in rows if _JSON.get() is None else ():
@@ -4355,7 +4400,6 @@ def _render_inventory(
             f"{_safe(row.verification_state)}]",
             file=output,
         )
-    mappings = service.mapping_ids_for_location(details.location_id)
     _record("mappings", mappings)
     if not mappings:
         print(
@@ -4375,15 +4419,17 @@ def _render_inventory(
     _render_result_warnings(result, errors)
 
 
-def _run_again_wording(record: SessionRecordView) -> SessionRecordView:
-    """The settled record with a replaced ledger's next step as the command line's."""
+def _run_again_wording(record: SessionRecordView, *, by_id: bool) -> SessionRecordView | None:
+    """Return a CLI-specific record only for a ledger replacement."""
 
     result = record.result
-    if result is None or not (result.error or "").startswith(_INTEGRITY_LEDGER_CHANGED):
-        return record
+    if result is None or not (result.error or "").startswith(
+        (_INTEGRITY_LEDGER_CHANGED, "RememberedLocationReplaced: ")
+    ):
+        return None
 
     def worded(text: str | None) -> str | None:
-        return text and text.replace(_DESKTOP_CHOOSE_AGAIN, _RUN_AGAIN)
+        return text and text.replace(_DESKTOP_CHOOSE_AGAIN, _FIND_LOCATION_AGAIN if by_id else _RUN_AGAIN)
 
     return replace(record, result=replace(
         result,
