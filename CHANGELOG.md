@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Reassess large saved Syncs after S38 (2026-12-28)
+
+The [90,000-copy comparison](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
+found little change in reopening time. Full open and Resume restored the
+same checkpoint and ordered results. O4 recommends keeping the saved format.
+
 #### Automate ordinary checkpoint verification (2026-12-28)
 
 The [checkpoint runner](docs/TESTS.md#4-ordinary-repository) retries

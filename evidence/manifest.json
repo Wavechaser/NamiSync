@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 78,
+  "next_id": 79,
   "records": [
     {
       "id": "EV-0001",
@@ -2695,6 +2695,69 @@
           "path": "verification.txt",
           "bytes": 722,
           "sha256": "8343ab8fd42f384fbaaf5c9ca15ffd6881886a96518982d6067bfbb6c123758a"
+        }
+      ]
+    },
+    {
+      "id": "EV-0078",
+      "title": "Reopening a 90,000-copy Sync before and after S38",
+      "date": "2026-12-28",
+      "origin": "build/o4, ad64e556 compared with 56b860d6 on the EV-0072 workload",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 3329,
+          "sha256": "c31626344d13250fc627185db274f388c2e0c87f3bcbd9e167465e53bd06d3f5"
+        },
+        {
+          "path": "assemble.py",
+          "bytes": 1248,
+          "sha256": "e0e5d217b15a83fc552ee6a4427cf9db0fd0d422cfbcbcdcf427546c8d756a38"
+        },
+        {
+          "path": "diagnostics.py",
+          "bytes": 921,
+          "sha256": "4650b98472e916a12dd6939f36bb1c60fb37524dff907c4dcdba62cc22b08ffa"
+        },
+        {
+          "path": "equality.py",
+          "bytes": 2296,
+          "sha256": "d8f41ec6f118beb95c3b5a720fdbabf988e4b753b3d6142f2f2f51a6fc24118e"
+        },
+        {
+          "path": "fixture.py",
+          "bytes": 1605,
+          "sha256": "4fef15dc7f159fc23dd25ae009f06d9d6f6f197efe27475a4d77d56e188f9ce8"
+        },
+        {
+          "path": "groups.py",
+          "bytes": 2217,
+          "sha256": "c84352c39ebf859308dc07e51d26ac555a6453e4cb43afd884d90e97ca12ec3c"
+        },
+        {
+          "path": "run.py",
+          "bytes": 1308,
+          "sha256": "214a86d0c69ef43f58307d33d48a804c2ee3945f6921598d43deb9c2894051b9"
+        },
+        {
+          "path": "samples.json",
+          "bytes": 7909,
+          "sha256": "2d0d2d2ad11a4350029b0786767163aa4a2c6f63aa489b39ae61f9e835eeacd2"
+        },
+        {
+          "path": "stages.py",
+          "bytes": 2309,
+          "sha256": "7dff4fd3887a268274404ce302cc2717b21d269bf24463f9791cf29d164f5403"
+        },
+        {
+          "path": "verification.txt",
+          "bytes": 1123,
+          "sha256": "ac8e354c18627cf7625910574353710dad6a6766165bb911c7e5a1948355939f"
+        },
+        {
+          "path": "verify.py",
+          "bytes": 2880,
+          "sha256": "4093f2046a1babc80edd886d13948661e2ea1292c5f9a691c4cd707904e2ba3f"
         }
       ]
     }

@@ -658,6 +658,57 @@ observations are diagnostic. The behavioral tests stall reconstruction
 and require unrelated work to finish before allowing it to continue.
 No opening measurement changes the desktop exit gate.
 
+### Saved Sync after S38 — 2026-12-28
+
+Repeat the same seed-7 workload and timing boundaries on the reference
+machine without WebView2. Use one pause created before S38 with 90,000
+completed copies and one left. Compare `ad64e556` (A) and `56b860d6` (B)
+in ABBAAB order, full then Resume in separate fresh processes each time.
+Report median seconds (range) and peak working set ranges on return.
+These shared-host diagnostics have three samples per cell. The time
+ranges overlap on both paths. Eight seconds remains exploratory.
+[Drivers, observations and verification](../evidence/EV-0078/README.md).
+
+| Path | Before s | After s | Before peak MiB | After peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Full open | 8.296 (8.208–8.350) | 8.244 (8.169–8.285) | 418.0–418.6 | 415.7–416.8 |
+| Resume reconstruction | 6.805 (6.775–6.814) | 6.745 (6.724–6.803) | 344.4–345.9 | 343.4–345.0 |
+
+Both revisions and paths agreed on the exact checkpoint, ordered items
+and incomplete History with no duplicates or rejections. In a separate
+open per revision, the rail read and Pause all both finished within
+11 ms of open entry. One Resume command per revision reached acceptance
+in 6.748 and 6.751 s with worker custody blocked. Neither observation
+estimates tail latency.
+
+One instrumented open per path on B spent 6.150 s (full) and 6.131 s
+(Resume) inside decoding and validation. In full open this included
+2.955 s through binding and typed row reconstruction before Plan
+construction, 1.169 s recomputing the fingerprint, 0.093 s deriving
+selection and 1.879 s restoring the continuation and ordered results.
+Review projection and view construction added 1.285 and 0.196 s.
+Resume omitted both.
+
+To isolate grouping, reuse the verified plan prefix and compare
+individual records with preassembled arrays of up to 64 in memory
+(ABBAAB, three fresh processes each). Decode and check canonical bytes
+for 90,001 assignments and 90,001 operations without dependencies.
+The median combined JSON loop fell from 1.140 s (1.133–1.148) to
+0.784 s (0.765–0.806). The 0.356 s difference excludes forming arrays,
+storage, decompression, typed validation and review. Subtracting it from
+the full-open median would leave only 0.112 s under eight seconds.
+No grouped end-to-end open was measured.
+
+**Decision.** Stop here for M2. This narrow potential saving does not
+justify another saved layout. Queue v2 and v3 share a compressed plan
+prefix. Re-pausing can reuse that exact prefix. A new layout would have
+to distinguish old and new prefixes even after cache eviction, preserve
+v1–v3 reads and account for older readers retiring an unknown started
+input to interrupted Setup. It would also need to preserve dependency
+ordering, frame and plan bounds, cancellation frequency, checksum
+exhaustion, commitments and exact ordered recovery, and renew the
+[exit gate](#desktop-pause-at-session-end) if the save path changes.
+
 ## Reference profile and collection
 
 The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K

@@ -372,7 +372,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 [Optimization](docs/M2_PLAN.md#segment-o--optimization) covered review
 indexes, History summaries, queue scheduling, database opens and ordinary
-tests. The saved-task study awaits user confirmation of S38's completion.
+tests. The [saved-task study](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
+recommended keeping the current format.
 At confirmed Windows session end the chosen priority is to save recovery
 when History is locked. Implementing that decision remains proposed.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain

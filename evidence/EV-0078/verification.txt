@@ -1,0 +1,18 @@
+Minimum / median / maximum
+full A s 8.2083 / 8.2958 / 8.3500 peak MiB 418.0117 / 418.3867 / 418.5703
+full B s 8.1695 / 8.2442 / 8.2854 peak MiB 415.6914 / 416.2227 / 416.8125
+resume A s 6.7749 / 6.8048 / 6.8144 peak MiB 344.3711 / 345.7969 / 345.9375
+resume B s 6.7240 / 6.7452 / 6.8027 peak MiB 343.3789 / 343.8438 / 345.0117
+rail A ms elapsed, completion 0.0516 10.6361
+pause_all A ms elapsed, completion 0.0577 10.7178
+rail B ms elapsed, completion 0.0532 10.1897
+pause_all B ms elapsed, completion 0.0532 10.1136
+full s {'Plan': 0.0173, 'plan_fingerprint': 1.1692, 'derive_execution_selection': 0.0927, '_resume': 1.8794, '_execution': 6.1439, 'decode_input': 6.1505, 'load_input': 6.4026, '_project_plan': 1.2847, '_plan_view': 0.1965}
+before Plan s 2.9552099
+resume s {'Plan': 0.017, 'plan_fingerprint': 1.1736, 'derive_execution_selection': 0.0915, '_resume': 1.8792, '_execution': 6.125, 'decode_input': 6.1314, 'load_input': 6.3883}
+before Plan s 2.9344299
+A through acceptance s 6.7476917
+B through acceptance s 6.7505868
+A JSON s 1.1331 / 1.1403 / 1.1480
+B JSON s 0.7651 / 0.7840 / 0.8060
+PASS

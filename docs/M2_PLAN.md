@@ -18,8 +18,8 @@ full record.
 
 **Work order (2026-12-28).** Segment S closed its
 [fourth pass](#fourth-pass--consolidation-below-the-desktop).
-[O1–O3 and O5–O7](#segment-o--optimization) are complete. O4 awaits user
-confirmation of S38. O8 remains proposed. Segments A, B, C and
+[O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
+Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
@@ -1069,14 +1069,13 @@ Made existing desktop work easier to find and inspect.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
-- **Entry.** C and D are closed. O4 awaits user confirmation of S38's
-  completion. O8 remains proposed. Refresh the
-  [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
-  intervening changes affect comparisons.
+- **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
+  The product comparisons and O6 apply to their recorded inputs. O4
+  and O5 closed on decisions. O8 remains proposed.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
-  O4 and O5 close on decisions. A new saved format or changed audit
+  A new saved format or changed audit
   policy needs separate user acceptance before implementation.
 - **Exit.** Review the accepted rows together. For each product change,
   compare the same workload before and after, verify equivalent results
@@ -1109,16 +1108,13 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   share complete selected-mount observations for one pass. Misses and
   fallback mounts stay independent. All [24 drains](PERFORMANCE.md#scheduling-passes--2026-12-28)
   preserved FIFO and results.
-- **M2-O4 Reassess large saved Sync reconstruction** (active, accepted 2026-12-28, waiting for user confirmation of S38).
-  Repeat the [90,000-copy comparison](PERFORMANCE.md#opening-saved-work)
-  after [consolidation](#fourth-pass--consolidation-below-the-desktop).
-  Separate shared decoding and validation from review construction. Measure
-  full open, Resume reconstruction, peak memory and unrelated controls.
-  Assess grouping immutable plan records only if decoding still warrants it.
-  Report the benefit and compatibility cost or recommend stopping. Keep
-  eight seconds exploratory. Any follow-up must preserve old inputs, bounds,
-  checksum and commitment checks, exact ordered recovery and the
-  [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
+- **M2-O4 Reassess large saved Sync reconstruction** (complete, 2026-12-28).
+  After S38, [three runs per path and revision](PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
+  on one 90,000-copy pause showed overlapping times and exact recovery.
+  Keep the format. Grouping saved 0.356 s in the isolated JSON comparison.
+  The end-to-end benefit is unknown and eight seconds remains exploratory.
+  No product change. The [fourth-pass serial results](#fourth-pass--consolidation-below-the-desktop)
+  cover the unchanged product, test and tool inputs.
 - **M2-O5 Decide how to pause when History is locked** (complete, 2026-12-28, `f984759d`).
   [Fourteen trials](PERFORMANCE.md#locked-history-at-session-end--2026-12-28)
   showed the cost of waiting for History and of saving before a late
