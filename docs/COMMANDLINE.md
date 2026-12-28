@@ -1330,17 +1330,13 @@ Whatever ends a command, `--json` writes exactly one result object, unless
 stdout or stderr itself can no longer be written (a closed pipe), when Python
 ends the process. An exception the command does not handle gives `unexpected-error`, with the
 exception's type as `reason_detail` and its text in `messages`; Ctrl+C
-outside the session wait gives `interrupted`. Both exit `4`: the command did
-not finish. Inside the wait the first Ctrl+C is a cooperative cancellation
-whose settled result supplies exit `5`; an interrupt that ends the command
-anywhere else settled no cancellation, so `5`, which says one did, is not
-used, nor `3`, which says nothing was changed. `messages` says that whether a
-session the command started ran or changed files, and what it recorded, is
-not known there, and to read `namisync history` before running the command
-again. No traceback is written. Without `--json` both stay a Python
-traceback, except a typed error with an entry ([Output And Exit
-Status](#output-and-exit-status)), which ends with its message, guidance and
-reason in both modes.
+outside the session wait gives `interrupted`. Both exit `4` because the command
+did not finish. For an unhandled exception or interrupt, `messages` says the
+effects of any session are unknown and directs the user to `namisync history`
+before another run. Only text mode shows a traceback in these cases.
+Typed errors with an entry ([Output And Exit Status](#output-and-exit-status))
+and [interrupts handled by Sync](#concurrency-and-control) get their own
+messages.
 
 The other fields are the views the human output renders, field by field: enums
 by value, paths and times as text, and byte counts as the decimal strings the
@@ -1498,10 +1494,16 @@ parsing succeeds, but its usage errors and help stay human text.
 ## Concurrency And Control
 
 Mutating commands submit to dispatcher and obey cross-process physical-volume
-custody. Read-only history can run with GUI or other sessions. Interactive
-Ctrl+C requests cooperative cancel, continues rendering terminal cleanup, and
-exits only after custody/result state is known. A second interrupt may follow
-an explicit hard-abort policy but never reports clean cancellation prematurely.
+custody. Read-only history can run with GUI or other sessions. During a session
+wait, Ctrl+C requests cancellation once. The CLI reports whether the request
+was accepted and waits for cleanup, custody release and the final result.
+Only a settled cancellation gives exit `5`. Execution, inventory and integrity
+sessions that finish before cancellation takes effect keep their actual
+result and exit code.
+
+If planning completes despite Ctrl+C, Sync stops before review, token issuance
+or execution, including when re-planning for `--commit`. This interruption and
+Ctrl+C at the `execute` prompt both exit `4` (`interrupted` in machine output).
 
 ## Safety
 
@@ -1552,7 +1554,7 @@ The pruned refusal is under [Run-scoped verify](#run-scoped-verify).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches
 (shell loops and exit codes), the folder picker, appearance, Plan Again (run
-the command again) and Pause/Resume (Ctrl+C cancels a foreground run).
+the command again) and Pause/Resume (Ctrl+C requests cancellation of a foreground run).
 
 ## Latent Features
 

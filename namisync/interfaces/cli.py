@@ -1053,6 +1053,12 @@ def _main(
     return EXIT_USAGE
 
 
+def _interrupted_plan(stderr: TextIO) -> int:
+    print("Sync interrupted. Execution did not start.", file=stderr)
+    _reason("interrupted")
+    return EXIT_FAILED
+
+
 def _run_sync(
     namespace: argparse.Namespace,
     stdin: TextIO,
@@ -1193,7 +1199,7 @@ def _run_sync(
                 _reason("could-not-start", "planning")
                 return EXIT_FAILED
             try:
-                plan_record = _wait_for_result(
+                plan_record, interrupted = _wait_for_result(
                     service, plan_session.session_id, stdout, stderr
                 )
             except Exception as error:
@@ -1213,6 +1219,11 @@ def _run_sync(
             _render_terminal_error("Planning", plan_record, stderr)
             _reason("planning-did-not-complete")
             return _exit_for_record(plan_record)
+
+        # Completion can win even after an accepted request to cancel.
+        # An interrupted plan must never authorize another session.
+        if interrupted:
+            return _interrupted_plan(stderr)
 
         if not selection.empty:
             # Before the review, so it, the token and any commit use this selection.
@@ -1315,7 +1326,10 @@ def _run_sync(
                 if irreversible_updates
                 else "to commit this exact plan, or press Enter to leave it uncommitted"
             )
-            confirmed = _confirmed("execute", prompt, stdin, stdout, stderr)
+            try:
+                confirmed = _confirmed("execute", prompt, stdin, stdout, stderr)
+            except KeyboardInterrupt:
+                return _interrupted_plan(stderr)
             if confirmed is None:
                 return EXIT_USAGE
             if not confirmed:
@@ -1369,7 +1383,7 @@ def _run_sync(
             execution_items: list[object] = []
             # Execution was admitted: nothing below is reported as never started.
             try:
-                execution_record = _wait_for_result(
+                execution_record, _ = _wait_for_result(
                     service,
                     execution_session.session_id,
                     stdout,
@@ -1800,13 +1814,14 @@ def _run_location_workflow(
         try:
             try:
                 observed_items: list[object] = []
-                record = _run_again_wording(_wait_for_result(
+                record, _ = _wait_for_result(
                     service,
                     session.session_id,
                     stdout,
                     stderr,
                     observed_items=observed_items,
-                ))
+                )
+                record = _run_again_wording(record)
                 details = None
                 try:
                     details = service.get_inventory_details(session.request_id)
@@ -3346,8 +3361,9 @@ def _wait_for_result(
     stderr: TextIO,
     *,
     observed_items: list[object] | None = None,
-) -> SessionRecordView:
-    cancel_requested = False
+) -> tuple[SessionRecordView, bool]:
+    """Return the settled record and whether the user interrupted this wait."""
+    interrupted = False
     # Read here: the observer calls back on its own thread.
     report = _JSON.get()
 
@@ -3382,18 +3398,19 @@ def _wait_for_result(
                 observed_items.append(SimpleNamespace(**event.body))
     current = service.observe(session_id, SessionObservationSink(receive, external_wait=external_wait))
     if current.result is not None:
-        return current
+        return current, False
     try:
         while True:
             try:
-                return service.wait(session_id)
+                return service.wait(session_id), interrupted
             except KeyboardInterrupt:
-                if not cancel_requested:
+                if not interrupted:
+                    interrupted = True
                     result = service.cancel(session_id)
-                    cancel_requested = result.accepted
                     print(
-                        "Cancellation requested; waiting for cleanup and "
-                        "custody release.",
+                        "Cancellation requested; waiting for cleanup and custody release."
+                        if result.accepted
+                        else "Cancellation was not accepted. Waiting for the final result.",
                         file=stderr,
                     )
     finally:

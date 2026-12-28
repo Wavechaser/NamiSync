@@ -5587,17 +5587,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0367"></a>
 
-- MODERATE - OPEN (2026-12-28). CLI commit interrupt cancellation omission.
-  Ctrl+C late in `sync --commit` planning can still start execution.
-  The CLI targets the right session but announces cancellation even on
-  rejection and acts on a completed plan without retaining the interrupt.
-  In nine private Windows console runs on Python 3.15.2, early Ctrl+C
-  canceled planning, re-planning and execution with exit 5. After the
-  workflow returned and again during delivery of its terminal event,
-  an interrupt in re-planning still let all four files copy with exit 0.
-  Completed execution was reported truthfully. The original 1,501-file
-  case used `_thread.interrupt_main`, which can delay delivery until
-  the wait ends. Real Ctrl+C reached the active session promptly.
+- MODERATE - FIXED (2026-12-28). CLI commit interrupt cancellation omission.
+  Ctrl+C late in `sync --commit` planning still let four files copy with
+  exit 0, even when the CLI announced cancellation. At the Execute prompt
+  it raised a traceback. Cause: the CLI wait discarded the interrupt when
+  planning finished and reported even rejected requests as accepted.
+  The wait now reports acceptance separately and returns the interrupt
+  with the result. Sync stops before issuing a token or executing an
+  interrupted plan and handles the prompt interrupt. Private Windows
+  consoles exercised real Ctrl+C before and after settlement, including
+  execution and inventory, which keep their actual outcomes.
 
 ### Disk scheduling
 

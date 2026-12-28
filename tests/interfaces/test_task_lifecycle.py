@@ -348,14 +348,14 @@ def test_disc_b1_blocked_cli_callback_preserves_cancel_responsiveness(
 
     def wait_for_result() -> None:
         try:
-            records.append(
-                _wait_for_result(
-                    InterruptingService(),
-                    session.session_id,
-                    stdout,
-                    stderr,
-                )
+            record, interrupted = _wait_for_result(
+                InterruptingService(),
+                session.session_id,
+                stdout,
+                stderr,
             )
+            assert interrupted
+            records.append(record)
         except BaseException as error:
             failures.append(error)
 
