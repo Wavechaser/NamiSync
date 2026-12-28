@@ -5,30 +5,31 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Browse GUI polish — 2026-12-28, against `dedaae90`
+## Second M2 bugfix pass — 2026-12-28, against `48d57ac7`
 
-**Current state** — [G27 and G28](M2_PLAN.md#segment-g--gui-polish)
-are complete on `milestone2`. Storage distinguishes measured partial
-totals from skipped and unreadable folders. Browse has drive cards.
-[Transient screenshot bars](M2_PLAN.md#unowned) remain unclassified
-(`c8537fe4`). The earlier trace measures the caption shift only.
+**Current state** — [O17–O26](M2_PLAN.md#second-bugfix-pass) are
+complete on local `milestone2`. The pass fixed 20 entries. Ctrl+C can
+stop Sync before Execute with exit 4. CLI and desktop location reads
+check their ledger instance. Cold admission checks SHM identity without
+reading its bytes. A ready pair permits planning during automatic
+pruning, while the exclusive claim still refuses execution.
 
-**Verified** — After freezing README with the wheel inputs, G27 passed
-12,202 ordinary tests with six environment skips and 13 import contracts.
-For G28, Interfaces and Tools had 6,007 passes, three privilege skips and
-one stale CSS assertion. Its corrected module passed all 235 tests.
-All four installed Browse and four gallery checks passed on a private
-desktop. Both rows had independent diff and integrated review.
+**Verified** — Independent diff and integrated reviews, 12,312 ordinary
+passes including 12 short-name retries, 13 import contracts and 74 headed
+passes across runs. Five link-privilege tests and one administrative
+share skipped. A different process's dialog held focus during the first
+frame samples twice. Bringing the test window forward allowed all 18
+frame cases to pass unchanged.
 
-**Next** — Continue GUI polish as the user supplies items. G25 and G26
-remain proposals. The [bug review](M2_PLAN.md#remaining-bug-review)
-and [database paths](M2_PLAN.md#fifth-pass--database-paths) stay separate.
-D1 hardware stays with its originating thread. Prior clipboard permission
-was used.
+**Next** — The [18 open bugs](M2_PLAN.md#remaining-bug-review) include
+the user's deferrals of Integrity and Resume wording pending structured
+causes. GUI polish and the [database path proposals](M2_PLAN.md#fifth-pass--database-paths)
+remain with their owners. O8 is still proposed. D1 hardware stays with
+its originating thread. Prior clipboard permission was used.
 
 **In flight** — None. [Workspace holds](M2_PLAN.md#workspace-holds)
 lists the retained branches.
 
-**Not verified** — No release or full interactive desktop run.
-Drive-wide accounting used fixtures. No reproduction on the Surface
-Pro 11 or confirmation of stale native composition.
+**Not verified** — No release build or repeat of the original 60-round
+inventory stress run. Controlled committing writers, restore, drift
+and contention tests exercised the changed admission policy.

@@ -23,7 +23,21 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
-#### Service database and CLI errors (2026-12-28)
+#### Service database, CLI and desktop errors (2026-12-28)
+
+The [second bugfix pass](docs/M2_PLAN.md#second-bugfix-pass) stops
+interrupted planning and confirmation before Execute. Empty database
+options fail before defaults are selected. A restore can no longer mix
+location ids across ledgers in CLI scans, History attribution or desktop
+counts and paging. Cold checks avoid SQLite's locked shared-memory bytes
+and keep checking the main database and WAL. Backups use one committed
+snapshot for counts and data.
+
+Setup checks a path when keyboard focus leaves Clear and removes settled
+wait notices. Desktop activation failures explain what to do next.
+The Data page distinguishes damage from access failures. Task navigation
+preserves pending creation and shows available recovery actions. The
+rail keeps showing progress while another page is open.
 
 The [first bugfix pass](docs/M2_PLAN.md#first-bugfix-pass) gives recovery
 steps that keep the ledger and its sidecars together. Database paths that

@@ -21,8 +21,7 @@ full record.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
-The [second bugfix pass](#second-bugfix-pass) starts with CLI admission,
-interrupts and ledger identity.
+The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -141,7 +140,6 @@ Checkpoints:
   `1c940e60`, closed 2026-11-27). Check, backup and restore run from the CLI;
   restore issues a new ledger instance that waiting work is checked against.
   [DATABASE](DATABASE.md#data-protection) owns the behavior.
-  - Open: [BUG-0320](BUGS.md#bug-0320), cold validation beside a live writer.
 - **M2-A5 Session progress and hold reason** (complete, 2026-11-27;
   `46c461a5` to `222b89b7`). Pause all and Resume all; a held session is
   `PAUSED` with no start time. [CORE](CORE.md) and
@@ -274,7 +272,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-18 | B7 checkpoint review | A run's outcome is held by the views of its current session, so a later session or sibling view drops it while it is still true | integrity page, Plan review, rail | `cc1f0dc2`, `eae121a8` | met |
 | 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, so a later event makes it false | History and command-line wording | BUG-0437; `fe0a3703` | met |
 | 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or found unusable only after the work | command-line forget and purge, History's start check | BUG-0436; `fe0a3703` | met after a second decision |
-| 2026-12-20 | B3b | Guidance names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance | `4f616f06`, `75e09fe0`; [BUG-0446](BUGS.md#bug-0446) | met by B23; BUG-0446, an older instance, is open |
+| 2026-12-20 | B3b | Guidance names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance | `4f616f06`, `75e09fe0`; [BUG-0446](BUGS.md#bug-0446) | met by B23. O22 closed BUG-0446 |
 | 2026-12-20 | B3b | A location id read from one ledger is used against the ledger that replaced it | Setup, its queued pairs and folder admission | `a32ecc7d`; BUG-0460, BUG-0461 | met for a restore in the same window; B22 covers other processes |
 | 2026-12-22 | B3c | After an interrupted replacement, a missing main is treated as an empty or new database and the original kept beside it is left out | database checks, locations, History and startup | BUG-0454, BUG-0455, BUG-0456; `a24f3d5b` | not applied; the instances were fixed together by the user's decision |
 
@@ -285,7 +283,7 @@ Checkpoints:
   without it the window keeps the stock caption.
   [DESKTOP_UI](DESKTOP_UI.md#window-frame) and
   [INTERFACES](INTERFACES.md#window-frame) own the contract. Evidence EV-0056; spike
-  EV-0040 to EV-0044. Open: [BUG-0362](BUGS.md#bug-0362).
+  EV-0040 to EV-0044.
 - **M2-B2 Overlay scrollbar spike** (complete, 2026-12-13; `b283872b`). Found what
   native Fluent overlay scrollbars would cost; not adopted. Adopting them needs a
   row of its own. The finding is in the
@@ -301,8 +299,7 @@ Checkpoints:
   `ef494f6e`). Checks, backs up and restores both databases from the Database page,
   with the databases open. A ledger restore refuses while the window holds
   anything read from the ledger. [DATABASE](DATABASE.md#data-protection) and
-  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) own the behavior. Open:
-  [BUG-0446](BUGS.md#bug-0446).
+  [DESKTOP_UI](DESKTOP_UI.md#locations-and-database) own the behavior.
 - **M2-B3c History pruning and archive-and-reset** (complete, 2026-12-23;
   `ece84e83` to `aaf12c73`). Prunes old file details in two stages, by hand or
   automatically in the desktop, and archives and resets either database from the
@@ -314,7 +311,6 @@ Checkpoints:
   to `43e037be`). One owner of page and task navigation, the function selector in
   the title strip, reviews that reopen where they were left, and the development
   badge. [DESKTOP_UI](DESKTOP_UI.md#navigation) owns the behavior. Evidence EV-0057.
-  Open: [BUG-0364](BUGS.md#bug-0364).
 - **M2-B5 Table keyboard and focus** (complete, 2026-12-15; `da882651` to
   `590d5af1`). Settled the shared table's keyboard, focus, row menu and stripe
   rules before History added a table; B15 finished the active row.
@@ -338,8 +334,7 @@ Checkpoints:
   it was or with an edited setup. The host decides whether and how.
   [DESKTOP_UI](DESKTOP_UI.md#starting-a-task-again) owns the offers and wording,
   [INTERFACES](INTERFACES.md#replacing-a-task) the replacement. A paused run is
-  not replaced ([deferred](#unowned)). Open:
-  [BUG-0477](BUGS.md#bug-0477) and [BUG-0478](BUGS.md#bug-0478).
+  not replaced ([deferred](#unowned)).
 - **M2-B9a Admitted bindings and Edit setup** (complete, 2026-12-23;
   `41a30096`). A task keeps the identity of its admitted folders and its
   options, and opens them as a draft
@@ -375,8 +370,7 @@ Checkpoints:
   `2e54be3d`). One dialog closes finished tasks. The host rechecks each task and
   keeps any it doubts ([INTERFACES](INTERFACES.md#closing-several-tasks)). What
   a canceled check owes is [Unowned](#unowned). Open:
-  [BUG-0483](BUGS.md#bug-0483), [BUG-0484](BUGS.md#bug-0484),
-  [BUG-0488](BUGS.md#bug-0488) and [BUG-0489](BUGS.md#bug-0489).
+  [BUG-0483](BUGS.md#bug-0483) and [BUG-0488](BUGS.md#bug-0488).
 - **M2-B11 Task annotations** (complete, 2026-12-23; `bc4ae4fe` to `8dc500ec`).
   A run in History can carry one plain-text note. [HISTORY](HISTORY.md#notes)
   owns the store, [DESKTOP_UI](DESKTOP_UI.md#run-note) the editor. The run list
@@ -385,8 +379,7 @@ Checkpoints:
   [BUG-0470](BUGS.md#bug-0470).
 - **M2-B12 CLI parity** (complete, 2026-12-15; `ef35014c` to `d4d67df6`). The
   command line gains the desktop's commit, selection, verify and ledger actions,
-  and machine output. [COMMANDLINE](COMMANDLINE.md) owns it. Open:
-  [BUG-0372](BUGS.md#bug-0372).
+  and machine output. [COMMANDLINE](COMMANDLINE.md) owns it.
 - **M2-B12a Commit tokens** (complete, 2026-12-14; `ef35014c`). A reviewed plan
   is committed by a token that matches only that plan, selection and ledger
   ([COMMANDLINE](COMMANDLINE.md#commit-tokens)).
@@ -396,8 +389,7 @@ Checkpoints:
 - **M2-B12c Machine output and agent review** (complete, 2026-12-14;
   `c98303da`). `--json` gives one result object for every command, and a sync
   review can write all its operations to a file
-  ([COMMANDLINE](COMMANDLINE.md#machine-output)). Open:
-  [BUG-0367](BUGS.md#bug-0367).
+  ([COMMANDLINE](COMMANDLINE.md#machine-output)).
 - **M2-B12d Selection and per-run options** (complete, 2026-12-14; `47ee91aa`).
   Operations and plan options are chosen for one run and never saved
   ([COMMANDLINE](COMMANDLINE.md#selection-and-per-run-options)).
@@ -457,17 +449,14 @@ Checkpoints:
   to `dd57b77f`). An action that uses a ledger id read before another process
   restored the ledger refuses instead of reaching another file or folder.
   [DATABASE](DATABASE.md#ledger-instance-and-ids) owns the rule. Open:
-  [BUG-0462](BUGS.md#bug-0462), [BUG-0463](BUGS.md#bug-0463),
-  [BUG-0465](BUGS.md#bug-0465), [BUG-0467](BUGS.md#bug-0467),
-  [BUG-0468](BUGS.md#bug-0468).
+  [BUG-0465](BUGS.md#bug-0465) and [BUG-0468](BUGS.md#bug-0468).
   - The user ranks this kind of defect below executing an invalid plan but still
     meaningful, because a record attached to another folder's files makes the
     evidence untrustworthy.
 - **M2-B23 One owner for database guidance** (complete, 2026-12-20; `a9a5779c` to
   `75e09fe0`). One module words the next step after a database or History problem,
   once for the command line and once for the desktop, so no printed command acts
-  on another pair. [INTERFACES](INTERFACES.md#database-guidance) owns it. Open:
-  [BUG-0441](BUGS.md#bug-0441).
+  on another pair. [INTERFACES](INTERFACES.md#database-guidance) owns it.
 
 ### Segment C — Work Survives The App
 
@@ -1085,7 +1074,8 @@ Made existing desktop work easier to find and inspect.
   The product comparisons and O6 apply to their recorded inputs. O4
   and O5 closed on decisions. O8 remains proposed. O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
-  [closeout fixes](#closeout-fixes).
+  [closeout fixes](#closeout-fixes). O17–O26 are the
+  [second bugfix pass](#second-bugfix-pass).
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1223,77 +1213,76 @@ journeys passed.
 
 #### Second bugfix pass
 
-Accepted 2026-12-28 against `9fe088ef`. Keep changes independently
-reviewable by row. Preserve reviewed scope, settlement and recording,
-including completed effects. No database format or dispatcher change.
-Run the focused cases below, then the ordinary suite and import checks.
+Accepted 2026-12-28 against `9fe088ef`. The [bug log](BUGS.md) records
+the individual mechanisms and tests. No database format, dispatcher,
+review-token or execution-effect change.
 
-- **M2-O17 Empty database options** (complete, 2026-12-28).
-  BUG-0524. CLI path admission rejects either explicit empty override
-  before selecting defaults. Exercise settings read and write, both
-  spellings, omitted options, text and JSON in CLI maintenance tests.
-- **M2-O18 Interrupted Sync** (active, accepted 2026-12-28).
-  BUG-0367. The CLI wait reports actual cancellation acceptance.
-  Retain an interrupt across planning and confirmation. Stop before
-  issuing a token or starting Execute with exit 4, `interrupted`.
-  Reserve 5 for a settled cancellation. Keep completed execution
-  truthful. Exercise early, late and rejected requests, real Windows
-  Ctrl+C in a private console, the prompt and other session callers.
-- **M2-O19 CLI ledger identity** (active, accepted 2026-12-28).
-  BUG-0463 (confirmed), 0467 and CLI 0462. Bind a location to its
-  ledger from lookup through History and scan admission. Check rows,
-  mappings, counts and page continuation before display. Exercise a
-  restore reusing an id before admission and between reads in text and
-  JSON, plus stable and run-scoped controls. Keep the desktop payload
-  separate. Preserve completed scan facts and all existing guards.
-- **M2-O20 Desktop location reads** (active, accepted 2026-12-28).
-  BUG-0462. Carry the instance across Data list, paging and counts
-  through the bridge. Reject stale results, including a reused id.
-  Verify Python and JS payloads, refresh and unchanged mutation reviews.
-- **M2-O21 Cold admission and guidance** (active, accepted 2026-12-28).
-  BUG-0320, 0372, 0441. Change [DATABASE](DATABASE.md#nonmutating-file-admission)
-  only if committing writer, restore and drift checks pass. Retain SHM
-  presence, type and identity checks without reading contents. Preserve
-  main and WAL hashes, cleanup, claims, O3 and bounded retries. Distinguish
-  contention, access, journal and backup effects in both roles.
-- **M2-O22 Data damage reporting** (active, accepted 2026-12-28).
-  BUG-0446. Map proven SQLite damage during Data reads only. Exercise
-  corruption and access failures and preserve CLI and History behavior.
-- **M2-O23 Bridge refusals** (active, accepted 2026-12-28).
-  BUG-0477 and 0478. Check missing plans at the registry and invalid
-  filter limits at setup admission before starting or replacing work.
-  Test direct bridge calls, valid boundaries and unrelated exceptions.
-- **M2-O24 Setup and activation** (active, accepted 2026-12-28).
-  BUG-0364, 0428, 0496 and 0362. Exercise typed folder validation,
-  delayed notices and missing folders in Setup and activation directions
-  in host tests. Preserve admission and single-instance ownership.
-- **M2-O25 Task navigation and recovery** (active, accepted 2026-12-28).
-  BUG-0484, 0497, 0489 and 0498. Check Close during Create, History
-  capacity, one predicate for blocked reads and review, and retry
-  guidance by pane. Exercise replies in both orders and real navigation.
-- **M2-O26 Rail progress** (active, accepted 2026-12-28).
-  BUG-0499. Keep active cards current off task pages without hidden
-  review reads. Exercise progress bursts, navigation and terminal updates.
+Independent reviews covered the changes and the integrated CLI and
+desktop. On `48d57ac7`, 12,312 [ordinary tests](TESTS.md#4-ordinary-repository)
+passed including 12 recovered short-name cases. Five link-privilege
+cases and one administrative share skipped. All 13 import contracts
+held. All 74 [headed checks](TESTS.md#5-complete-and-headed-release)
+passed across runs. Of the 44 interactive checks, five shared an
+out-of-focus frame fixture. The complete 18-case frame run passed
+after bringing the test window forward. No dialog response was needed.
 
-User decision, 2026-12-28. Defer BUG-0475 and 0476 until Integrity
-and Resume have structured refusal causes. Their technical messages
-remain truthful. No checkpoint assigned. Leave GUI polish and S41–S42
-with their existing owners.
+- **M2-O17 Empty database options** (complete, 2026-12-28, `cdeaa592`).
+  Both CLI overrides reject empty values before selecting defaults.
+  Omitted options still use defaults. BUG-0524.
+- **M2-O18 Interrupted Sync** (complete, 2026-12-28, `deddef34`).
+  If planning completes despite [Ctrl+C](COMMANDLINE.md), or Ctrl+C
+  interrupts the Execute prompt, Sync stops before issuing a token or
+  starting Execute with exit 4, `interrupted`. A settled cancellation
+  remains 5. Only accepted requests announce cancellation. Execution
+  reports its actual outcome.
+  Private-console tests cover both races and the prompt. BUG-0367.
+- **M2-O19 CLI ledger identity** (complete, 2026-12-28, `8b5ef5c8`).
+  A typed id binds to its ledger before lookup, through History and
+  scan admission. A restore invalidates rows, mappings, counts and
+  subsequent pages before display. Completed scan facts survive. Real
+  restores tested reused ids. BUG-0463, 0467 and CLI 0462.
+- **M2-O20 Desktop location reads** (complete, 2026-12-28, `58776281`).
+  [Locations](BRIDGE.md) binds counts and cursors to the first page.
+  Replacement clears the old list and selection and offers Refresh.
+  Forget and Purge still require their own reviews. BUG-0462.
+- **M2-O21 Cold admission and guidance** (complete, 2026-12-28, `d28d66b6`, `48d57ac7`).
+  [Cold validation](DATABASE.md#nonmutating-file-admission) checks SHM
+  presence, regular file type and identity without reading its bytes.
+  Main and WAL hashes, bounded retries, claims and O3 remain. Both
+  roles passed committing-writer, restore and drift checks. Backup
+  counts and copy use one snapshot. A live busy refusal survives a
+  successful cold check. Automatic pruning permits a read-only plan
+  against a ready pair and still refuses execution at admission.
+  Journal, access and partial backup messages distinguish their effects.
+  BUG-0320, 0372 and 0441.
+- **M2-O22 Data damage reporting** (complete, 2026-12-28, `4920e60e`).
+  Only Data reads map SQLite page corruption to the damaged response.
+  Access failures remain distinct. BUG-0446.
+- **M2-O23 Bridge refusals** (complete, 2026-12-28, `1077cb30`).
+  The registry checks for a completed plan. Start and Replace reject
+  invalid filters during Setup admission. The CLI error table accounts
+  for this desktop-only refusal in O19. BUG-0477 and 0478.
+- **M2-O24 Setup and activation** (complete, 2026-12-28, `0422cc30`).
+  Setup validates on leaving the path and Clear controls, retires
+  each check's own wait notice and explains missing folders. Secondary
+  launches offer a next step when activation fails.
+  BUG-0364, 0428, 0496 and 0362.
+- **M2-O25 Task navigation and recovery** (complete, 2026-12-28, `b10dc5cd`, `aca451d4`).
+  A pending Create survives automatic Close navigation. History drops
+  stale capacity advice. One Close predicate blocks review and reads,
+  preserving the return read for a checkable outcome. Retry directions
+  follow the task's pane. BUG-0484, 0497, 0489 and 0498.
+- **M2-O26 Rail progress** (complete, 2026-12-28, `7073ca42`).
+  One rail repaint handles progress bursts on Settings, History,
+  Locations, Database and drafts without hidden review reads or Follow.
+  BUG-0499.
 
 #### Remaining bug review
 
-Recommendations on `15427ef8`, 2026-12-28. The review covered 38
-[open entries](BUGS.md), six moderate and 32 minor. The second pass
-above owns accepted work. Numbers below are BUG ids.
-
-**First priorities**
-
-| Owner and mechanism | Bugs | Recommendation and decisive check |
-| --- | --- | --- |
-| CLI option admission | 0524 | Reject an explicitly empty database option before resolving defaults. Checking only for `None` leaves an empty path resolving to the current folder. Check both flags, separate and attached values, omitted options, text and JSON. Require exit 2 before opening a service or writing anything. |
-| CLI cancellation and session observation | 0367 | Real Ctrl+C reached active sessions promptly. Keep the wait. Retain interrupt intent across planning and stop before Execute or token issuance even if planning won the race. Distinguish rejected cancellation, settled cancellation and completed execution. Test both sides of settlement, a volume wait and other CLI callers. |
-| Inventory admission and History attribution | 0463 | Read the instance before the id lookup, verify it afterward and carry it through observer and scan admission before registration. Test Inventory, Verify, Baseline and Rebaseline in text and JSON without reusing the Verify `--run` message. An id typed from memory after a restore remains [set aside](#set-aside). |
-| Inventory output and Data reads | 0467, 0462 | Check rows and mappings against the completed scan's ledger before printing either. Keep scan and recording outcomes intact. Separately bind counts and subsequent pages to the first list's instance, including CLI `locations`. Swap ledgers with a reused id and different counts. Require a fresh list on mismatch. |
+The review on `15427ef8` covered 38 entries. After O17–O26, 18 remain
+open. The user deferred BUG-0475 and 0476 on 2026-12-28. Integrity and
+Resume give truthful technical errors. Revisit them when structured
+causes reach both surfaces without parsing diagnostic text.
 
 **Other lanes**
 
@@ -1302,20 +1291,6 @@ above owns accepted work. Numbers below are BUG ids.
 | Database path spelling and ownership | 0525, 0529 | Keep [S41](#fifth-pass--database-paths). Write and reopen through ordinary and extended paths. An administrative share must reach the intended pair or fail before creation. Refuse invalid desktop roots before creating a shortened folder. |
 | Reserved companion paths | 0527 | Keep S42 after S41. Check absent files as well as existing aliases before first creation. |
 | GUI forced colors | 0513, 0510 | Prioritize the checked switch that can look off. Give the thumb and track distinct system colors. Separately let selected rail children inherit the selected foreground. Check both switch states in Browse, Setup, Settings and Data and inspect the minimum-width rail in forced colors. |
-
-**Focused follow-ups**
-
-| Owner and mechanism | Bugs | Recommendation and decisive check |
-| --- | --- | --- |
-| Cold database validation and reader guidance | 0320, 0372, 0441 | Keep bounded validation and the O3 schedule. An isolated writer on either database reproduced a denied read of locked shared-memory bytes. Classify proven SQLite contention at the read, preserving real access errors. Keep optional ledger membership unknown and avoid blaming History for a ledger failure. Test both roles, missing-list and History during writes, plus backup and the final restore note. Distinguish a stray journal from a lock and a failed destination write. Preserve partial backup facts. |
-| Data page damage reporting | 0446 | Map SQLite corruption found during a page read to the existing damaged response at the workflow read boundary. Contrast a healthy open followed by a damaged page with ordinary access denial. |
-| Bridge refusals | 0477, 0478 | Check plan availability at the registry before a view or Execute. Classify filter limits where options are prepared for Start and Replace, consistently with Prepare. Exercise canceled and failed plans and each filter boundary directly. Avoid broad exception catches. Low priority because the normal page guards both. |
-| Setup input and progress | 0364, 0428 | Validate on leaving the path and Clear controls together. Clear only a settled admission's own delay notice. Test Tab twice, actual Clear, concurrent source and target checks and returning from Settings. |
-| Task selection and History | 0484, 0497 | Make fallback selection after Close automatic so a pending New task can still open. Explicit navigation must win. Clear the stale capacity refusal when a slot opens and republish History, preserving unrelated messages. Exercise both single and bulk close. |
-| Recovery actions | 0489, 0498 | Use the existing uncertain-close state to suppress unusable Reload advice and reads. Point failed Plan reads to the Plan pane when selecting the task opens Integrity. Exercise both gestures without retrying a mutation. |
-| Rail progress | 0499 | Coalesce a rail repaint when ordinary progress arrives off the review page. Keep hidden review reads and Follow idle. Test Settings, History and drafts with unchanged phase, then a terminal transition. |
-| Folder and activation wording | 0496, 0362 | Use Setup's typed missing state. Give failed activation a usable next step without suggesting a second instance. |
-| Integrity and Resume | 0475, 0476 | Deferred above. Never parse exception strings or change a failed outcome. |
 
 **Leave unchanged for now**
 
@@ -1405,8 +1380,7 @@ mechanism was open at the previous close.
 - **M2-S13 Preset feedback and advisory availability** (complete, 2026-12-17;
   `d4c94736`). Folder availability is a hint that never blocks an action, and
   preset messages live as long as one editor visit.
-  [DESKTOP_UI](DESKTOP_UI.md#presets) owns it. Open:
-  [BUG-0428](BUGS.md#bug-0428).
+  [DESKTOP_UI](DESKTOP_UI.md#presets) owns it.
 - **M2-S14 Task creation and rail membership** (complete, 2026-12-17;
   `1d27d8b8`, `a438aa23`). After a removal, an unseen child task joins the rail
   only from a fresh list, and a failed list offers a retry that creates nothing.
@@ -1444,8 +1418,7 @@ mechanism was open at the previous close.
   missing cue. [TESTS](TESTS.md#browser-witnesses) owns them.
 - **M2-S23 Database guidance** (complete, 2026-12-20; `b3bab0e7`). Desktop
   guidance directs to `check` instead of repeating the CLI's explanations.
-  [INTERFACES](INTERFACES.md#database-guidance) owns it. Open:
-  [BUG-0441](BUGS.md#bug-0441).
+  [INTERFACES](INTERFACES.md#database-guidance) owns it.
 - **M2-S24 Advisory History recording** (complete, 2026-12-20; `7844a67d`).
   Forget, Purge and Restore share one recording result.
   [DATABASE](DATABASE.md#forget) owns it.
