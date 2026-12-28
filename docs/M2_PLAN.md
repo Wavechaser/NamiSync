@@ -16,8 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-29).** Segment S has reopened for
-[database paths](#fifth-pass--database-paths). S41 and S42 are accepted.
+**Work order (2026-12-29).** Segment S closed with
+[S41 and S42](#fifth-pass--database-paths).
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1277,7 +1277,7 @@ after bringing the test window forward. No dialog response was needed.
 
 #### Remaining bug review
 
-The review on `15427ef8` covered 38 entries. After O17–O26, 18 remain
+The review on `15427ef8` covered 38 entries. After O17–O26 and S41–S42, 15 remain
 open. The user deferred BUG-0475 and 0476 on 2026-12-28. Integrity and
 Resume give truthful technical errors. Revisit them when structured
 causes reach both surfaces without parsing diagnostic text.
@@ -1286,8 +1286,6 @@ causes reach both surfaces without parsing diagnostic text.
 
 | Owner and mechanism | Bugs | Recommendation and decisive check |
 | --- | --- | --- |
-| Database path spelling and ownership | 0525, 0529 | Keep [S41](#fifth-pass--database-paths). Write and reopen through ordinary and extended paths. An administrative share must reach the intended pair or fail before creation. Refuse invalid desktop roots before creating a shortened folder. |
-| Reserved companion paths | 0527 | Keep S42 after S41. Check absent files as well as existing aliases before first creation. |
 | GUI forced colors | 0513, 0510 | Prioritize the checked switch that can look off. Give the thumb and track distinct system colors. Separately let selected rail children inherit the selected foreground. Check both switch states in Browse, Setup, Settings and Data and inspect the minimum-width rail in forced colors. |
 
 **Leave unchanged for now**
@@ -1314,8 +1312,8 @@ causes reach both surfaces without parsing diagnostic text.
 - **Fourth pass** closed on 2026-12-28 after
   [S32–S40](#fourth-pass--consolidation-below-the-desktop). The first
   three passes retain their results and the S18 closure record.
-- **Fifth pass** reopened S on 2026-12-28 for
-  [database paths](#fifth-pass--database-paths). S1–S40 remain complete.
+- **Fifth pass** closed on 2026-12-29 after
+  [S41–S42](#fifth-pass--database-paths). S1–S42 are complete.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1500,61 +1498,28 @@ passed. No mechanism remains open.
 
 #### Fifth pass — Database paths
 
-**Entry.** The review at `71d9a982` found three path defects that predate
-O10. Work in row order, one fix commit per row. Keep
-[empty CLI options](BUGS.md#bug-0524) with O17.
+- **M2-S41 Database path spelling and identity** (complete, 2026-12-29).
+  `73a5239a` and `176bb09e` fixed [BUG-0525](BUGS.md#bug-0525) and
+  [BUG-0529](BUGS.md#bug-0529). CLI and desktop check components before
+  resolution, including those followed by `..`. Connection owners and
+  SQLite now use one logical drive path. Live UNC pairs fail before
+  creation. Standalone backup reads preserve the UNC host.
+- **M2-S42 Reserved companion-file placement** (complete, 2026-12-29).
+  `43ddaee3` fixed [BUG-0527](BUGS.md#bug-0527). Pair admission, runtime
+  and maintenance share the [database placement rules](DATABASE.md).
+  Even absent files are protected through folder aliases. Custom settings
+  select the adjacent Presets store. Exact Presets conflicts still refuse
+  only Presets at use.
 
-**Limits.** Share the interpretation of a path while retaining live checks
-of file identity, managed roots, claims and connection ownership at use.
-Keep the existing [database placement rules](DATABASE.md) and stored formats.
-Bring any change to supported locations back for a decision.
-
-- **M2-S41 Database path spelling and identity** (accepted, 2026-12-29, after O10).
-  CLI database options and desktop `--data-dir` must check Windows spelling
-  before resolution or creation. Keep CLI relative paths and the desktop's
-  absolute local path requirement. Use the database layer's ordinary logical
-  path for validation, connection ownership and SQLite opening. Remove the
-  independent conversion that makes the owner disagree with its writer.
-  - **Population.** BUG-0525 and 0529. Core pathing checks spelling for
-    the CLI and AppPaths. DB connections own logical resolution and SQLite
-    URI spelling across cold probes, readers, writers, migration, maintenance
-    and recovery. Trace service and workflow pair selection through runtime
-    and test the CLI, desktop paths and database owners. Update DATABASE,
-    COMMANDLINE, INTERFACES and BUGS. Challenge URI handling with escaped
-    names and a real local share. Preserve open modes and live role checks.
-  - **Gate.** Reproduce [BUG-0525](BUGS.md#bug-0525) and
-    [BUG-0529](BUGS.md#bug-0529). For fresh and existing pairs, check,
-    write and reopen the same files through ordinary and extended-length
-    spellings. Verify that an administrative-share URI reaches the intended
-    pair or is refused before creating any artifacts. Exercise desktop
-    directory preparation with trailing dots and spaces and verify that no
-    shortened directory appears. Aliases must still trigger overlap checks.
-- **M2-S42 Reserved companion-file placement** (accepted, 2026-12-29, after S41).
-  Give workflow pair admission and runtime placement checks one definition
-  of the files reserved by the ledger, History and recovery databases,
-  their claims and SQLite sidecars, settings and presets. Derive it from
-  the existing suffixes and store paths. Remove duplicate enumerations.
-  Reuse `folder_uses_file` in `core/place_identity.py` even when the file is
-  absent. Preserve atomic settings replacement. A conflict found only
-  when using Presets must still refuse Presets alone.
-  - **Population.** BUG-0527. Workflow pair admission and maintenance,
-    runtime configuration and use, CLI Inventory, service settings and
-    Presets. Use both database folders for recovery, the ledger default
-    for ordinary settings and the selected store for custom settings.
-    Challenge missing parents through an alias, reverse the roles and
-    check an exact Presets collision separately. Update DATABASE,
-    COMMANDLINE and BUGS. No change to file publication, recovery
-    eligibility, backup names or plan output policy.
-  - **Gate.** Reproduce [BUG-0527](BUGS.md#bug-0527) through first Inventory
-    with History below `settings.json`, `presets.json` and `recovery.db`.
-    Refuse before creating anything. Cover both database roles, missing and
-    existing files, aliases and custom settings paths. Verify legal sibling
-    and split-directory pairs still open and O10's collision cases still pass.
-
-**Exit.** Review the integrated path from selection through first write and
-reopen. Identify the duplicate decisions removed and the checks retained at
-use. Run the serial [ordinary suite](TESTS.md#4-ordinary-repository), import
-contracts and affected desktop journeys under [TESTS](TESTS.md).
+**Exit.** Live identity, role, containment and claim checks remain in place.
+Stored formats and atomic settings replacement are unchanged.
+[Empty CLI options](BUGS.md#bug-0524) stayed with O17. Independent review
+at `43ddaee3` exercised 68 CLI invocations, including refusal before first
+creation for 30 conflicting or invalid layouts and reopening a split pair
+with the same file identities. The serial [ordinary suite](TESTS.md#4-ordinary-repository)
+passed 12,371 tests with six skips. All 13 import contracts held and all
+35 [installed desktop journeys](TESTS.md#running-installed-journeys)
+passed on a private Windows desktop.
 
 ### Release
 

@@ -122,11 +122,14 @@ beyond M2. Product behavior is unchanged.
 
 ### M2 Segment S
 
-#### Plan database path consolidation (2026-12-28)
+#### Unify database paths and protect companion files (2026-12-28 – 2026-12-29)
 
-The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) proposes
-one interpretation of database paths from selection through opening and
-one definition of reserved files for placement checks.
+The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) checks Windows
+path spelling before resolution so invalid names cannot silently select a
+different folder. Ordinary and extended drive paths open the same databases.
+Live database pairs on UNC paths are refused before creation. Inventory
+and maintenance now reject folders that would block companion files,
+including recovery files in either database folder and custom settings.
 
 #### Consolidate scan, execution and recovery decisions (2026-12-28)
 
