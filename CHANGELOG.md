@@ -82,11 +82,14 @@ beyond M2. Product behavior is unchanged.
 
 ### M2 Segment S
 
-#### Reopen consolidation below the desktop (2026-12-28)
+#### Consolidate scan, execution and recovery decisions (2026-12-28)
 
-Reopened Segment S with [nine proposed checkpoints](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
-for removing repeated decisions, state and test setup after C and D.
-The first three passes remain complete. No product or test changes.
+The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
+unified CLI startup, database refusal guidance, scan reconciliation and
+operation classifications. Each live execution keeps its start and ledger
+binding together. Reopening a saved task reuses the decoded plan for
+progress. Inventory actions share a location lookup that discards stale
+mounts. Test setup now shares database snapshots and post-copy executors.
 
 ### M2 Segment D
 

@@ -16,11 +16,10 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-28).** Segment S has reopened for
-[consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-[O1–O3 and O5–O7](#segment-o--optimization) are complete. S32–S40 are active.
-O8 remains proposed.
-O4 follows S38. Segments A, B, C and
+**Work order (2026-12-28).** Segment S closed its
+[fourth pass](#fourth-pass--consolidation-below-the-desktop).
+[O1–O3 and O5–O7](#segment-o--optimization) are complete. O4 awaits user
+confirmation of S38. O8 remains proposed. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
@@ -781,7 +780,7 @@ accepted). Recheck at first use. C1 and C8
 trace registration, preparation, opening, settlement, audit, disk scheduling,
 service registration and dependencies before adding another per-kind list.
 C4 and C7 reconcile the plan request and commitment, the runtime's
-`_execution_ledger` and integrity's checkpoint. C4 checks that incomplete
+live execution binding and integrity's checkpoint. C4 checks that incomplete
 coverage still blocks destructive choices at selection and preflight.
 The [fourth S pass](#fourth-pass--consolidation-below-the-desktop)
 records the disposition of the descriptor and shared coverage proposals.
@@ -1070,8 +1069,8 @@ Made existing desktop work easier to find and inspect.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
-- **Entry.** C and D are closed. O4 is accepted and waits for S38.
-  Wait for user confirmation that S38 is done. O8 remains proposed. Refresh the
+- **Entry.** C and D are closed. O4 awaits user confirmation of S38's
+  completion. O8 remains proposed. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
@@ -1110,7 +1109,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   share complete selected-mount observations for one pass. Misses and
   fallback mounts stay independent. All [24 drains](PERFORMANCE.md#scheduling-passes--2026-12-28)
   preserved FIFO and results.
-- **M2-O4 Reassess large saved Sync reconstruction** (active, accepted 2026-12-28, waiting for S38).
+- **M2-O4 Reassess large saved Sync reconstruction** (active, accepted 2026-12-28, waiting for user confirmation of S38).
   Repeat the [90,000-copy comparison](PERFORMANCE.md#opening-saved-work)
   after [consolidation](#fourth-pass--consolidation-below-the-desktop).
   Separate shared decoding and validation from review construction. Measure
@@ -1151,9 +1150,9 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   ownership, S10 to S18 removed behaviors and test coupling that had no
   independent value, and S19 to S31 shared test setup, simplified maintenance
   and added single-file cleanup.
-- **Reopened** by the user on 2026-12-28 for a
-  [fourth pass](#fourth-pass--consolidation-below-the-desktop). S1–S31
-  retain their results and the S18 closure record.
+- **Fourth pass** closed on 2026-12-28 after
+  [S32–S40](#fourth-pass--consolidation-below-the-desktop). The first
+  three passes retain their results and the S18 closure record.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1283,131 +1282,60 @@ mechanism was open at the previous close.
 
 #### Fourth pass — Consolidation below the desktop
 
-**Entry.** C and D are closed. The design study inspected `75e1334d`.
-The user accepted S32–S40 on 2026-12-28. Each row is one reviewed change
-with its listed cases and affected departments as its gate. Independent
-rows may move. S33 follows S32, S34 follows S33 and S38 follows S37.
-Recheck shared files and their tests against earlier deliveries when
-expanding each row under [SCOPE](procedures/SCOPE.md#scope-and-completion).
-Finish each refactor before verifying work that depends on it.
+Accepted and completed on 2026-12-28. The eight workflow registrations
+remain explicit because pausing, scheduling and History use different
+facts. Integrity modes retain their adapters. Stored formats, public
+contracts, destructive confirmation and independent settlement expectations
+are unchanged.
 
-**Limits.** Keep existing owners, layers, behavior, public contracts, stored
-formats and verification gates. GUI polish, bug fixes, deferred features
-and performance tuning have separate owners. Leave the eight workflow
-registrations explicit. Pause support, disk scheduling and History depend
-on different facts, including whether a comparison records its results.
-Keep the integrity mode adapters. If a proposed deletion loses an independent
-guarantee, retain the check and bring that outcome back for a decision.
+**Verification.** From `f4230a8e` to `57bae03d`, production shrank by
+139 lines and tests by 46. Independent reviews passed. The
+[serial suite](TESTS.md#4-ordinary-repository) passed 12,109 tests with
+six platform skips (five privilege checks and one admin share). All 13
+import contracts and all 30 [installed background journeys](TESTS.md#running-installed-journeys)
+passed. No mechanism remains open.
 
-**Exit.** Review the integrated changes against the accepted rows. Account
-for removed decisions, state, writers and test helpers, retained exceptions
-and size changes. Check that the surviving consumers still enforce their
-own guarantees. Run the serial ordinary suite, import contracts and affected
-installed journeys under [TESTS](TESTS.md), plus the applicable row gates.
-
-- **M2-S32 Database and CLI test fixtures** (active, accepted 2026-12-28).
-  Reuse `maintenance_file_bytes` in CLI migration and completion, workflow
-  pair completion and ledger lineage tests. Share the separate main and
-  WAL snapshot used by maintenance, migration and completion. Share
-  database arguments across JSON, ledger, run scope and typed-error tests.
-  Check the affected suites with missing files, changed WAL bytes and
-  persistent claim files. Keep each test's original comparison population.
-  Use `_db_fixtures` for both byte populations and `_location_cli` for
-  arguments. Retain the single-role migration test's suffix keys.
-- **M2-S33 CLI service construction** (active, accepted 2026-12-28).
-  Share database path resolution, service construction and configuration
-  failure handling across Sync, location work, History, maintenance and
-  existing `_open_service` callers. B17's review threshold was crossed
-  at 16 command-specific entries out of 42 reachable errors. Keep the
-  [CLI table](COMMANDLINE.md#output-and-exit-status) and the command's
-  knowledge of its last effect. Check text and JSON exits, reasons and
-  guidance before and after writes with the typed-error and owner tests.
-  Exercise History alone without probing the default ledger. Preserve
-  the Restore file and Reset review input checks before service creation.
-  Keep the command-specific directions and maintenance path precedence
-  in `interfaces/cli.py`. Challenge failures at construction and after
-  admission through the CLI tests, including maintenance and History.
-- **M2-S34 Database refusals and recovery guidance** (active, accepted 2026-12-28).
-  In `database_pair.py` share the conversion of newer, wrong-role and
-  copied-backup refusals for lone and paired databases. Bring CLI
-  `_check_meaning` decisions under [database guidance](INTERFACES.md#database-guidance).
-  Keep cold and live validation, SQLite checks, Reset and Restore distinct.
-  Run pair completion, migration, drift, maintenance and guidance cases.
-  A newer or misplaced peer must preclude reset advice. Check both
-  interfaces' recovery targets, pasteable commands and JSON fields.
-  Limit production changes to the pair workflow, CLI and
-  `database_guidance`. Compare lone and paired failures with peer order
-  reversed against [INTERFACES](INTERFACES.md#database-guidance).
-- **M2-S35 Scan scope and missing evidence** (active, accepted 2026-12-28).
-  Canonicalize `ScanScope.selected` once after bounding raw input. Share
-  the recorder's batched exact-path missing update between PATHS and
-  SUBTREES, and Comparison's root and volume warning predicate across
-  recording modes. Keep separate judgments for planning, local listing
-  gaps, published warnings, unread status and integrity eligibility.
-  Exercise scope limits, collisions, mixed scopes and rollback across
-  batches. Incomplete scans must never infer missing rows. Check identical
-  visible warnings with different unread results, observed children below
-  partial listings and failure of the second folder after the first records.
-  Owners are core models, database recorder and comparison workflow.
-  Check scan plan contracts, recorder inventory, scope, unread, inventory
-  and workflow and web comparison tests. Challenge a present exact sibling
-  under incomplete coverage and inspect the first durable write.
-- **M2-S36 Operation classifications** (active, accepted 2026-12-28).
-  Use core planning's `COPY_LIKE_KINDS` for logical bytes, execution
-  bounds, progress, settlement and linked Verify. Remove local copies,
-  the review alias and the executor's redundant settled-id set. Share
-  the separate MOVE, MOVE_UPDATE, TRASH and DELETE membership between
-  selection and preflight. Keep both checks and destructive confirmation
-  independent. Exercise all nine kinds, either or both sides incomplete,
-  direct preflight, missing evidence, displaced bytes and resumed progress.
-  Keep test expectations independent and pass the pinned three-run
-  [settlement gate](EXECUTOR.md#settlement-stability-gate) unchanged.
-  Core planning owns both sets. Check core execution, executor, preflight,
-  selection, execution review, workflow models and Sync with the core,
-  planner, preflight, executor, workflow and database tests. Contrast
-  MOVE, UPDATE and MOVE_UPDATE and replay mixed saved statuses.
-- **M2-S37 Live execution ownership** (active, accepted 2026-12-28).
-  Replace the runtime's parallel start-time and ledger maps with one
-  live record per run. Keep the reviewed commitment, first recorder
-  binding and recovered binding distinct. Share matching logic while
-  retaining checks at open, claim, cancellation and failed settlement.
-  Exercise first use, ledger replacement before and after admission,
-  pause, restart, stale release and failed-close retry. Verify that only
-  the matching run releases its state and packed plan.
-  Inspect workflow runtime and its execution, recovery and lineage tests.
-  Challenge replacement at each binding point and cleanup after retry.
-- **M2-S38 Saved work reconstruction** (active, accepted 2026-12-28, after S37).
-  Remove the unused initial task return through the runtime. Keep the
-  post-repair read and separate durable and in-memory task records.
-  Reuse the unpublished execution structure when decoding paused progress.
-  Avoid reopening a mutable checkpoint solely for linked Verify progress
-  or History identity where the validated facts are already available.
-  Preserve early scope rejection, overlay validation, checksum exhaustion,
-  detached invocation state and publication order. Run the [recovery
-  cases](TESTS.md#running-installed-journeys), checkpoint and physical-byte
-  progress tests. Challenge corrupt and canceled opens, sibling changes,
-  repair and repeated cold starts. Require the same effects without replay.
-  Trace runtime, saved task store, service, execution codecs and their
-  recovery fixtures. Compare restored task, History and ledger with disk.
-- **M2-S39 Inventory task location lookup** (active, accepted 2026-12-28).
-  Share the service's post-claim location and mount lookup for Refresh
-  and ordinary integrity, including the released execution fallback.
-  Preserve their separate selection, confirmation and publication rules.
-  Check Inventory tasks and replaced-ledger cases on both task origins.
-  An old mount must never authorize a reused location id. A refused
-  check must still release and close without republishing stale evidence.
-  Limit the lookup to the service. Exercise Inventory and ledger replacement
-  through service and web tests with an unchanged numeric id.
-- **M2-S40 Test coupling and observer cleanup** (active, accepted 2026-12-28).
-  Share repeated executor doubles in post-copy verification. Remove
-  `SessionObserver._release_subscription` by exercising stale release
-  through the production batch path. Check failure before and after a
-  Verify result, cancellation, finish-once behavior and survival of a
-  replacement subscription. Keep process-death and repeated cold launches,
-  installed journeys and independent settlement expectations. Apply
-  [test retirement rules](TESTS.md#revising-tests) to each affected witness.
-  Limit changes to post-copy verification tests, session observer and
-  service tests. Replace the subscription before the old batch retires.
+- **M2-S32 Database and CLI test fixtures** (complete, 2026-12-28;
+  `8a3b22d8`). Removed eleven duplicate helpers. Directory snapshots omit
+  claim files. Main and WAL snapshots preserve missing files explicitly.
+- **M2-S33 CLI service construction** (complete, 2026-12-28;
+  `8f1b1153`). All eleven CLI paths share service construction. Commands
+  keep their own preconditions, guidance and knowledge of completed writes
+  under [the exit table](COMMANDLINE.md#output-and-exit-status).
+- **M2-S34 Database refusals and recovery guidance** (complete, 2026-12-28;
+  `ad64e556`). Lone and paired databases share refusal mapping. A newer
+  or misplaced peer takes precedence over reset advice. CLI check findings
+  now use [database guidance](INTERFACES.md#database-guidance).
+- **M2-S35 Scan scope and missing evidence** (complete, 2026-12-28;
+  `3853e03f`). Scope spelling is decided once. Complete scans share the
+  exact-path update, and both comparison modes recognize the same unavailable
+  warnings. [Inventory](INVENTORY.md#reconciliation) still separates
+  observations from absence.
+- **M2-S36 Operation classifications** (complete, 2026-12-28;
+  `772b19f5`). [Core planning](ARCHITECTURE.md#31-contract-authority-and-source-locator)
+  owns the copy and complete-scan classifications. Selection and preflight
+  each check scan coverage. The
+  [settlement gate](EXECUTOR.md#settlement-stability-gate) matched all 30
+  scenarios three times before and after.
+- **M2-S37 Live execution ownership** (complete, 2026-12-28;
+  `65cff203`). One runtime record per live execution holds its start and
+  any first-use or recovered binding. The reviewed commitment remains
+  separate. [Database](DATABASE.md#ledger-instance-and-ids) owns the ledger checks.
+- **M2-S38 Saved work reconstruction** (complete, 2026-12-28;
+  `1a67026e`). [Reopening saved tasks](INTERFACES.md#reopening-saved-tasks)
+  keeps the post-repair read and restores progress from the private decoded
+  request. History reads the saved identity. Only an invocation or settlement
+  needs mutable execution state from the checkpoint.
+- **M2-S39 Inventory task location lookup** (complete, 2026-12-28;
+  `b67eb4a1`). Refresh and integrity share the location lookup after claim.
+  Reusing a location id in a replacement ledger carries no old mount.
+  [Interfaces](INTERFACES.md#inventory-selection-and-ordinary-integrity)
+  owns task admission.
+- **M2-S40 Test coupling and observer cleanup** (complete, 2026-12-28;
+  `57bae03d`). Fifteen executor doubles and sixteen replay refusals now
+  use shared setup. The stale subscription test uses batch retirement and
+  checks that the replacement stays open until released. All forty post-copy
+  tests retain their assertions under [TESTS](TESTS.md#revising-tests).
 
 ### Release
 

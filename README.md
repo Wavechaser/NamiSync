@@ -370,9 +370,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
-[Optimization](docs/M2_PLAN.md#segment-o--optimization) targets faster review
-indexes, History summaries and queue scheduling. Faster database opens
-and ordinary tests remain proposals. The saved-task study awaits S38.
+[Optimization](docs/M2_PLAN.md#segment-o--optimization) covered review
+indexes, History summaries, queue scheduling, database opens and ordinary
+tests. The saved-task study awaits user confirmation of S38's completion.
 At confirmed Windows session end the chosen priority is to save recovery
 when History is locked. Implementing that decision remains proposed.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
@@ -421,9 +421,9 @@ pairs. Staying open leaves tasks paused until you resume them.
 
 ### M2 Segment S
 
-Segment S has reopened for [consolidation below the desktop](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
-The fourth pass covers scan evidence, execution and recovery,
-database maintenance, the CLI and test setup.
+The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
+consolidated scan evidence, execution and recovery, database guidance,
+CLI startup and test setup. It preserved the saved formats and safety checks.
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
 continued after G1. [Maintenance](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
