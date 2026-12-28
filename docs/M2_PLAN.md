@@ -20,6 +20,7 @@ full record.
 [database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks.
+The [closeout fixes](#closeout-fixes) cover three findings from the segment review.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1181,6 +1182,29 @@ transport tests timed out.
   command's flag even after saved settings change (BUG-0375).
   [BUG-0491](BUGS.md#bug-0491) and [BUG-0398](BUGS.md#bug-0398)
   remain open. Neither intermittent failure has a demonstrated cause.
+
+#### Closeout fixes
+
+User assignment, 2026-12-28, from `3328234f`. Review and commit each
+correction with its tests, subject docs and [bug entry](BUGS.md). Check
+the integrated commands, ordinary suite and import contracts. Preserve
+O9's desktop checks, O3 and the [S41–S42 proposals](#fifth-pass--database-paths).
+No change to path policy, claims, effect order or confirmation.
+
+- **M2-O14 Recovery test isolation** (active, accepted 2026-12-28).
+  Scope the recovery child's first-item pause hook through start or
+  resume and its wait. Check missing results, a failed wait and a fresh
+  operation on the same worker, then run the recovery consumers.
+  Keep the deadlines and existing pause assertions.
+- **M2-O15 Settings decode failures** (active, accepted 2026-12-28).
+  [BUG-0526](BUGS.md#bug-0526). Classify excessive nesting at the settings
+  decoder. Check file preservation and text and JSON errors through
+  settings show and set, planning and prune review. Keep access errors distinct.
+- **M2-O16 Claim access guidance** (active, accepted 2026-12-28).
+  [BUG-0528](BUGS.md#bug-0528). Trace backup and prune review against
+  check. Exercise claim paths, actual contention, parent access and
+  failures after admission. Verify text, JSON and effects, including
+  partial backup. No general CLI redesign.
 
 ### Segment S — Simplify The Desktop
 
