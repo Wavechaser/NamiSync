@@ -386,6 +386,7 @@ def acquire_desktop_instance(
                 activated=False,
                 activation_error=(
                     "The existing NamiSync window could not be authenticated."
+                    " Close NamiSync normally, then try again."
                 ),
             )
         # SW_RESTORE also shows a hidden window and un-maximizes a maximized
@@ -399,13 +400,17 @@ def acquire_desktop_instance(
                 activated=False,
                 activation_error=(
                     "The existing NamiSync window could not be brought to the foreground."
+                    " Use Alt+Tab to switch to NamiSync."
                 ),
             )
     except OSError:
         return DesktopInstanceAdmission(
             lease=None,
             activated=False,
-            activation_error="The existing NamiSync window could not be activated.",
+            activation_error=(
+                "The existing NamiSync window could not be activated."
+                " Wait a moment, then try again."
+            ),
         )
     return DesktopInstanceAdmission(
         lease=None,

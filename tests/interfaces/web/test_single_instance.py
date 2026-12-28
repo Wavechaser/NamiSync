@@ -478,9 +478,27 @@ def test_losing_instance_refuses_a_title_only_spoof_window() -> None:
     assert not admission.activated
     assert admission.activation_error == (
         "The existing NamiSync window could not be authenticated."
+        " Close NamiSync normally, then try again."
     )
     assert native.authenticated == [native.window]
     assert native.restored == []
+
+
+def test_foreground_refusal_offers_manual_switching() -> None:
+    native = FakeNative(already_exists=True, foregrounded=False)
+    admission = acquire_desktop_instance(_test_identity(), native=native)
+    assert not admission.is_primary and not admission.activated
+    assert "Alt+Tab" in admission.activation_error
+
+
+def test_activation_error_offers_a_retry() -> None:
+    class Unavailable(FakeNative):
+        def foreground_window(self, window: object) -> bool:
+            raise OSError("unavailable")
+
+    admission = acquire_desktop_instance(_test_identity(), native=Unavailable(already_exists=True))
+    assert not admission.is_primary and not admission.activated
+    assert "try again" in admission.activation_error
 
 
 def test_distinct_injected_identities_hold_independent_real_mutexes() -> None:

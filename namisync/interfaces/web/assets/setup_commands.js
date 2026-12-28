@@ -970,11 +970,13 @@ export function createSetupCommands({
     if (!row.text || row.candidate === null || row.pending) return null;
     const candidate = row.candidate;
     const current = beginAdmission(task, form, row);
+    let notice;
     row.admissionPromise = (async () => {
       try {
         const result = await Promise.resolve().then(() => admitLocation(purpose, candidate, () => {
           if (!current()) return;
-          form.actionMessage = cause("folder_pending");
+          notice = cause("folder_pending");
+          form.actionMessage = notice;
           renderTasks();
         }));
         if (!current()) return null;
@@ -985,6 +987,7 @@ export function createSetupCommands({
         throw error;
       } finally {
         if (current()) {
+          if (form.actionMessage === notice) form.actionMessage = null;
           row.pending = false;
           row.admissionPromise = null;
           renderTasks();

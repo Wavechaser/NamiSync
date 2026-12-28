@@ -358,7 +358,7 @@ function admissionControls(harness) {
   model.source.candidate = { kind: "literal_path", path: "C:\\typed", selected_mount: null };
   panel.render(model);
   assert.equal(startPlan.disabled, false, "nonempty unadmitted rows stay startable for admission on Start");
-  model.source.location = { state: "missing", choice_id: null, detail: "Reconnect this folder.", candidates: [] };
+  model.source.location = { state: "missing", choice_id: null, detail: "[WinError 2] Missing.", candidates: [] };
   panel.render(model);
   assert.equal(startPlan.disabled, false, "a missing row stays startable for a fresh retry");
   model.source.pending = true;
@@ -545,7 +545,11 @@ function editAndFreeze(harness) {
   clearSource.dispatch("pointerdown", { preventDefault() { preventedClearFocus = true; } });
   assert.equal(preventedClearFocus, true);
   firstSource.dispatch("blur", { relatedTarget: clearSource });
+  clearSource.dispatch("blur", { relatedTarget: firstSource });
+  firstSource.dispatch("blur", { relatedTarget: clearSource });
+  clearSource.dispatch("blur", { relatedTarget: locations[1] });
   clearSource.dispatch("click");
+  clearSource.dispatch("blur", { relatedTarget: null });
   assert.equal(firstSource.value, "");
   assert.equal(clearSource.hidden, true);
   assert.equal(globalThis.document.activeElement, firstSource);
@@ -558,7 +562,7 @@ function editAndFreeze(harness) {
   const mode = byClass(panel.modeSelector, "nami-selector-bar__options");
   assert.equal(mode.ariaLabel, "Task type");
   assert.equal(feedback.hidden, false, "folder errors keep the shared feedback visible");
-  assert.equal(locationFeedback[0].textContent, "Source: Reconnect this folder.");
+  assert.equal(locationFeedback[0].textContent, "Source: Folder not found. Check the path or choose another folder.");
   model.source.location = null;
   panel.render(model);
   assert.equal(feedback.hidden, true, "clearing the last error clears feedback");
@@ -604,6 +608,7 @@ function callbackContract(harness) {
     ["remove-batch", queuedBatchRow],
     ["clear-batch"],
     ["edit", "source", "C:\\edited"],
+    ["validate", "source"],
     ["edit", "source", ""],
     ["edit", "source", "C:\\edited"],
     ["validate", "source", true],

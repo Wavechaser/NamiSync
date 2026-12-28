@@ -172,6 +172,9 @@ function createLocationRow(purpose, handlers) {
   input.addEventListener("blur", (event) => {
     if (event.relatedTarget !== clear) validate();
   });
+  clear.addEventListener("blur", (event) => {
+    if (event.relatedTarget !== input && input.value) validate();
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); handlers.onValidate(purpose, true); }
   });
@@ -208,6 +211,7 @@ function createLocationRow(purpose, handlers) {
 function locationStatus(location, mountsOffered) {
   if (location == null) return "";
   if (location.state === "resolved") return "";
+  if (location.state === "missing") return "Folder not found. Check the path or choose another folder.";
   // A saved folder comes with no choice of mount; browsing for it brings one.
   if (location.state === "ambiguous" && !mountsOffered) {
     return "This volume is mounted more than once. Browse for the folder to choose one.";
@@ -549,7 +553,7 @@ export function createSetupPanel(callbacks) {
     const candidates = value.location?.state === "ambiguous" && (typeof value.continuationId === "string" || value.candidate !== null) ? value.location.candidates : [];
     const status = locationStatus(value.location, candidates.length > 0);
     const message = status && value.candidate?.kind === "remembered_location"
-      && value.location.state !== "ambiguous" && value.location.detail
+      && !["ambiguous", "missing"].includes(value.location.state) && value.location.detail
       ? `${status} Reconnect the drive or choose another folder.` : status;
     renderText(row.status, message.length === 0 ? "" : `${text}: ${message}`);
     row.status.hidden = message.length === 0;

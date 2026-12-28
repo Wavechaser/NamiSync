@@ -1393,6 +1393,11 @@ NamiSync has one GUI implementation and two correctly classified Windows entry-p
 
 GUI arguments are closed: no arguments or one absolute local `--data-dir PATH` (including equals spelling). Unknown/positional/repeated/missing arguments and relative or non-local paths fail before directory creation, mutex acquisition, logging, or pywebview import. A dependency-free Win32 `MessageBoxW` reporter with caption `NamiSync - Startup Error` shows actionable startup failures when no console exists. Logging records failures once available; a second-instance activation is the settled non-error case. The holder takes its mutex before it creates and shows its window, so a second launch polls for a shown window for about two seconds and foregrounds it once it is shown. A window found but not shown counts as none: the window is hidden as its holder closes, and restoring it would show the dying window again, so a second launch never restores or foregrounds a hidden window. It restores the window first only when it is minimized; any other window is only foregrounded, because restoring would un-maximize a maximized window and would show one its holder hid after the check (a minimized window hidden in that instant is the remaining case). If no shown window appears it asks for the mutex once more and starts as the primary when the holder has exited meanwhile; otherwise the holder is still starting or closing (its window not yet shown, hidden or already gone), and it reports "Another NamiSync is starting or closing. Wait for it to finish, then try again."
 
+If a shown window fails authentication, the second launch leaves it alone
+and advises closing NamiSync normally before retrying. A foreground refusal
+suggests Alt+Tab. Other activation errors suggest waiting and retrying.
+These secondary launches take no ownership.
+
 CLI and GUI arguments share the dependency-free `interfaces/command_ingress.py`
 admission: the complete vector may contain at most 65,536 UTF-8 bytes, including
 one separator byte between arguments. Non-exact strings, malformed Unicode and

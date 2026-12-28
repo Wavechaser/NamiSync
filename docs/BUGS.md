@@ -1469,16 +1469,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0362"></a>
 
-- MINOR - OPEN (2026-12-14). Activation refusal guidance omission. When a
-  second launch cannot activate the running window, its dialog states only
-  the failure ("could not be found", "could not be authenticated", "could not
-  be brought to the foreground", "could not be activated") and exits 0, with
-  no next step. Two launches about 10 ms apart reach "could not be found"
-  while the first instance is still creating its window, which then appears.
-  Cause: `acquire_desktop_instance`'s refusal texts (`host.py`) carry no
-  guidance. Found by the M2-B1 checkpoint review; pre-existing. Partly fixed
-  (`612ea630`): a second launch waits for the first one's window, then says to
-  wait and try again. The other three texts still give no next step.
+- MINOR - FIXED (2026-12-28). Activation refusal guidance omission. A
+  second launch that failed to activate the holder gave no next step.
+  Cause: only the startup wait had recovery advice. The host now suggests
+  switching with Alt+Tab after a foreground refusal, closing NamiSync
+  normally after failed authentication and retrying after other errors.
+  Tests cover all three without changing ownership or activation.
 
 ### Review read and action flows
 
@@ -1834,14 +1830,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0496"></a>
 
-- MINOR - OPEN (2026-12-25). Missing folder raw error exposure. A folder that no
-  longer exists shows in Setup as "Source: [WinError 2] The system cannot find
-  the file specified: 'C:\\\\…'", with doubled backslashes and no next step; Open
-  in Setup reaches it for a deleted source. Cause: `admit_location_candidate`
-  (`workflows/inventory.py`) passes the OS error's text as the folder's detail,
-  and `setup.js` shows any detail as it is. The host text was reproduced. Found
-  at the M2-B6 checkpoint review. [BUG-0475](#bug-0475) and
-  [BUG-0476](#bug-0476) are siblings.
+- MINOR - FIXED (2026-12-28). Missing folder raw error exposure. A
+  deleted source could show a Windows error with doubled backslashes
+  in Setup. Cause: Setup displayed raw detail despite a typed missing
+  state. It now asks the user to check the path or choose another folder.
+  Other folder states retain their guidance. Integrity and Resume remain
+  separate ([BUG-0475](#bug-0475), [BUG-0476](#bug-0476)).
 
 <a id="bug-0490"></a>
 
@@ -1867,12 +1861,11 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0428"></a>
 
-- MINOR - OPEN (2026-12-17). Folder delay notice retention. A slow
-  typed folder check can finish successfully and still ask the user to
-  wait. Reproduced in the Setup navigation probe by firing delayed
-  feedback before resolving the source and returning from Settings.
-  `admitRow` puts the notice on the form but only clears the row's pending
-  state on completion. The resolved choice is intact. This predates S13.
+- MINOR - FIXED (2026-12-28). Folder delay notice retention. A successful
+  folder check could still ask the user to wait after returning from
+  Settings. Cause: Setup cleared the row's pending state but left the form
+  notice. Each check now retires only its own notice. Tests cover navigation
+  and overlapping source and target checks.
 
 <a id="bug-0403"></a>
 
@@ -1971,13 +1964,10 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0364"></a>
 
-- MINOR - OPEN (2026-12-14). Path validation keyboard omission. Typing a path
-  and pressing Tab moves focus to the field's Clear button, and a blur onto
-  Clear deliberately skips validation; a second Tab then leaves the field
-  unresolved until the user presses Enter or edits it again. Cause: the input's
-  blur handler skips validation for its Clear button, and nothing validates
-  when focus later leaves Clear (`setup.js`). Found by the M2-B4 checkpoint
-  review; pre-existing and outside M2-B4.
+- MINOR - FIXED (2026-12-28). Path validation keyboard omission. Two
+  Tabs could leave typed text unchecked. Cause: Setup skipped blur onto
+  Clear and ignored blur out of Clear. Leaving either control now checks
+  the path. Returning to the input and clearing the path do not submit it.
 
 <a id="bug-0349"></a>
 

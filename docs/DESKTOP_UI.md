@@ -646,7 +646,10 @@ task-card fills on interaction and retain keyboard/forced-color feedback.
 
 Before start, editing immediately drops accepted slot authority. Validate
 unchecked text on Enter, blur, completed paste, picker/recent choice or
-start. Leaving a checked field unchanged keeps its original choice so a
+start. Moving between the input and Clear stays within the field. Leaving
+Clear with text still present checks it. A delayed check retires only its
+own wait notice. A missing folder asks the user to check the path or choose
+another folder. Leaving a checked field unchanged keeps its original choice so a
 different volume under the same drive letter cannot replace it. Refusal
 stays editable/action-guiding. A Create refused because a folder choice expired
 or was evicted unchecks that folder,

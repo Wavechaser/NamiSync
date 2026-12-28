@@ -1164,8 +1164,10 @@ cases.set("navigation-retains-draft", async () => {
   harness.callbacks.onEdit("source", "C:\\settings-draft");
   const retained = harness.model;
   const admission = deferred();
-  harness.admitLocation = () => admission.promise;
+  harness.admitLocation = (_purpose, _candidate, delayed) => { delayed(); return admission.promise; };
   harness.callbacks.onValidate("source");
+  await turns();
+  assert.equal(retained.actionMessage.code, "folder_pending");
   harness.railCallbacks.onSettings();
   assert.equal(harness.settingsVisible, true);
   admission.resolve(choice("source", "1", "C:\\settings-draft"));
@@ -1174,7 +1176,22 @@ cases.set("navigation-retains-draft", async () => {
   harness.railCallbacks.onSelect(TASK_A);
   await until(() => harness.settingsVisible === false, "return to retained task");
   assert.equal(harness.model, retained);
+  assert.equal(retained.actionMessage, null);
   assert.equal(harness.model.source.text, "C:\\settings-draft");
+
+  const checks = { source: deferred(), target: deferred() };
+  harness.callbacks.onEdit("source", "C:\\one");
+  harness.callbacks.onEdit("target", "C:\\two");
+  harness.admitLocation = (purpose, _candidate, delayed) => { delayed(); return checks[purpose].promise; };
+  harness.callbacks.onValidate("source");
+  harness.callbacks.onValidate("target");
+  await turns();
+  checks.source.resolve(choice("source", "3", "C:\\one"));
+  await turns();
+  assert.equal(retained.actionMessage.code, "folder_pending", "target still owns its delay notice");
+  checks.target.resolve(choice("target", "4", "C:\\two"));
+  await turns();
+  assert.equal(retained.actionMessage, null);
 
   const stale = deferred();
   harness.callbacks.onEdit("source", "C:\\stale-before-clear");
