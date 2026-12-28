@@ -17,7 +17,7 @@ from namisync.workflows.runtime import PruneRefused
 
 from _child_process import Child
 from _db_fixtures import FakeClock, seed_prunable_run, snapshot_query
-from tests.interfaces._location_cli import _databases, _real
+from tests.interfaces._location_cli import _databases, _real, _texts
 
 
 def _service(folder):
@@ -336,6 +336,9 @@ def test_cli_sync_and_automatic_pass_exclude_one_another(tmp_path, monkeypatch):
         code, plan = _real(tmp_path, *sync, "--plan-only")
         assert code == 0
         commit = (*sync, "--commit", plan["token"])
+        history = tmp_path / "history.db"
+        runs = "SELECT id, run_token FROM history_runs ORDER BY id"
+        before = snapshot_query(history, runs)
         remove = prune._remove_run
         refusals = []
 
@@ -350,7 +353,13 @@ def test_cli_sync_and_automatic_pass_exclude_one_another(tmp_path, monkeypatch):
         service.start_auto_prune()
         assert _finished(service) == 1
         [(code, refused)] = refusals
-        assert code == 3 and refused["reason_detail"] == "database-in-use", refused
+        # The committed pair remains readable. History's exclusive claim
+        # blocks execution at admission without blocking the read-only plan.
+        assert (code, refused["reason"], refused["reason_detail"]) == (3, "admission-refused", "execution")
+        assert refused["review"]["readiness"] == "ready"
+        assert f"Database maintenance is in progress on {history}" in _texts(refused)
+        assert {"commit", "execution", "result"}.isdisjoint(refused)
+        assert snapshot_query(history, runs) == before
         assert not list(target.iterdir())
         monkeypatch.setattr(prune, "_remove_run", remove)
         SemanticSettingsStore(service.settings_path).set_auto_prune((30, 365))
