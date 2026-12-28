@@ -81,8 +81,9 @@ sys.stdin.read()
         child.kill()
     _eventually_exclusive(path)
     with closing(DesktopRecovery(path)) as owner:
-        assert owner.prepare(lambda task: None, pytest.fail) == ()
+        owner.prepare(lambda task: None, pytest.fail)
         owner.publish()
+        assert owner.read() == ()
         with pytest.raises(DatabaseInUse):
             DesktopRecovery(path)
 
@@ -102,7 +103,7 @@ def test_recovery_only_the_owner_repairs_and_confirms_the_same_image(tmp_path):
         with pytest.raises(RecoveryRejected, match="changed"):
             owner.prepare(lambda task: None, changed)
         assert path.read_bytes() == b"another image"
-        assert owner.prepare(lambda task: None, lambda: True) == ()
+        owner.prepare(lambda task: None, lambda: True)
         assert owner.read() == ()
 
 

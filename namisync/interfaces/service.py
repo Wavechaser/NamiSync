@@ -600,7 +600,7 @@ class NamiSyncService:
         bind_order: Callable[[tuple[str, ...]], Callable[[], tuple[str, ...]]],
     ) -> Callable[[], None]:
         self._require_open()
-        store, tasks = self._runtime.prepare_recovery(path, lambda: confirm(
+        store = self._runtime.prepare_recovery(path, lambda: confirm(
             "NamiSync cannot read this saved task format. Discard ALL saved tasks? "
             "This cannot be undone. History and your files will stay intact."
         ))

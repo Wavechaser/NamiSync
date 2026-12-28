@@ -14,7 +14,7 @@ from namisync.core.evidence import Attestation, ContentEvidence, Outcome, Proven
 from namisync.core.events import result_item_from_dict, result_item_to_dict
 from namisync.core.execution import (
     ExecutionSet, ItemRecordingReason, PublishedCopyEvidence, RecordedCopyIdentity,
-    TaskRecordingIssue, TaskRecordingIssueReason,
+    TaskRecordingIssue, TaskRecordingIssueReason, validate_execution_set,
 )
 from namisync.core.integrity import INTEGRITY_CANDIDATE_ROW_LIMIT, IntegrityMode, IntegrityOutcome
 from namisync.core.models import (
@@ -354,7 +354,11 @@ def _settlements(execution):
 
 def _resume(frames, execution, saved, decision, grouped):
     row = _read(frames)
-    status, reasons, evidence = {}, {}, {}
+    # Still private to this decode. Retain the admitted plan structure and
+    # validate the restored overlay before deriving either continuation.
+    status = execution.status
+    reasons = execution.recording_reasons
+    evidence = execution.published_evidence
     for entry in _records(frames, _count(row["settled"], len(execution.selection)), grouped):
         key, result, reason, published = _array(entry, 4)
         if key not in execution.selection or key in status:
@@ -380,12 +384,12 @@ def _resume(frames, execution, saved, decision, grouped):
             content = ContentEvidence("xxh3_128", bytes.fromhex(digest), subject.size,
                                       Provenance.COPY_ATTESTED, datetime.fromisoformat(observed))
             evidence[key] = PublishedCopyEvidence(Attestation(content, subject), recorded)
-    execution = replace(
-        execution, status=status, recording_reasons=reasons, published_evidence=evidence,
-        recording_issues=tuple(TaskRecordingIssue(TaskRecordingIssueReason(i["reason"]), i["detail"])
-                               for i in row["issues"]),
-        omitted_detail_count=row["omitted"], bytes_done_high_water=row["bytes"],
+    execution.recording_issues = tuple(
+        TaskRecordingIssue(TaskRecordingIssueReason(i["reason"]), i["detail"]) for i in row["issues"]
     )
+    execution.omitted_detail_count = row["omitted"]
+    execution.bytes_done_high_water = row["bytes"]
+    validate_execution_set(execution)
     if row["phase"] == ExecuteContinuation.phase:
         count = _count(_read(frames), len(decision.exclusions))
         current = ExecuteContinuation(execution, saved.verify_after_execute, count)
@@ -403,7 +407,7 @@ def _resume(frames, execution, saved, decision, grouped):
         raise ValueError("invalid saved execution phase")
     count = _count(row["items"], min(MAX_SESSION_RESULT_ITEMS, 2 * len(execution.plan.operations)))
     items = tuple(map(result_item_from_dict, _records(frames, count, grouped)))
-    return ExecutionCheckpoint(ExecutionRequest(current, datetime.fromisoformat(row["started"]))), items
+    return ExecutionRequest(current, datetime.fromisoformat(row["started"])), items
 
 
 _IDS_PER_FRAME = MAX_RECOVERY_FRAME // 32
@@ -548,11 +552,11 @@ def _execution(frames, task, options, *, progress=None, grouped=False, check=Non
             raise ValueError("unexpected saved plan data")
         frames = progress
     if task.queue.started_at is None:
-        checkpoint = ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute)))
+        decoded = ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute))
         items = ()
     else:
-        checkpoint, items = _resume(frames, execution, saved, decision, grouped)
-    return checkpoint, CommittedPlan(request, plan, decision, intent), items
+        decoded, items = _resume(frames, execution, saved, decision, grouped)
+    return decoded, CommittedPlan(request, plan, decision, intent), items
 
 
 def _plan_blocks(frames):

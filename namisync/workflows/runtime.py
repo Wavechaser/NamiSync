@@ -1945,7 +1945,7 @@ class LocalWorkflowRuntime:
 
     def prepare_recovery(
         self, path: Path, confirm: Callable[[], bool],
-    ) -> tuple[RecoveryStore, tuple[RecoveryTask, ...]]:
+    ) -> RecoveryStore:
         self._require_open()
         if self._recovery is not None or any(
             candidate is None or not same_place(path, candidate)
@@ -1953,7 +1953,8 @@ class LocalWorkflowRuntime:
         ):
             raise ValueError("Recovery requires the desktop database pair.")
         self._recovery = DesktopRecovery(path)
-        return self._recovery, self._recovery.prepare(self.recovered_options, confirm)
+        self._recovery.prepare(self.recovered_options, confirm)
+        return self._recovery
 
     def publish_recovery(self) -> None:
         assert self._recovery is not None
@@ -2171,7 +2172,7 @@ class LocalWorkflowRuntime:
         prefix = PlanPrefix()
         frames = self._recovery.load(task)
         try:
-            checkpoint, artifact, items = decode_input(
+            decoded, artifact, items = decode_input(
                 frames, task, self.recovered_options(task), prefix=prefix, checkpoint=check,
             )
         finally:
@@ -2179,18 +2180,21 @@ class LocalWorkflowRuntime:
         check()
         progress = None
         if artifact is not None:
+            checkpoint = ExecutionCheckpoint(decoded)
             try:
                 self._validate_database_locations(artifact.plan)
             except (ValueError, OSError) as error:
                 raise RecoveryRefused("Check access to both folders and the databases, then try again.") from error
             if task.queue.started_at is not None:
-                execution, started_at, delta = checkpoint.saved_state()
+                started_at = decoded.started_at
+                continuation = decoded.continuation
                 progress = phase_result_view(
-                    _execute_continuation_phase(execution, PhaseStatus.INCOMPLETE, None)
-                    if delta.phase == ExecuteContinuation.phase
-                    else _verify_phase(checkpoint.materialize().continuation, incomplete=True)
+                    _execute_continuation_phase(decoded.execution_set, PhaseStatus.INCOMPLETE, None)
+                    if isinstance(continuation, ExecuteContinuation)
+                    else _verify_phase(continuation, incomplete=True)
                 )
         else:
+            checkpoint = decoded
             try:
                 self._validate_prepared_location(checkpoint.binding)
             except (ValueError, OSError) as error:
@@ -3009,13 +3013,13 @@ class LocalWorkflowRuntime:
         if record.kind == EXECUTION_KIND:
             if type(checkpoint) is not ExecutionCheckpoint:
                 raise TypeError("execution history requires its typed checkpoint")
-            request = checkpoint.materialize()
-            plan_value = request.execution_set.plan
+            execution, _, _ = checkpoint.saved_state()
+            plan_value = execution.plan
             return self._stamped_observer(
                 (plan_value.source_root.path, plan_value.target_root.path),
                 record,
                 HistoryContext(
-                    run_token=str(request.execution_set.run_id),
+                    run_token=str(execution.run_id),
                     host_key=self.host_key,
                     activity_kind="sync",
                     source_context=plan_value.source_root.path,

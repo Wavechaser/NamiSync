@@ -355,7 +355,7 @@ class DesktopRecovery:
 
     def prepare(
         self, validate: Callable[[RecoveryTask], None], confirm: Callable[[], bool],
-    ) -> tuple[RecoveryTask, ...]:
+    ) -> None:
         """Inspect before pair creation. Only proven damage or rejection allows discard."""
 
         root = self.path.parent
@@ -366,11 +366,10 @@ class DesktopRecovery:
             try:
                 if not _present(self.path, writer=True):
                     self._missing = True
-                    return ()
-                tasks = self.read()
-                for task in tasks:
+                    return
+                for task in self.read():
                     validate(task)
-                return tasks
+                return
             except sqlite3.Error as error:
                 if getattr(error, "sqlite_errorcode", -1) & 255 not in (
                     sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_TOOBIG,
@@ -384,7 +383,6 @@ class DesktopRecovery:
             if not confirm():
                 raise RecoveryRejected("Saved tasks were left unchanged.")
             _replace_image(self.path, image, ())
-            return ()
 
     def discard_blockers(self, confirm: Callable[[], bool]) -> None:
         """For a broken pair only. Recheck the reviewed set in the transaction."""

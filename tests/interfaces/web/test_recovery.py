@@ -713,7 +713,9 @@ def test_death_during_resumed_sync_requires_retry_unless_exit_saved_a_pause(tmp_
         assert (tmp_path / "target" / name).stat().st_ino == inode
 
 
-def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path):
+def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path, monkeypatch):
+    from namisync.workflows.models import ExecutionCheckpoint
+
     for action, count in (("pause", 1), ("verify", 3)):
         child = Child(_CHILD, str(tmp_path), action, "kill")
         try:
@@ -729,11 +731,21 @@ def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path):
             tasks, after, _, state = json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit"))
             assert tasks == [saved] and after == facts and state == "paused"
         with _desktop(tmp_path) as (service, registry, store):
-            registry.open_saved_task(saved["task_id"], saved["session_id"])
+            with monkeypatch.context() as patch:
+                patch.setattr(ExecutionCheckpoint, "materialize", lambda _: pytest.fail("opened for display"))
+                registry.open_saved_task(saved["task_id"], saved["session_id"])
             snapshot = registry.read_task_snapshot(saved["task_id"], saved["session_id"], after_revision=None)
             assert snapshot["phase"] == ("execute" if action == "pause" else "verify")
             assert snapshot["presentation"]["items_done"] == 1
             assert snapshot["presentation"]["items_total"] == 3
+            if action == "pause":
+                first_copy, = facts["target"]
+            else:
+                # The first published file has been read back.
+                sizes = {name: len(text.encode()) for name, text in facts["files"].items()}
+                assert snapshot["presentation"]["value"] == pytest.approx(
+                    100 * sizes[first_copy] / sum(sizes.values()), abs=0.0001,
+                )
             assert snapshot["gap_first_missed_seq"] is None
             assert snapshot["session_progress"] == "continuation" and snapshot["can_resume"]
     [ended], facts = json.loads(run_child(_CHILD, str(tmp_path), "finish", "exit"))
