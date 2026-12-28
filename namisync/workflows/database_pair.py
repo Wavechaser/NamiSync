@@ -251,12 +251,8 @@ def _validate_database_pair_once(
             # database is discarded.
             reset.append((role, path, is_history, database, error.facts))
             continue
-        except DatabaseNewerVersion as error:
-            return _refused(f"{role}-newer", guidance=str(error))
-        except DatabaseRoleMismatch as error:
-            return _refused(f"{role}-wrong-role", guidance=str(error), facts=error.facts)
-        except LedgerIsBackup as error:
-            return _refused(error.reason, guidance=str(error), facts=error.facts)
+        except (DatabaseNewerVersion, DatabaseRoleMismatch, LedgerIsBackup) as error:
+            return _role_refusal(role, error)
         except DatabaseMigrationRequired:
             older.append(role)
             continue
@@ -310,6 +306,16 @@ def _validate_database_pair_once(
     return DatabasePairContract(DatabasePairState.READY)
 
 
+def _role_refusal(
+    role: str, error: DatabaseNewerVersion | DatabaseRoleMismatch | LedgerIsBackup,
+) -> DatabasePairContract:
+    if isinstance(error, DatabaseNewerVersion):
+        return _refused(f"{role}-newer", guidance=str(error))
+    if isinstance(error, DatabaseRoleMismatch):
+        return _refused(f"{role}-wrong-role", guidance=str(error), facts=error.facts)
+    return _refused(error.reason, guidance=str(error), facts=error.facts)
+
+
 def _validate_lone_role(
     present: Path, missing: Path, *, history: bool,
     database: DatabaseConnectionOwner | None,
@@ -334,12 +340,8 @@ def _validate_lone_role(
                 error.facts, peer=PeerState.MISSING, path=present, peer_path=missing,
             ),
         )
-    except DatabaseNewerVersion as error:
-        return _refused(f"{role}-newer", guidance=str(error))
-    except DatabaseRoleMismatch as error:
-        return _refused(f"{role}-wrong-role", guidance=str(error), facts=error.facts)
-    except LedgerIsBackup as error:
-        return _refused(error.reason, guidance=str(error), facts=error.facts)
+    except (DatabaseNewerVersion, DatabaseRoleMismatch, LedgerIsBackup) as error:
+        return _role_refusal(role, error)
     except DatabaseMigrationRequired:
         older = True
     if evidence is not None:

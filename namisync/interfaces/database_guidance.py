@@ -127,6 +127,94 @@ def cli_check(check) -> dict[str, object]:
     }
 
 
+def cli_check_meaning(check, *, pair_decides: bool) -> str | None:
+    """One role's next step when the command also knows whether a Pair line follows."""
+
+    role, state = check.role, check.state
+    if state == "foreign-key-violations":
+        return (
+            "SQLite's integrity check passed, but some rows refer to rows that "
+            "are not there (listed above). NamiSync still opens it, but namisync "
+            "backup refuses it, so a copy of it cannot displace a backup that "
+            "restores. With an earlier backup made by namisync backup, namisync "
+            f"restore {role} <backup file> replaces it and keeps these files "
+            "beside it."
+        )
+    if state == "missing":
+        return (
+            f"There is no {role} database at this path. If the other database is "
+            "healthy, start NamiSync, or run a sync or inventory command, once to "
+            f"create a new one, or put a backup back with namisync restore {role} "
+            "<backup file>."
+        )
+    # No backup made by namisync backup can exist for a NamiSync 0.1.0
+    # database, so restore is not offered for one (as the update's refusal).
+    if state == "damaged":
+        meaning = (
+            "This database is damaged or cannot be read as it stands (details "
+            "above). Keep its files and their -wal and -shm sidecars."
+        )
+        if check.released:
+            return meaning
+        return (
+            f"{meaning} With a backup made by namisync backup, namisync restore "
+            f"{role} <backup file> replaces it and keeps the damaged files beside it."
+        )
+    if state == "older" and check.problems:
+        # Only foreign key violations are listed beside an older state; the
+        # update refuses such a database as damaged rather than update it.
+        meaning = (
+            "Written by an earlier version of NamiSync, but some rows refer to rows "
+            "that are not there (listed above), so NamiSync cannot update it."
+        )
+        if check.released:
+            return f"{meaning} Keep its files and their -wal and -shm sidecars."
+        return (
+            f"{meaning} With a backup made by namisync backup, namisync restore "
+            f"{role} <backup file> replaces it and keeps these files beside it."
+        )
+    if state == "older":
+        return (
+            "Written by an earlier version of NamiSync. NamiSync updates it, keeping a backup "
+            "beside it, the next time you start NamiSync or run a sync or "
+            "inventory command."
+        )
+    if state == "newer":
+        return "Written by a newer NamiSync. Use that version; this one will not change it."
+    if state == "wrong-role":
+        return (
+            "This path holds the other kind of database. The paths given as "
+            "--database and --history-database look swapped; check them."
+        )
+    if state == "unsupported":
+        found = (
+            "This NamiSync cannot use or update this database; the lines above "
+            "say what was found."
+        )
+        if pair_decides:
+            return found
+        # The pair names no reset beside a peer it could not classify as usable.
+        return (
+            f"{found} Deal with the other database first, as its lines say, then "
+            "run namisync check again: it then says whether a reset is needed and "
+            "which database it discards."
+        )
+    if state == "is-backup":
+        return (
+            "This ledger is a NamiSync backup copied into place by hand, and "
+            "NamiSync will not use a backup as the live ledger. Put back the "
+            "ledger it replaced, or run namisync restore ledger <backup file>, which "
+            "keeps this file beside the restored ledger."
+        )
+    if state == "unavailable":
+        return (
+            "The database could not be read just now. Close other NamiSync "
+            "windows and commands, check access to the file, then run "
+            "namisync check again."
+        )
+    return None
+
+
 def cli_problems(check) -> tuple[str, ...]:
     """What a check found; a refusal that carries facts ends with its next step."""
 

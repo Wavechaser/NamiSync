@@ -724,6 +724,34 @@ def test_reset_required_ledger_never_brings_reset_advice_to_a_newer_or_misplaced
     )
 
 
+@pytest.mark.parametrize("other", ("newer", "swapped"))
+def test_ledger_refusal_is_the_same_alone_or_beside_an_unusable_history(
+    tmp_path: Path, other: str,
+) -> None:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    if other == "newer":
+        initialize_ledger(ledger)
+        with closing(sqlite3.connect(ledger)) as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'",
+                    (str(LEDGER_SCHEMA_VERSION + 1),),
+                )
+    else:
+        initialize_history(ledger)
+    lone = validate_database_pair(ledger, history)
+    assert lone.state is DatabasePairState.REFUSED
+    assert lone.reason == ("ledger-newer" if other == "newer" else "ledger-wrong-role")
+    assert not re.search(r"delete|archive|reset", lone.guidance, re.IGNORECASE)
+    assert not history.exists()
+
+    history.touch()
+    before = _bytes(ledger, history)
+    assert validate_database_pair(ledger, history) == lone
+    assert _runtime_contract(ledger, history) == lone
+    assert _bytes(ledger, history) == before
+
+
 def test_two_unusable_databases_are_restorable_while_a_backup_can_replace_one(
     tmp_path: Path,
 ) -> None:
