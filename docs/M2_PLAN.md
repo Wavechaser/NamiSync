@@ -20,8 +20,8 @@ full record.
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
 [O1–O3 and O5–O7](#segment-o--optimization) are complete. S32–S40 and O8 are proposed.
 O4 follows S38. Segments A, B, C and
-[D](#segment-d--look-before-syncing) remain closed. G25 and release remain
-proposed. The [shared switch](BUGS.md#bug-0513) and
+[D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
+and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1045,7 +1045,17 @@ Made existing desktop work easier to find and inspect.
   use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
 - **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
   selector and calendars in the gallery.
-- **M2-G25 Live checksum visibility** (proposed, after G14 and G23).
+- **M2-G25 Drag-and-drop Setup** (proposed, after D10, rides along).
+  Highlight the whole editable folder field under the pointer. Accept one
+  folder for Sync Source or Target, Integrity Root, Compare A or B, or
+  Storage. Apply the same rules as that field's picker, including Browse's
+  text-only draft. Never guess a side, start work or change another field.
+  Keep the previous value on refusal and ignore late replies after an edit
+  or task switch. Check [native drop handling](#specified-ride-alongs) in
+  the installed desktop, including Unicode, files, multiple items, empty
+  drops and drops outside the fields. No drop may open an item or navigate
+  the window. Preserve keyboard entry, folder picking and preset reordering.
+- **M2-G26 Live checksum visibility** (proposed, after G14 and G23).
   During Sync execution, Baseline, Verify and Rebaseline, update visible
   checksum cells and open details from committed ledger evidence without
   waiting for completion or manual Refresh. Target 30 seconds from commit
@@ -1577,8 +1587,8 @@ Kept outside Git until the user decides or the named closeout releases them:
 
 ### Ride-Alongs And Later
 
-Ride-alongs never block M2. Each is specified under
-[Specified Ride-Alongs](#specified-ride-alongs). In priority order:
+Ride-alongs never block M2. [G25](#segment-g--gui-polish) covers drag-and-drop
+Setup. See [Specified Ride-Alongs](#specified-ride-alongs) for details.
 
 1. **Deferred beyond M2** (user decision, 2026-12-28). Verification open
    lookahead showed little gain in the [small native probe](PERFORMANCE.md#segment-o-design-diagnostics).
@@ -1587,7 +1597,7 @@ Ride-alongs never block M2. Each is specified under
    cold-source benefit. Retain their specifications for later review.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
    scrollbars, not pursued unless the user accepts a row; Recent locations;
-   Verify-only batches; Drag-and-drop Setup; Easier exclusions; Progress chart;
+   Verify-only batches; Easier exclusions; Progress chart;
    Completion notification, as a user-enabled setting; Specific I/O errors;
    Session cleanup; Command-result retention, the lasting capacity fix that also
    allows D's in-task snapshots; Drive-type awareness, with the quiet advisory

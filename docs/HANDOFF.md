@@ -21,7 +21,8 @@ tests and 13 import contracts passed.
 
 **Next** — Leave O4 waiting until the user confirms
 [S38](M2_PLAN.md#fourth-pass--consolidation-below-the-desktop) is done.
-O8, S32–S40, G25
+O8, S32–S40,
+[G25 drag-and-drop Setup and G26 live checksums](M2_PLAN.md#segment-g--gui-polish)
 and release remain proposed. [Unowned](M2_PLAN.md#unowned) retains the
 Browse observations. D1 hardware stays with its originating thread.
 The earlier one-time clipboard test permission was used.
