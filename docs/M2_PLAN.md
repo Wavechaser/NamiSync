@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-29).** Segment S has reopened for
-[database paths](#fifth-pass--database-paths). S41 is accepted and S42 is proposed.
+[database paths](#fifth-pass--database-paths). S41 and S42 are accepted.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1529,7 +1529,7 @@ Bring any change to supported locations back for a decision.
     pair or is refused before creating any artifacts. Exercise desktop
     directory preparation with trailing dots and spaces and verify that no
     shortened directory appears. Aliases must still trigger overlap checks.
-- **M2-S42 Reserved companion-file placement** (proposed, after S41).
+- **M2-S42 Reserved companion-file placement** (accepted, 2026-12-29, after S41).
   Give workflow pair admission and runtime placement checks one definition
   of the files reserved by the ledger, History and recovery databases,
   their claims and SQLite sidecars, settings and presets. Derive it from
@@ -1537,6 +1537,14 @@ Bring any change to supported locations back for a decision.
   Reuse `folder_uses_file` in `core/place_identity.py` even when the file is
   absent. Preserve atomic settings replacement. A conflict found only
   when using Presets must still refuse Presets alone.
+  - **Population.** BUG-0527. Workflow pair admission and maintenance,
+    runtime configuration and use, CLI Inventory, service settings and
+    Presets. Use both database folders for recovery, the ledger default
+    for ordinary settings and the selected store for custom settings.
+    Challenge missing parents through an alias, reverse the roles and
+    check an exact Presets collision separately. Update DATABASE,
+    COMMANDLINE and BUGS. No change to file publication, recovery
+    eligibility, backup names or plan output policy.
   - **Gate.** Reproduce [BUG-0527](BUGS.md#bug-0527) through first Inventory
     with History below `settings.json`, `presets.json` and `recovery.db`.
     Refuse before creating anything. Cover both database roles, missing and
