@@ -1499,9 +1499,11 @@ visible page refreshes. Plan counts and the capacity-specific failure
 headline belong on that page. The rail uses a general failure headline. A missing review never states an outcome or counts:
 an unselected built Plan not yet read reads Plan ready, "Select the task to review
 the plan.", and the selected one "Loading the plan…". An unselected card whose
-first Plan read failed reads "Plan unavailable. Select the task to retry.", and
-one whose first Inventory read failed "Inventory unavailable. Select the task to
-retry.", since selecting it reads again. A failed first read heads its card Error.
+first Plan read failed reads "Plan unavailable. Select the task to retry."
+when selecting the task reads its Plan. A task left on its separate Integrity
+page says "Plan unavailable. Open this task’s Sync page to retry." even while selected.
+The Inventory equivalent says "Inventory unavailable. Select the task to retry."
+only when selection reads Inventory. A failed first read heads its card Error.
 Selecting the task also reads Setup again. A successful current read clears only
 the Setup read error, even if a start already holds the form, and a failed one
 never replaces another error.
@@ -1822,8 +1824,8 @@ keep. Every move, including the fallback when the selected task is dropped,
 goes through its `go()`: the task left stops its automatic review and reads,
 and the navigation token renews, so a reply for the page left is not applied.
 Opening a run and going back to the run list are moves within History. The
-automatic fallback renews that token but is not a user move, so a New task
-started before it still opens its task. Switching the review's pane or clicking
+automatic fallback after a list change or Close renews that token and leaves
+a pending New task free to open its Setup. Switching the review's pane or clicking
 the current task is a user move, so a task being created then does not open.
 History's reads hold its own read token
 and History being shown rather than the navigation token, so that fallback, which
@@ -2230,7 +2232,8 @@ first time that Setup shows, unless focus is held elsewhere. While the attempt
 runs the button keeps focus `aria-disabled` and a second activation sends
 nothing; another task's creation still running, a delay, a refusal (capacity
 included) and an outcome that cannot be confirmed are said under the bar, not
-on the host status line, and a refusal leaves no task. An outcome left to
+on the host status line, and a refusal leaves no task. Freeing a slot
+restores the ordinary retry message here without a History read. An outcome left to
 check is checked with the rail's Check outcome, as for New task; a task it
 finds is then given the folders, unless the outcome was fixed-unknown, when a
 task the next list shows is blank. If a list read shows the new task and the user
@@ -2612,7 +2615,10 @@ Healthy pending stays pending; if delivery already failed, request explicit Chec
 Late original promise is sole adopter and cannot repeat confirmation or navigation.
 
 BRIDGE's protected effect commands retain task/session/revision and original-intent
-fences; uncertain Close blocks starts/replacement. Current-state view/highlight/theme
+fences. Uncertain Close blocks starts and replacement. A fixed unknown Close
+also stops review loads and replaces Reload view with the Close guidance on
+both Sync and Integrity. A checkable Close failure permits a return read while
+holding review actions. Current-state view/highlight/theme
 Refresh has its own generations, not a sticky original-outcome fence; current state
 does not prove an old effect settled. Folder edits/clear/mount/recent changes retire
 older local admission replies; only one native picker stays owned. Check never mutates.

@@ -1436,13 +1436,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0497"></a>
 
-- MINOR - OPEN (2026-12-25). History capacity refusal retention. When Open in
-  Setup is refused because every task slot is in use and a slot is then freed
-  from the rail, History keeps the refusal until its next read. The host line
-  clears its own copy, and the next press works. Cause: History keeps the
-  message in `opening` and `tasksChanged` (`history_commands.js`) publishes only
-  when its Back task has gone. Display only. Found at the M2-B6 O3 review; read
-  from source.
+- MINOR - FIXED (2026-12-28). History capacity refusal retention. Open in
+  Setup still reported a full rail after a slot was freed, although the
+  next press worked. History kept the message in `opening` and published
+  changes only when its Back task disappeared. `tasksChanged` now publishes
+  the ordinary retry message when the existing capacity cause lapses.
+  The History probe exercises both states without another run read.
 
 <a id="bug-0435"></a>
 
@@ -1536,12 +1535,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0498"></a>
 
-- MINOR - OPEN (2026-12-25). Rail plan retry misdirection. When a task's first
-  Plan read failed and the task was left on its Integrity pane, its card says
-  "Plan unavailable. Select the task to retry.", but selecting it reads
-  Inventory and the card stays. Opening its Plan pane retries. Cause:
-  `taskErrorText` (`task_status.js`) does not look at the pane, as `rail.js` does
-  for Inventory's error. Found at M2-A13c; read from source.
+- MINOR - FIXED (2026-12-28). Rail plan retry misdirection. When the first
+  Plan read failed, a task left on Integrity directed the user to select the
+  task or use Reload view there. Both read Inventory. `taskErrorText` ignored
+  the visible pane. It now uses the same Plan visibility check as the review
+  reader and directs the user to Sync on the separate Integrity page. The
+  rail probe checks selected and unselected cards and linked verification.
 
 <a id="bug-0477"></a>
 
@@ -2867,13 +2866,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0489"></a>
 
-- MINOR - OPEN (2026-12-24). Unknown Close direction conflation. When a task's own
-  Close fails on the host with an unexpected error, the page treats the outcome as
-  unknown. The card rightly says to close and reopen NamiSync, but the page still
-  says to select Reload view, which the host refuses. Cause: `closeBlocksRead` in
-  `task_record.js` covers a pending and a retired close, not an uncertain one.
-  Reproduced in a real window with the failure injected; it predates M2-B10.
-  Suggested correction, not tried: include `uncertain` there.
+- MINOR - FIXED (2026-12-28). Unknown Close direction conflation. After a
+  fixed unknown Close the card said to reopen NamiSync, but the page still
+  offered Reload view, which the host refused. The read guard omitted an
+  uncertain Close. Review reads and actions now share `closeHoldsReview`,
+  and the Close notice replaces Reload guidance. Paired Plan and Inventory
+  probes check blocked reads and the notice. A checkable outcome still allows
+  the return read with actions held.
 
 <a id="bug-0488"></a>
 
@@ -2932,17 +2931,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0484"></a>
 
-- MINOR - OPEN (2026-12-28). New task and close move conflation. If the selected
-  task closes while a New task is still being created, the new task appears on the
-  rail but its Setup does not open; the page shows another task and nothing says
-  why. Selecting the new task opens it, and no task or file is affected. Cause:
-  `createBlankTask` opens its task only while `nav.userMove` is unchanged, so that
-  a user's own move wins, and `removeClosedTasks` replaces the closed selection
-  through `nav.go` without `automatic`, which counts as a user's move. Close
-  finished tasks and a single Close share that path. Reproduced in the task
-  shell probe by completing Close before Create and returning the updated
-  task list. Without Close the new task opened. An explicit click on a
-  different task correctly kept that task selected.
+- MINOR - FIXED (2026-12-28). New task and close move conflation. Closing the
+  selected task during Create left the new task on the rail without opening
+  Setup. The fallback selection counted as a user move, superseding Create.
+  `removeClosedTasks` now marks the fallback automatic for both Close and
+  Close finished tasks. The task shell probe checks both reply orders, a
+  membership read and an explicit move to a different task.
 
 <a id="bug-0483"></a>
 

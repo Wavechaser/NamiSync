@@ -92,6 +92,7 @@ const examples = [
   ["mount_unconfirmed", {}, null, "Folder choice could not be confirmed. Choose a mount again."],
   ["batch_child_changed", {}, null, "Could not confirm an unchanged blank task. Plan not submitted."],
   ["plan_unavailable", {}, "rail-unread", "Plan unavailable. Select the task to retry."],
+  ["plan_unavailable", {}, "rail-sync", "Plan unavailable. Open this task’s Sync page to retry."],
   ["inventory_unavailable", {}, "rail-unread", "Inventory unavailable. Select the task to retry."],
   ["inventory_unavailable", {}, "rail", "Inventory unavailable."],
   ["inventory_changed", {}, "rail-unread", "Inventory changed. Select the task to continue."],

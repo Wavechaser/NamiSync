@@ -215,6 +215,7 @@ const CAUSES = Object.freeze({
   // status line words it while Reload view is busy.
   plan_unavailable: { text: "Plan unavailable. Select Reload view to retry.", contexts: {
     "rail-unread": "Plan unavailable. Select the task to retry.",
+    "rail-sync": "Plan unavailable. Open this task’s Sync page to retry.",
     "reload-busy": "Plan view unavailable.",
   } },
   setup_unreadable: { text: "Task setup could not be read. Select the task to retry." },

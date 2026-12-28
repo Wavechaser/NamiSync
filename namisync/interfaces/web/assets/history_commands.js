@@ -344,9 +344,11 @@ export function createHistoryCommands({ nav, render, openInSetup, taskOpen, show
     else void readList();
   }
 
-  // The task list was rendered: Back is worded anew once its task has gone.
+  // A task leaving the list can change both Back and the reason Open in Setup failed.
   function tasksChanged() {
-    if (origin !== null && currentOrigin() === null) publish();
+    const lapsed = opening?.message?.params.isHeld?.() === false;
+    if (lapsed) opening.message = opening.message.params.fallback;
+    if (lapsed || (origin !== null && currentOrigin() === null)) publish();
   }
 
   // Open in Setup for the shown sync run: one attempt at a time, whose reports

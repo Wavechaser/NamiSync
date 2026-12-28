@@ -757,6 +757,26 @@ async function closeFailureResumes() {
   return results;
 }
 
+async function fixedClose() {
+  const { app, task } = await freshReview();
+  const { cause } = await modules.load("causes.js");
+  cell.refuse = isLoad;
+  await forceRead(app, task);
+  await settle();
+  const reload = review(task).reload?.message?.code;
+  probe.close(TASK);
+  await settle();
+  const mark = cell.calls.length;
+  cell.closeHeld.args[2]({ state: "fixed-unknown", canCheck: false, message: cause("outcome_unconfirmed") });
+  cell.closeHeld.reject(new TaskCloseUncertainError("close outcome unknown"));
+  await settle();
+  probe.select(OTHER);
+  await settle();
+  probe.select(TASK);
+  await settle();
+  return { reload, reads: loadsSince(mark), notice: probe.views.get(TASK).unclosedNotice?.code ?? null };
+}
+
 // Inventory: a view change reply that lands after a Close started and failed
 // with a checkable outcome is dropped; only the Close's action renew retires it.
 async function viewReplyAfterFailedClose() {
@@ -1712,6 +1732,7 @@ const witnesses = {
   delayedThenFailed: await delayedThenFailed(),
   refreshesWhileUnconfirmed: await refreshesWhileUnconfirmed(), returnReadFails: await returnReadFails(),
   storedLoadFailure: await storedLoadFailure(),
+  fixedClose: await fixedClose(),
   searchDuringFailedLoad: await searchDuringFailedLoad(),
   changedOnReturn: await changedAfterStoredFailure(false), changedOnReload: await changedAfterStoredFailure(true),
   newSessionAfterStoredFailure: await newSessionAfterStoredFailure(),

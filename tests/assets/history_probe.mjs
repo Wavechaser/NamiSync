@@ -1184,9 +1184,14 @@ const cases = {
     view.setups[0].report(cause("host_ready"));
     assert.equal(message().hidden, true, "the route's idle cause clears the notice");
     // A refusal shows its reason here and the button is usable again.
-    view.setups[0].report(cause("task_create_refused"));
+    let full = true;
+    view.setups[0].report(cause("task_capacity_held", { isHeld: () => full, fallback: cause("task_create_refused") }));
     view.setups[0].resolve(false);
     await flush();
+    view.tasksChanged();
+    assert.match(message().textContent, /task slots are in use/);
+    full = false;
+    view.tasksChanged();
     assert.equal(message().textContent, "A task could not be created. Close an unused task or wait, then try again.");
     assert.equal(action().ariaDisabled, null);
     action().click();

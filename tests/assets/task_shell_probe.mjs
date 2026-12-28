@@ -755,6 +755,14 @@ for (const page of [false, true, "Settings"]) {
   assert.deepEqual(card(failed, "unread", "settings"), ["Error", retry, retry]);
   assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
   assert.equal(taskStatusDigest(failed, true).detail, retry);
+  const onIntegrity = taskWith(failed, { executionExists: true, workPane: "verify" });
+  const linked = taskWith(onIntegrity, { sessionKind: "sync-execution", sessionReleased: false });
+  assert.equal(card(linked, null, "task")[1], retry, "linked verification still reads the Plan on selection");
+  for (const selected of ["unread", null]) {
+    const openSync = "Plan unavailable. Open this task’s Sync page to retry.";
+    assert.deepEqual(card(onIntegrity, selected, "task").slice(1), [openSync, openSync],
+      "a Sync task left on Integrity reads its Plan only on switching to Sync");
+  }
   // A failed first Inventory read is retried by selecting its task too (U10).
   const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
     workPane: "verify", inventoryError: cause("inventory_unavailable") });
@@ -3141,6 +3149,33 @@ const retainedExecution = {
   assert.equal(currentCard(), selected, "list retry does not replay Create navigation");
   assert.equal(retry.hidden, true);
   assert.equal(guidance.textContent, "");
+
+  // The selected task closes while its replacement blank task is being created.
+  // Either reply order leaves the new task selected, even after a membership check.
+  let closing = settingsId;
+  for (const closeFirst of [true, false]) {
+    const created = `task-${(closeFirst ? "b6" : "b7").repeat(16)}`;
+    const next = await create();
+    const sent = closes.length;
+    probe.close(closing);
+    await until(() => closes.length === sent + 1);
+    const finishClose = async () => {
+      closes.at(-1).resolve({ task_id: closing, session_id: null, disposition: "closed" });
+      await until(() => !probe.task(closing));
+    };
+    if (closeFirst) await finishClose();
+    const before = lists.length;
+    next.resolve({ task_id: created });
+    if (closeFirst) {
+      await until(() => lists.length === before + 1);
+      lists.at(-1).resolve({ tasks: [bystander, retainedExecution, ...[lateId, retryId, created].map(blankTask)] });
+    }
+    await until(() => probe.task(created));
+    await turns();
+    if (!closeFirst) await finishClose();
+    assert.equal(currentCard(), probe.task(created).label, "Close does not count as navigation away from Create");
+    closing = created;
+  }
   await showListed(retainedExecution);
   await turns();
 }

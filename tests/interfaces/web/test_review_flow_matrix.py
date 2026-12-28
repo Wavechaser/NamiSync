@@ -364,6 +364,12 @@ def test_a_failed_first_plan_read_under_settings_waits_for_settings_to_close(pro
     assert probe_runs["plan"]["witnesses"]["firstReadUnderSettings"] == {"refreshes": 0, "onClose": 1}
 
 
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_fixed_unknown_close_supersedes_reload_and_blocks_return_reads(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["fixedClose"] == {
+        "reload": "view_unavailable", "reads": 0, "notice": "outcome_unconfirmed"}
+
+
 def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropped(
         probe_runs: dict[str, dict]) -> None:
     # The rail no longer blocks a Close check, but the reply still cannot land.

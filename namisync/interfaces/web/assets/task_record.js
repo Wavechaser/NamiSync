@@ -358,8 +358,9 @@ export const closeAwaitingTerminal = (task) => task?.attempts.close?.state === "
 export const closeManualReady = (task) => task?.attempts.close?.state === "retry";
 export const closeFailed = (task) => ["failed", "retry"].includes(task?.attempts.close?.state);
 export const closeRetired = (task) => task?.attempts.close?.retired === true;
-export const closeBlocksRead = (task) => closePending(task) || closeRetired(task);
-export const closeHoldsReview = (task) => closeBlocksRead(task) || task?.attempts.close?.state === "uncertain";
+// A checkable failure permits the read on return, but no review actions.
+export const closeHoldsReview = (task, readReason = null) => closePending(task) || closeRetired(task)
+  || (task?.attempts.close?.state === "uncertain" && !(readReason === "return" && closeRecovery(task)?.canCheck));
 
 // The command holding Plan actions, even without a loaded review. An
 // independent Cancel can coexist with the original fixed outcome.
@@ -422,6 +423,8 @@ export function shownFunction(task) {
   if ((taskKind(task) ?? form(task)?.attempt?.kind) === "inventory") return "verify";
   return workPane(task) === "verify" && (linkedRun(task) || executionExists(task)) ? "verify" : "plan";
 }
+// Whether the Plan page shows the task's review: Sync, or a linked run's Integrity.
+export const executionPaneVisible = (task) => shownFunction(task) === "plan" || linkedRun(task);
 export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
 // Release and the released list row carry the answer. A Plan read may predate both.

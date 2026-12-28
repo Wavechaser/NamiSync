@@ -720,8 +720,10 @@ export function keptNotice(task, tasks) {
   return cause(previous.kept === "audit-degraded" ? "replace_kept_audit" : "replace_kept_close");
 }
 
-// Once retired the task can only close. Its notice replaces other directions.
+// A fixed unknown Close or a retired task takes precedence over review directions.
 export function unclosedNotice(task, successor, blockReason) {
+  const recovery = record.closeRecovery(task);
+  if (recovery?.state === "fixed-unknown") return recovery.message;
   if (!record.closeRetired(task)) return null;
   if (blockReason !== null) return blockReason;
   const retry = record.closeFailed(task);
@@ -815,12 +817,13 @@ export function linkedVerifyOutcome(result) {
   return {outcome, title, phase: verifyPhase};
 }
 
-// A task error as the rail words it. A failed first read of the selected task's
-// Plan review (plan_unavailable) offers Reload view on the page; selecting a
-// task whose first Plan read failed reads it again.
+// Selecting a task retries its Plan only if it opens on the Plan page.
+// Linked verification is on that same page.
 export function taskErrorText(task, unselected = false) {
-  if (!unselected || record.error(task)?.code !== "plan_unavailable") return wording(record.error(task));
-  return wording(record.error(task), "rail-unread");
+  const error = record.error(task);
+  if (error?.code !== "plan_unavailable") return wording(error);
+  if (!record.executionPaneVisible(task)) return wording(error, "rail-sync");
+  return wording(error, unselected ? "rail-unread" : null);
 }
 
 export const storageCoverageNotice = "Some entries were skipped or couldn’t be read.";

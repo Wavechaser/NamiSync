@@ -8,9 +8,9 @@ import {
 } from "./bridge.js";
 import { planningEnded, planReviewRefusal } from "./task_status.js";
 import {
-  admissionUncertain, bindReview, closeBlocksRead, closeHoldsReview, closePending, controlState as taskControlState,
+  admissionUncertain, bindReview, closeHoldsReview, closePending, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen,
-  executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
+  executionExists as taskExecutionExists, executionPaneVisible, lifecycleControlState, selectionCommitted,
   isBrowseScan, planCommandRecovery, sessionState as taskSessionState, shownFunction,
 } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
@@ -177,11 +177,6 @@ export function createReviewCommands({
         reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
           : taskSessionState(task) === "active" ? "This plan is still running" : "Available once this run is released" },
     ];
-  }
-
-  // Whether the Plan page shows the task's review: Sync, or a linked run's Integrity.
-  function executionPaneVisible(task) {
-    return shownFunction(task) === "plan" || linkedRun(task);
   }
 
   function showLinkedVerification(task) {
@@ -1173,7 +1168,7 @@ export function createReviewCommands({
   async function requestReviewRead(surface, task, reason) {
     if (task?.snapshot.restoreState === "opening" || isBrowseScan(task?.snapshot.taskKind)) return "refused";
     if (!task || tasks.get(task.id) !== task) return "refused";
-    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeBlocksRead(task)) return "deferred";
+    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeHoldsReview(task, reason)) return "deferred";
     const gate = surface.gate(task, reason);
     if (gate !== "start") return gate;
     const prior = reviewLoadFor(surface, task);
@@ -1487,7 +1482,7 @@ export function createReviewCommands({
 
   async function readReviewDetail(kind, review, target) {
     const task = kind.owner(review);
-    if (task === null || !taskPageShown() || closeBlocksRead(task)) return;
+    if (task === null || !taskPageShown() || closeHoldsReview(task)) return;
     if (target === null) {
       review[kind.key] = null;
       renderTasks();

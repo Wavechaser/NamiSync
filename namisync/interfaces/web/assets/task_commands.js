@@ -689,7 +689,7 @@ export function createTaskCommands(commands) {
     taskMutation.renew();
     for (const task of closed) removeTask(task);
     if (closed.some((task) => task.id === nav.location.taskId)) {
-      nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
+      nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id, automatic: true });
       const task = currentTask();
       void resumeReviewReads(task);
       if (task?.snapshot.restoreState != null) void commands.setup.loadTaskSetup(task);
