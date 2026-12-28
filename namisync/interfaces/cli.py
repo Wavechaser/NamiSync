@@ -1104,27 +1104,13 @@ def _run_sync(
         )
         _reason("input", "exclude-pattern")
         return EXIT_USAGE
-    default_ledger, default_history = default_database_paths()
-    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
-    history = (
-        Path(namespace.history_database).resolve()
-        if namespace.history_database
-        else default_history
+    opened = _open_service(
+        _database_paths(namespace), stderr,
+        guidance="Use distinct local ledger, history, and settings paths outside the managed roots.",
     )
-
-    try:
-        service = NamiSyncService(ledger, history)
-    except (OSError, ValueError) as error:
-        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
-            return code
-        print(f"Configuration error: {_safe(error)}", file=stderr)
-        print(
-            "Use distinct local ledger, history, and settings paths outside "
-            "the managed roots.",
-            file=stderr,
-        )
-        _reason("configuration")
-        return EXIT_USAGE
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
     try:
         operations_file = None
         if namespace.operations_file is not None:
@@ -1657,27 +1643,14 @@ def _run_location_workflow(
             _reason("input", "location-selector")
             return EXIT_USAGE
 
-    default_ledger, default_history = default_database_paths()
-    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
-    history = (
-        Path(namespace.history_database).resolve()
-        if namespace.history_database
-        else default_history
-    )
     selected_paths = tuple(namespace.selected_paths)
-    try:
-        service = NamiSyncService(ledger, history)
-    except (OSError, ValueError) as error:
-        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
-            return code
-        print(f"Configuration error: {_safe(error)}", file=stderr)
-        print(
-            "Use distinct local ledger, history, and settings paths outside "
-            "the managed root.",
-            file=stderr,
-        )
-        _reason("configuration")
-        return EXIT_USAGE
+    opened = _open_service(
+        _database_paths(namespace), stderr,
+        guidance="Use distinct local ledger, history, and settings paths outside the managed root.",
+    )
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
     session = None
     selected = _selected_databases(namespace, ledger, history)
     try:
@@ -1889,29 +1862,16 @@ def _run_history(
         )
         _reason("usage", "run-with-filters")
         return EXIT_USAGE
-    default_ledger, default_history = default_database_paths()
-    history = (
-        Path(namespace.history_database).resolve()
-        if namespace.history_database
-        else default_history
-    )
-    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
     # A history named alone is read without the default ledger, which is
     # then never opened or probed.
     read_ledger = bool(namespace.database) or not namespace.history_database
-    try:
-        service = NamiSyncService(ledger, history)
-    except (OSError, ValueError) as error:
-        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
-            return code
-        print(f"Configuration error: {_safe(error)}", file=stderr)
-        print(
-            "Use a history database path distinct from the ledger and "
-            "its sibling settings.json.",
-            file=stderr,
-        )
-        _reason("configuration")
-        return EXIT_USAGE
+    opened = _open_service(
+        _database_paths(namespace), stderr,
+        guidance="Use a history database path distinct from the ledger and its sibling settings.json.",
+    )
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
     report = _JSON.get()
     try:
         if namespace.run:
@@ -2057,11 +2017,7 @@ def _run_history(
         _close_service(service, stderr)
 
 
-def _open_service(
-    namespace: argparse.Namespace, stderr: TextIO,
-) -> tuple[NamiSyncService, Path, Path] | int:
-    """The service for the selected pair, or a configuration exit; opens no database."""
-
+def _database_paths(namespace: argparse.Namespace) -> tuple[Path, Path]:
     default_ledger, default_history = default_database_paths()
     ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
     history = (
@@ -2069,17 +2025,26 @@ def _open_service(
         if namespace.history_database
         else default_history
     )
+    return ledger, history
+
+
+def _open_service(
+    paths: tuple[Path, Path], stderr: TextIO, *,
+    guidance: str = (
+        "Use distinct local ledger and history paths; settings.json is the "
+        "file beside the ledger."
+    ),
+) -> tuple[NamiSyncService, Path, Path] | int:
+    """The service for the selected pair, or a configuration exit; opens no database."""
+
+    ledger, history = paths
     try:
         return NamiSyncService(ledger, history), ledger, history
     except (OSError, ValueError) as error:
         if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
             return code
         print(f"Configuration error: {_safe(error)}", file=stderr)
-        print(
-            "Use distinct local ledger and history paths; settings.json is the "
-            "file beside the ledger.",
-            file=stderr,
-        )
+        print(guidance, file=stderr)
         _reason("configuration")
         return EXIT_USAGE
 
@@ -2211,7 +2176,7 @@ def _run_settings(
         patch = _settings_patch(namespace.key, namespace.values, stderr)
         if type(patch) is int:
             return patch
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, _ledger, _history = opened
@@ -2444,7 +2409,7 @@ def _location_display(location) -> str:
 def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
     """The locations recent syncs used, as desktop Setup offers them; reads only the ledger."""
 
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -2513,7 +2478,7 @@ def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -
 def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
     """Every location the ledger holds, with its counts; reads only the ledger."""
 
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -2753,7 +2718,7 @@ def _review_prune(namespace, service, days, command, stdin, stdout, stderr) -> s
 
 
 def _run_prune(namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO) -> int:
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -2846,7 +2811,7 @@ def _run_location_maintenance(
     if (code := _review_input_error(namespace, command, stderr)) is not None:
         return code
     expected = namespace.commit
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -3065,7 +3030,7 @@ def _list_rows(
     """Print one page of a location's ledger rows; reads no root and writes nothing."""
 
     location_id = namespace.location_id
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -3160,7 +3125,7 @@ def _change_missing_visibility(
     nothing = f"Nothing was {done.lower()}."
     location_id = namespace.location_id
     paths = tuple(namespace.paths or ())
-    opened = _open_service(namespace, stderr)
+    opened = _open_service(_database_paths(namespace), stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -3579,13 +3544,7 @@ def _run_maintenance(
 
     command = namespace.command
     label = command.capitalize()
-    default_ledger, default_history = default_database_paths()
-    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
-    history = (
-        Path(namespace.history_database).resolve()
-        if namespace.history_database
-        else default_history
-    )
+    ledger, history = _database_paths(namespace)
     if ledger.resolve() == history.resolve():
         print(
             "Configuration error: the ledger and history databases must use "
@@ -3616,19 +3575,13 @@ def _run_maintenance(
         )
         if (code := _review_input_error(namespace, reset_line, stderr)) is not None:
             return code
-    try:
-        # Opens no database and creates no file or folder.
-        service = NamiSyncService(ledger, history)
-    except (OSError, ValueError) as error:
-        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
-            return code
-        print(f"Configuration error: {_safe(error)}", file=stderr)
-        print(
-            "Use distinct local ledger, history, and settings paths.",
-            file=stderr,
-        )
-        _reason("configuration")
-        return EXIT_USAGE
+    opened = _open_service(
+        (ledger, history), stderr,
+        guidance="Use distinct local ledger, history, and settings paths.",
+    )
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
     try:
         try:
             # Before the folder checks, so a path that cannot name a file is

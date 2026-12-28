@@ -367,6 +367,21 @@ def test_history_reports_runs_detail_and_refusals(tmp_path: Path) -> None:
     assert code == EXIT_USAGE and usage["reason"] == "usage"
 
 
+@pytest.mark.parametrize(("command", "detail"), [
+    (("restore", "ledger", "absent.db"), "backup-not-a-file"),
+    (("reset", "ledger"), "json-needs-review-only-or-commit"),
+    (("reset", "ledger", "--commit", "bad"), "reset-token-unreadable"),
+])
+def test_maintenance_rejects_invalid_input_before_service_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command, detail,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "NamiSyncService", lambda *_: pytest.fail("service created"))
+    code, result, _ = _json(*command, "--json", *_databases(tmp_path))
+    assert code == EXIT_USAGE
+    assert result["reason_detail"] == detail
+
+
 def test_maintenance_commands_report_results_and_refusals(tmp_path: Path) -> None:
     databases = _databases(tmp_path)
 
