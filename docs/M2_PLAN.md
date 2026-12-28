@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-29).** Segment S has reopened for
-[database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
+[database paths](#fifth-pass--database-paths). S41 is accepted and S42 is proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1501,20 +1501,27 @@ passed. No mechanism remains open.
 #### Fifth pass — Database paths
 
 **Entry.** The review at `71d9a982` found three path defects that predate
-O10. The user reopened S for planning. Both rows await acceptance before
-implementation. Keep [empty CLI options](BUGS.md#bug-0524) separate.
+O10. Work in row order, one fix commit per row. Keep
+[empty CLI options](BUGS.md#bug-0524) with O17.
 
 **Limits.** Share the interpretation of a path while retaining live checks
 of file identity, managed roots, claims and connection ownership at use.
 Keep the existing [database placement rules](DATABASE.md) and stored formats.
 Bring any change to supported locations back for a decision.
 
-- **M2-S41 Database path spelling and identity** (proposed, after O10).
+- **M2-S41 Database path spelling and identity** (accepted, 2026-12-29, after O10).
   CLI database options and desktop `--data-dir` must check Windows spelling
   before resolution or creation. Keep CLI relative paths and the desktop's
   absolute local path requirement. Use the database layer's ordinary logical
   path for validation, connection ownership and SQLite opening. Remove the
   independent conversion that makes the owner disagree with its writer.
+  - **Population.** BUG-0525 and 0529. Core pathing checks spelling for
+    the CLI and AppPaths. DB connections own logical resolution and SQLite
+    URI spelling across cold probes, readers, writers, migration, maintenance
+    and recovery. Trace service and workflow pair selection through runtime
+    and test the CLI, desktop paths and database owners. Update DATABASE,
+    COMMANDLINE, INTERFACES and BUGS. Challenge URI handling with escaped
+    names and a real local share. Preserve open modes and live role checks.
   - **Gate.** Reproduce [BUG-0525](BUGS.md#bug-0525) and
     [BUG-0529](BUGS.md#bug-0529). For fresh and existing pairs, check,
     write and reopen the same files through ordinary and extended-length
