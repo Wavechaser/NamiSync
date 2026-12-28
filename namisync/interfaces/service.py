@@ -1726,6 +1726,26 @@ class NamiSyncService:
             delivery_factory=delivery_factory,
         )
 
+    def _inventory_task_mount(
+        self, task_id: str, location_id: int, ledger_instance: str,
+    ) -> str | None:
+        """Resolve a claimed task's location, using a mount only from this ledger."""
+
+        with self._lock:
+            captured = self._task_inventory_details.get(task_id)
+        details = captured[1] if captured is not None else None
+        if details is not None and details.ledger_instance == ledger_instance:
+            if details.location_id != location_id:
+                raise TaskUnavailableError("inventory location is unavailable")
+            return details.resolution.selected_mount
+
+        self._require_location_ledger(location_id, ledger_instance)
+        binding = self._task_execution_bindings.get(task_id)
+        if binding is None or self.get_task_execution_inventory(
+                task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
+            raise TaskUnavailableError("inventory location is unavailable")
+        return None
+
     def start_task_inventory_refresh(
         self, task_id: str, request_id: str, *, location_id: int, ledger_instance: str,
         selected_paths: tuple[str, ...], subtree_roots: tuple[str, ...],
@@ -1739,25 +1759,11 @@ class NamiSyncService:
         """
 
         def build(claimed_task_id, attach, _prepared):
-            with self._lock:
-                captured = self._task_inventory_details.get(task_id)
-            if captured is not None and captured[1] is not None and captured[1].ledger_instance != ledger_instance:
-                # Another ledger's scan, or one refused before recording, says
-                # nothing of this id, nor gives its mount.
-                captured = None
-            if (captured is not None and captured[1] is not None
-                    and captured[1].location_id != location_id):
-                raise TaskUnavailableError("inventory location is unavailable")
-            if captured is None or captured[1] is None:
-                self._require_location_ledger(location_id, ledger_instance)
-                binding = self._task_execution_bindings.get(task_id)
-                if binding is None or self.get_task_execution_inventory(
-                        task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
-                    raise TaskUnavailableError("inventory location is unavailable")
+            mount = self._inventory_task_mount(task_id, location_id, ledger_instance)
             fresh_id = uuid4().hex
             request = InventoryRequest(fresh_id, location_id=location_id, ledger_instance=ledger_instance,
                 selected_paths=selected_paths, subtree_roots=subtree_roots,
-                selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount)
+                selected_mount=mount)
             sink = attach()
             return _TaskSubmission(
                 INVENTORY_KIND, request, fresh_id, sink,
@@ -1798,21 +1804,10 @@ class NamiSyncService:
             raise ValueError("ordinary integrity requires selected file paths")
 
         def build(claimed_task_id, attach, _prepared):
-            with self._lock:
-                captured = self._task_inventory_details.get(task_id)
-            if captured is not None and captured[1] is not None and captured[1].ledger_instance != ledger_instance:
-                captured = None  # As start_task_inventory_refresh does.
-            if captured is None or captured[1] is None:
-                self._require_location_ledger(location_id, ledger_instance)
-                binding = self._task_execution_bindings.get(task_id)
-                if binding is None or self.get_task_execution_inventory(
-                        task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
-                    raise TaskUnavailableError("inventory location is unavailable")
-            elif captured[1].location_id != location_id:
-                raise TaskUnavailableError("inventory location is unavailable")
+            mount = self._inventory_task_mount(task_id, location_id, ledger_instance)
             fresh_id = uuid4().hex
             request = integrity_request(mode, fresh_id, location_id=location_id, ledger_instance=ledger_instance,
-                selected_paths=selected_paths, selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount,
+                selected_paths=selected_paths, selected_mount=mount,
                 accept_current_evidence=accept_current_evidence)
             sink = attach()
 

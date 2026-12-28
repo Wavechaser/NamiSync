@@ -889,10 +889,18 @@ def _synced_twice(tmp_path: Path) -> tuple[_Window, Path, str]:
 
 @pytest.mark.parametrize("read", (True, False))
 def test_a_sync_tasks_view_of_the_restored_ledger_keeps_nothing_of_the_replaced_one(
-    tmp_path: Path, read: bool,
+    tmp_path: Path, read: bool, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Its target is looked up by path, so its view may be read anew, as the restored ledger's."""
 
+    mounts = []
+    prepare = LocalWorkflowRuntime.prepare_verify
+
+    def observe_mount(runtime, request):
+        mounts.append(request.selected_mount)
+        return prepare(runtime, request)
+
+    monkeypatch.setattr(LocalWorkflowRuntime, "prepare_verify", observe_mount)
     window, backup, task = _synced_twice(tmp_path)
     with window.service:
         view = window.selected_view(task)
@@ -923,6 +931,13 @@ def test_a_sync_tasks_view_of_the_restored_ledger_keeps_nothing_of_the_replaced_
         # A run on it is the restored ledger's own.
         view = window.selected_view(task)
         window.finish(task, window.activity(task, view, "verify", uuid4().hex))
+        # Same location id and drive. Only the intervening run on the
+        # original ledger may carry the previous scan's mount.
+        assert mounts[0] is mounts[-1] is None
+        if read:
+            assert len(mounts) == 3 and mounts[1]
+        else:
+            assert len(mounts) == 2
         view = window.call("open_inventory_view", task_id=task)
         assert len(_items(window.rows(task, view))) == 4
 
