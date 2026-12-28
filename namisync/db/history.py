@@ -1895,7 +1895,7 @@ class HistoryRepository:
         busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
         database: DatabaseConnectionOwner | None = None,
     ) -> None:
-        self.path = Path(path).resolve()
+        self.path = validate_database_path(path)
         if not isinstance(classification_query, HistoryClassificationQuery):
             raise TypeError("classification_query must be HistoryClassificationQuery")
         self._classification_query = classification_query

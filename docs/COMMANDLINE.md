@@ -68,7 +68,10 @@ and `--json` and `--operations-file PATH` under [Machine
 Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, the filters under [Ledger Commands](#ledger-commands),
 `--database PATH` and `--history-database PATH`. Omit an option to use
-its default. Every command rejects empty values for these options,
+its default. Relative paths and extended drive paths (`\\?\`) select
+the same files as their ordinary absolute spellings. Use a local drive
+for both databases. UNC paths, including administrative shares, fail
+before either folder or claim is created. Every command rejects empty values for these options,
 C0 controls and names ending in a dot or space
 as an input error (exit `2`, `database-path-invalid`). Neither
 database path may be at or below the other's main, claim or SQLite sidecar

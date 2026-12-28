@@ -294,7 +294,8 @@ Ledger and history default to separate files under
 `%LOCALAPPDATA%\NamiSync-Development` when run from source; only the packaged
 release defaults to `%LOCALAPPDATA%\NamiSync`, so source runs reach the release's
 data only through an explicit path. Sync and location commands accept isolated
-`--database` and `--history-database` paths. The sibling `settings.json`
+`--database` and `--history-database` paths. Use local drive paths for
+both databases. UNC shares are refused. The sibling `settings.json`
 supplies semantic defaults; an explicit deletion-policy option overrides that
 plan only.
 

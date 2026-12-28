@@ -1002,11 +1002,12 @@ def _main(
         )
 
     try:
-        for path in (namespace.database, namespace.history_database):
+        for option in ("database", "history_database"):
+            path = getattr(namespace, option)
             if path == "":
                 raise PathValidationError("database path is empty")
             if path is not None:
-                validate_database_spelling(path)
+                setattr(namespace, option, validate_database_spelling(path))
     except PathValidationError as error:
         return _invalid_database_path(error, errors)
 
@@ -2089,13 +2090,7 @@ def _invalid_database_path(error: ValueError, stderr: TextIO) -> int:
 
 def _database_paths(namespace: argparse.Namespace) -> tuple[Path, Path]:
     default_ledger, default_history = default_database_paths()
-    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
-    history = (
-        Path(namespace.history_database).resolve()
-        if namespace.history_database
-        else default_history
-    )
-    return ledger, history
+    return namespace.database or default_ledger, namespace.history_database or default_history
 
 
 def _open_service(

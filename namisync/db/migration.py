@@ -33,7 +33,7 @@ from namisync.core.database_work import DatabaseWorkPhase, DatabaseWorkReporter
 from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
-from .connections import validate_database_path
+from .connections import sqlite_uri, validate_database_path
 from .contracts import DatabaseDamagedError, is_damage
 from .schema import (
     HISTORY_SCHEMA_VERSION,
@@ -719,7 +719,7 @@ def _open_exclusive(path: Path) -> sqlite3.Connection:
     """One connection holding SQLite's exclusive lock until it closes."""
 
     connection = sqlite3.connect(
-        path.as_uri() + "?mode=rw", uri=True, timeout=0, isolation_level=None,
+        sqlite_uri(path) + "?mode=rw", uri=True, timeout=0, isolation_level=None,
     )
     try:
         # Neither pragma can change inside a transaction. Foreign keys stay off
@@ -842,7 +842,7 @@ def publish_verified_copy(
     os.close(os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     try:
         target = sqlite3.connect(
-            temporary.as_uri() + "?mode=rw", uri=True, isolation_level=None,
+            sqlite_uri(temporary) + "?mode=rw", uri=True, isolation_level=None,
         )
         try:
             source.backup(target)

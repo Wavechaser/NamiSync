@@ -2561,8 +2561,9 @@ def test_database_inside_managed_root_is_rejected_before_planning(tmp_path: Path
 
 
 @pytest.mark.parametrize("role", ["ledger", "history"])
-def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_process(
-    tmp_path: Path, role: str,
+@pytest.mark.parametrize("unc", (False, True))
+def test_a_database_inside_a_root_through_an_alias_is_refused_in_a_real_process(
+    tmp_path: Path, role: str, unc: bool,
 ) -> None:
     # M2-B16 base hole: the admin-share spelling passed placement, the plan
     # was offered, and its commit created the ledger and its sidecars in the target.
@@ -2570,7 +2571,7 @@ def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_pr
     source.mkdir()
     target.mkdir()
     (source / "payload.txt").write_text("unchanged", encoding="utf-8")
-    share = admin_share(target)
+    share = admin_share(target) if unc else "\\\\?\\" + str(target)
     if not os.path.isdir(share):
         pytest.skip(f"admin share {admin_share(target.anchor)} unreachable")
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
@@ -2586,8 +2587,11 @@ def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_pr
     )
 
     assert completed.returncode == EXIT_USAGE, (completed.stdout, completed.stderr)
-    assert "live database must be outside managed root" in completed.stderr
-    assert "outside both roots" in completed.stderr
+    if unc:
+        assert "local drive paths" in completed.stderr
+    else:
+        assert "live database must be outside managed root" in completed.stderr
+        assert "outside both roots" in completed.stderr
     assert "Commit token" not in completed.stdout
     assert list(target.iterdir()) == []
     assert sorted(path.name for path in tmp_path.iterdir()) == ["source", "target"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import quote
 
 from namisync.core.pathing import (
     from_extended_length_path,
@@ -48,6 +49,22 @@ def validate_database_path(
     return resolved
 
 
+def is_unc_path(path: Path) -> bool:
+    """Classify an ordinary logical path after native prefixes are removed."""
+
+    return path.drive.startswith("\\\\")
+
+
+def sqlite_uri(path: Path) -> str:
+    """Encode a logical filename without giving SQLite a URI authority."""
+
+    if is_unc_path(path):
+        # file://localhost/C$/... loses the host. Keep the UNC backslashes
+        # in the filename, escaped until SQLite decodes the path.
+        return "file:" + quote(str(path))
+    return path.as_uri()
+
+
 def _configure(
     connection: sqlite3.Connection,
     *,
@@ -74,7 +91,7 @@ def _connect_writer(
     path: str | Path, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS
 ) -> sqlite3.Connection:
     connection = sqlite3.connect(
-        Path(path),
+        validate_database_path(path),
         timeout=busy_timeout_ms / 1_000,
         isolation_level=None,
         check_same_thread=False,
@@ -89,8 +106,7 @@ def _connect_writer(
 def _connect_reader(
     path: str | Path, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS
 ) -> sqlite3.Connection:
-    resolved = Path(path).resolve()
-    uri = resolved.as_uri() + "?mode=ro"
+    uri = sqlite_uri(validate_database_path(path)) + "?mode=ro"
     connection = sqlite3.connect(
         uri,
         uri=True,

@@ -50,6 +50,7 @@ from .connections import (
     DEFAULT_BUSY_TIMEOUT_MS,
     QUERY_SUBJECT_BATCH_SIZE,
     connect_ledger_reader,
+    validate_database_path,
 )
 from .contracts import DatabaseConnectionOwner, require_database_file_contract
 from .history import MAX_HISTORY_PAGE_SIZE
@@ -675,7 +676,7 @@ class LedgerRepository:
         trace_callback: Callable[[str], None] | None = None,
         database: DatabaseConnectionOwner | None = None,
     ) -> None:
-        self.path = Path(path).resolve()
+        self.path = validate_database_path(path)
         if database is None:
             require_database_file_contract(self.path, history=False)
         else:

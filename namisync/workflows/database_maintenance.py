@@ -49,7 +49,7 @@ from .database_pair import (
     DatabasePairContract,
     DatabasePairState,
     _refused,
-    require_distinct_database_paths,
+    resolve_database_pair,
     validate_database_pair,
 )
 from .models import ForgetTaskReference, MaintenanceRecord
@@ -261,9 +261,7 @@ def _unavailable(reason: str, error: BaseException) -> DatabasePairContract:
 def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> DatabasePairCheck:
     """Report the pair's contract and check each role, in any pair state."""
 
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
-    require_distinct_database_paths(ledger, history)
+    ledger, history = resolve_database_pair(ledger_path, history_path)
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             checks = (
@@ -298,8 +296,7 @@ def list_pair_leftovers(
     exclusive operation (``check``, a forget) is refused in that moment.
     """
 
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
+    ledger, history = resolve_database_pair(ledger_path, history_path)
     listings = []
     for role, main, other in (("ledger", ledger, history), ("history", history, ledger)):
         state, files = "unavailable", None
@@ -357,9 +354,7 @@ def backup_database_pair(
     History's failed is kept and reported.
     """
 
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
-    require_distinct_database_paths(ledger, history)
+    ledger, history = resolve_database_pair(ledger_path, history_path)
     backups: list[DatabaseBackup] = []
     claims = None
     try:
@@ -425,8 +420,7 @@ def reset_one_database(
 
     if role not in ROLES:
         raise ValueError("reset replaces the ledger or History")
-    ledger, history = Path(ledger_path).resolve(), Path(history_path).resolve()
-    require_distinct_database_paths(ledger, history)
+    ledger, history = resolve_database_pair(ledger_path, history_path)
     reset = None
     try:
         with hold_maintenance_claims(ledger, history) as claims:
@@ -514,9 +508,7 @@ def restore_database_from_backup(
 
     if role not in ROLES:
         raise ValueError("restore replaces the ledger or History")
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
-    require_distinct_database_paths(ledger, history)
+    ledger, history = resolve_database_pair(ledger_path, history_path)
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             now = clock.now()

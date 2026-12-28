@@ -19,8 +19,6 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from xxhash import xxh3_128
-
 from namisync.core.execution import (
     Commitment,
     CommitToken,
@@ -261,6 +259,7 @@ from .database_pair import (
     classify_ledger,
     ensure_database_pair,
     initialize_database_pair,
+    require_database_paths,
     upgrade_database_pair,
 )
 from .models import (
@@ -561,13 +560,14 @@ def build_plan_node_tree(request_id: str, plan_value: Plan) -> NodeTree:
     )
 
 
-def validate_database_spelling(path: str) -> None:
-    """Check an option before Windows can strip ambiguous dots and spaces."""
+def validate_database_spelling(path: str) -> Path:
+    """Check an app path before resolution and return its logical spelling."""
 
     if any(ord(char) < 32 for char in path):
-        raise PathValidationError("database path contains a control character")
-    # Preserve relative navigation while checking the spelling before resolve().
-    lexical_absolute_path(os.path.normpath(Path(path).absolute()))
+        raise PathValidationError("path contains a control character")
+    # Check native prefixes first. Preserve ordinary relative navigation.
+    logical = from_extended_length_path(path)
+    return validate_database_path(os.path.normpath(Path(logical).absolute()))
 
 
 def default_database_paths() -> tuple[Path, Path]:
@@ -646,8 +646,8 @@ class LocalWorkflowRuntime:
         inventory_scanner: Scanner | None = None,
         integrity_runners: Mapping[IntegrityMode, IntegrityRunner] | None = None,
     ) -> None:
-        self.ledger_path = Path(ledger_path).resolve()
-        self.history_path = Path(history_path).resolve()
+        self.ledger_path = validate_database_path(ledger_path)
+        self.history_path = validate_database_path(history_path)
         self._recovery_paths = tuple(dict.fromkeys(
             main.parent / RECOVERY_NAME for main in (self.ledger_path, self.history_path)
         ))
@@ -669,6 +669,7 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 "semantic settings must use a path distinct from both databases"
             )
+        require_database_paths(self.ledger_path, self.history_path)
         # Beside settings.json; its placement is checked at each use, so a
         # misplaced presets file refuses presets only.
         self._preset_store = PresetStore(self.settings_path.parent / "presets.json")
@@ -688,6 +689,9 @@ class LocalWorkflowRuntime:
         self._resource_resolver = resource_resolver or self._resolve_volume
         self._observation_fs = LocalObservationFileSystem()
         self._executor_fs = NativeFileSystem()
+        # Path admission and startup logging also run in a wheel installed with --no-deps.
+        from xxhash import xxh3_128
+
         self._hasher_factory = xxh3_128
         self._executor_policies = ExecutorPolicies(
             copy_backend=NativeCopyBackend(

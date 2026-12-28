@@ -26,7 +26,7 @@ import stat
 from typing import Callable, Collection, TypeVar
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
-from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy, validate_database_path
+from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy, sqlite_uri, validate_database_path
 from .contracts import (
     DatabaseMissingError,
     _read_artifact,
@@ -266,7 +266,7 @@ def _read_cold(path: Path, inspect: Callable[[sqlite3.Connection], _Result]) -> 
 
 def _open_read_only(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
     connection = sqlite3.connect(
-        path.as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro"),
+        sqlite_uri(path) + ("?mode=ro&immutable=1" if immutable else "?mode=ro"),
         uri=True, isolation_level=None, timeout=DEFAULT_BUSY_TIMEOUT_MS / 1_000,
     )
     try:
@@ -1004,7 +1004,7 @@ def create_database(
 def _write_new_image(
     image: Path, *, history: bool, instance_id: str | None, at: str | None,
 ) -> dict[str, int]:
-    connection = sqlite3.connect(image.as_uri() + "?mode=rw", uri=True, isolation_level=None)
+    connection = sqlite3.connect(sqlite_uri(image) + "?mode=rw", uri=True, isolation_level=None)
     try:
         connection.execute("BEGIN IMMEDIATE")
         try:
@@ -1207,7 +1207,7 @@ def _prepare_image(
 
     reader = _open_read_only(source, immutable=True)
     try:
-        copy = sqlite3.connect(image.as_uri() + "?mode=rw", uri=True, isolation_level=None)
+        copy = sqlite3.connect(sqlite_uri(image) + "?mode=rw", uri=True, isolation_level=None)
         try:
             reader.backup(copy)
             if copy.execute("PRAGMA journal_mode = DELETE").fetchone()[0] != "delete":
@@ -1243,7 +1243,7 @@ def _prepare_image(
     if write_ahead:
         # Published by rename, it must carry the WAL header like every NamiSync
         # main; closing the converting connection removes its -wal and -shm.
-        copy = sqlite3.connect(image.as_uri() + "?mode=rw", uri=True, isolation_level=None)
+        copy = sqlite3.connect(sqlite_uri(image) + "?mode=rw", uri=True, isolation_level=None)
         try:
             if copy.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
                 raise sqlite3.OperationalError("SQLite refused WAL journal mode")
@@ -1319,7 +1319,7 @@ def _copy_into_place(image: Path, path: Path) -> None:
     reader = _open_read_only(image)
     try:
         destination = sqlite3.connect(
-            path.as_uri() + "?mode=rw", uri=True, timeout=0, isolation_level=None,
+            sqlite_uri(path) + "?mode=rw", uri=True, timeout=0, isolation_level=None,
         )
         try:
             reader.backup(destination, pages=_COPY_PAGES, progress=_copy_progress)

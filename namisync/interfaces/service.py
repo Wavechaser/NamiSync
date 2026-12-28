@@ -118,7 +118,7 @@ from namisync.workflows.database_maintenance import (
     ResetReview,
     RestoreReview,
 )
-from namisync.workflows.database_pair import DatabaseFacts, require_distinct_database_paths
+from namisync.workflows.database_pair import DatabaseFacts
 from namisync.workflows.disk_scheduling import DiskSchedulingReader
 from namisync.workflows.presets import (
     PresetApplicationView,
@@ -553,10 +553,6 @@ class NamiSyncService:
         *,
         settings_path: str | Path | None = None,
     ) -> None:
-        # Every adapter's configuration check, before any file is opened or made.
-        require_distinct_database_paths(
-            Path(ledger_path).resolve(), Path(history_path).resolve(),
-        )
         self._runtime = LocalWorkflowRuntime(
             ledger_path,
             history_path,

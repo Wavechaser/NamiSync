@@ -27,7 +27,7 @@ from namisync.core.recovery import (
 from namisync.core.scalars import require_safe_int, require_utf16_path
 
 from .claims import DatabaseClaim, acquire_database_claim, require_exclusive_claim
-from .connections import validate_database_path
+from .connections import sqlite_uri, validate_database_path
 
 
 RECOVERY_NAME = "recovery.db"
@@ -251,7 +251,7 @@ def saved_work_blocks(
     try:
         if not _present(path, writer=False):
             return False
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0)) as conn:
+        with closing(sqlite3.connect(sqlite_uri(path) + "?mode=ro", uri=True, timeout=0)) as conn:
             conn.execute("BEGIN")
             return any(_blocks(task, location) for task in _tasks(conn))
     except (OSError, sqlite3.Error, RecoveryRejected) as error:
@@ -333,7 +333,7 @@ class DesktopRecovery:
     def _connect(self) -> sqlite3.Connection:
         if not self._owner.held:
             raise RuntimeError("saved task owner is closed")
-        return sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=0)
+        return sqlite3.connect(sqlite_uri(self.path) + "?mode=rw", uri=True, timeout=0)
 
     def publish(self) -> None:
         """Only a ready pair needs a new store. Never overwrite a late arrival."""

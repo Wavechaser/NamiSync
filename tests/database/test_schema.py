@@ -21,6 +21,7 @@ from namisync.db.connections import (
     connect_ledger_writer,
     validate_database_path,
 )
+from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.history import HistoryRepository
 from namisync.db.repositories import LedgerRepository
 from namisync.db.schema import (
@@ -54,6 +55,22 @@ def _schema_connection(history: bool):
     with closing(sqlite3.connect(":memory:")) as connection:
         connection.executescript(script)
         yield connection
+
+
+@pytest.mark.parametrize("history", (False, True))
+def test_owner_accepts_both_spellings_only_for_its_own_role_and_path(
+    tmp_path: Path, history: bool,
+) -> None:
+    main = (initialize_history if history else initialize_ledger)(tmp_path / "main.db")
+    extended = to_extended_length_path(str(main))
+    with closing(DatabaseConnectionOwner(extended, history=history)) as owner:
+        assert owner.path == main
+        with closing(owner.open_writer(main)), closing(owner.open_reader(extended)):
+            with pytest.raises(ValueError, match="path and role"):
+                owner.require_role(main, history=not history)
+            with pytest.raises(ValueError, match="path and role"):
+                owner.open_writer(tmp_path / "other.db")
+        assert not (tmp_path / "other.db").exists()
 
 
 def test_current_schema_versions_and_released_source_markers_are_pinned() -> None:

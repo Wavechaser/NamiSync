@@ -66,10 +66,13 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
     ("namisync/workflows/database_pair.py", "_make_folders", "folder.parent != folder"): (
         1, "the walk's fixed point at a drive root, not a comparison of two places",
     ),
+    ("namisync/db/connections.py", "is_unc_path", r"path.drive.startswith('\\\\')"): (
+        1, "UNC syntax on a logical drive for WAL admission and SQLite URI encoding",
+    ),
     ("namisync/workflows/runtime.py", "LocalWorkflowRuntime._validate_database_roots",
      "self.ledger_path == self.history_path"): (
-        1, "fast repeat of require_distinct_database_paths, which NamiSyncService "
-           "applies by identity before any runtime is built",
+        1, "existing spelling restriction before reservation in addition to "
+           "the identity check at runtime construction",
     ),
     ("namisync/workflows/runtime.py", "LocalWorkflowRuntime.prepare_plan",
      "os.path.normcase(_binding_root(binding)) != os.path.normcase(path)"): (
@@ -298,7 +301,7 @@ def test_guarded_scopes_compare_no_path_spellings_beyond_the_counted_allowlist()
     assert not stale, "allowlist entries no longer found: " + "; ".join(
         f"{m} {s}: {t}" for (m, s, t) in stale
     )
-    assert sum(allowed.values()) == 28  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 29  # growing it is a reviewed decision
 
 
 def test_every_guarded_function_still_exists() -> None:

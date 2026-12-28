@@ -12,6 +12,8 @@ from pathlib import Path
 from threading import Lock
 from typing import Mapping, Protocol
 
+from namisync.interfaces.service import PathValidationError, validate_database_spelling
+
 _LOCAL_DRIVE = re.compile(r"(?:\\\\\?\\)?[A-Za-z]:", re.ASCII)
 _LOCAL_DRIVE_TYPES = frozenset({2, 3, 5, 6})
 _GENERIC_READ = 0x80000000
@@ -233,7 +235,9 @@ def _resolve_local_path(value: str | Path) -> Path:
     path = Path(value)
     _require_absolute_local(path)
     try:
-        resolved = path.resolve(strict=False)
+        resolved = validate_database_spelling(os.fspath(value))
+    except PathValidationError as error:
+        raise AppPathError(f"invalid application data path: {error}") from error
     except OSError as error:
         raise AppPathError("application data root could not be resolved") from error
     _require_absolute_local(resolved)

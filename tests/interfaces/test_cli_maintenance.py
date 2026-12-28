@@ -49,6 +49,7 @@ from _child_process import PROJECT_ROOT, WAIT_SECONDS, Child
 from _db_fixtures import NOW, seed_history_run, stored_ledger_instance
 from _db_fixtures import maintenance_file_bytes as _listing
 from _maintenance_children import DESKTOP, HOLD, RESTORE
+from _place_aliases import PlaceAliases
 from _released_fixture import copy_released_pair
 from _v5_fixture import V5_BACKUPS, copy_v5_with_current_history
 
@@ -727,6 +728,50 @@ def test_guidance_for_a_custom_pair_names_the_options_that_select_it(
 # --- pairs as found: none of the commands migrates, completes or creates ---------------
 
 
+@pytest.mark.parametrize("kind", ("extended", "relative-dotdot"))
+def test_inventory_writes_and_reopens_the_selected_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    root = tmp_path / "root"
+    root.mkdir()
+    mains = (aliases.home / "ledger #%.db", aliases.home / "history #%.db")
+    selected = _flags(*(Path(aliases.spell(kind, path)) for path in mains))
+    ordinary = _flags(*mains)
+    fresh = _main(["check", *selected])
+    assert fresh.code == EXIT_SUCCESS and "No NamiSync databases" in fresh.out, fresh
+    for index, flags in enumerate((selected, ordinary, selected), start=1):
+        (root / f"file{index}").write_bytes(b"payload")
+        run = _main(["inventory", str(root), *flags])
+        assert run.code == EXIT_SUCCESS, run
+        checked = _main(["check", *flags])
+        assert checked.code == EXIT_SUCCESS and "ledger: ok\nhistory: ok" in checked.out, checked
+        for path, table in zip(mains, ("inventory", "history_runs")):
+            assert path.is_file()
+            with closing(sqlite3.connect(path)) as connection:
+                assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (index,)
+
+
+@pytest.mark.parametrize("kind", ("localhost", "extended-unc"))
+@pytest.mark.parametrize("role", ("ledger", "history", "both"))
+def test_unc_database_refusal_precedes_either_claim_or_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, role: str,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    root = tmp_path / "root"
+    root.mkdir()
+    for folder in (aliases.home, aliases.home / "new"):
+        ledger, history = folder / "ledger.db", folder / "history.db"
+        flags = _flags(
+            ledger if role == "history" else Path(aliases.spell(kind, ledger)),
+            history if role == "ledger" else Path(aliases.spell(kind, history)),
+        )
+        for command in (["inventory", str(root)], ["check"]):
+            run = _main([*command, *flags])
+            assert run.code == EXIT_USAGE and "local drive paths" in run.err, run
+            assert list(aliases.home.iterdir()) == [aliases.home / "sub"]
+
+
 def test_a_fresh_pair_says_so_and_nothing_is_created(tmp_path: Path) -> None:
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
     flags = _flags(ledger, history)
@@ -749,13 +794,19 @@ def test_a_fresh_pair_says_so_and_nothing_is_created(tmp_path: Path) -> None:
     assert _main(["check", *flags]).out == checked.out
 
 
-def test_a_restore_into_a_fresh_pair_publishes_only_that_database(tmp_path: Path) -> None:
-    source_ledger, source_history = _pair(tmp_path / "source")
+@pytest.mark.parametrize("kind", ("ordinary", "extended", "localhost", "extended-unc"))
+def test_a_restore_into_a_fresh_pair_publishes_only_that_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    source_ledger, source_history = _pair(aliases.home / "source # %")
     backups = _backup(source_ledger, source_history)
+    backup = backups["ledger"]
+    source = str(backup) if kind == "ordinary" else aliases.spell(kind, backup)
     ledger, history = tmp_path / "data" / "ledger.db", tmp_path / "data" / "history.db"
     ledger.parent.mkdir()
 
-    run = _main(["restore", "ledger", str(backups["ledger"]), *_flags(ledger, history)])
+    run = _main(["restore", "ledger", source, *_flags(ledger, history)])
 
     assert (run.code, run.err) == (EXIT_SUCCESS, "")
     assert f"There was no ledger database to replace." in run.out

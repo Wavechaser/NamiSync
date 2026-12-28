@@ -22,7 +22,7 @@ from namisync.db.claims import (
     acquire_existing_shared_claim,
     hold_maintenance_claims,
 )
-from namisync.db.connections import SQLITE_SIDECAR_SUFFIXES
+from namisync.db.connections import SQLITE_SIDECAR_SUFFIXES, is_unc_path, validate_database_path
 from namisync.db.contracts import (
     DATABASE_UNAVAILABLE_DIRECTION,
     DatabaseArtifactsChanged,
@@ -146,7 +146,7 @@ class DatabasePairRefusedError(RuntimeError):
         self.contract = contract
 
 
-def require_distinct_database_paths(ledger: Path, history: Path) -> None:
+def require_database_paths(ledger: Path, history: Path) -> None:
     """Refuse a database path at or below a file of the other database.
 
     Taking a claim creates ``<main>.claim``, and SQLite creates the sidecars,
@@ -183,6 +183,17 @@ def require_distinct_database_paths(ledger: Path, history: Path) -> None:
                 f"the {role} database path {main} uses a file of the "
                 f"{other_role} database as a folder"
             )
+    # Even a loopback share can fail WAL initialization after reservation.
+    # Check both roles before either can create a folder or take a claim.
+    if is_unc_path(ledger) or is_unc_path(history):
+        raise ValueError("Use local drive paths for both databases instead of UNC shares.")
+
+
+def resolve_database_pair(ledger_path: str | Path, history_path: str | Path) -> tuple[Path, Path]:
+    ledger = validate_database_path(ledger_path)
+    history = validate_database_path(history_path)
+    require_database_paths(ledger, history)
+    return ledger, history
 
 
 def validate_database_pair(
@@ -194,9 +205,7 @@ def validate_database_pair(
 ) -> DatabasePairContract:
     """Classify cold files without writes, or validate supplied live owners."""
 
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
-    require_distinct_database_paths(ledger, history)
+    ledger, history = resolve_database_pair(ledger_path, history_path)
 
     try:
         return retry_database_validation(lambda: _validate_database_pair_once(
@@ -392,8 +401,8 @@ def initialize_database_pair(
     ``DatabasePairInitializationError``.
     """
 
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
+    ledger = validate_database_path(ledger_path)
+    history = validate_database_path(history_path)
     state = classify_database_pair(
         ledger, history, ledger_database=ledger_database, history_database=history_database,
     )
@@ -555,7 +564,7 @@ def classify_ledger(
     exclusively included. Writes nothing and creates nothing.
     """
 
-    ledger = Path(ledger_path).resolve()
+    ledger = validate_database_path(ledger_path)
     claim = None
     try:
         try:
@@ -652,8 +661,8 @@ def upgrade_database_pair(
     """
 
     observe = _observer(report)
-    ledger = Path(ledger_path).resolve()
-    history = Path(history_path).resolve()
+    ledger = validate_database_path(ledger_path)
+    history = validate_database_path(history_path)
     observe(DatabaseWorkPhase.CHECKING, None)
     contract = validate_database_pair(ledger, history)
     if not (

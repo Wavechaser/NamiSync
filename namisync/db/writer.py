@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy
+from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy, validate_database_path
 
 
 T = TypeVar("T")
@@ -44,7 +44,7 @@ class SerializedWriter:
     ) -> None:
         if retry_timeout_seconds < 0 or retry_interval_seconds < 0:
             raise ValueError("retry bounds cannot be negative")
-        self.path = Path(path).resolve()
+        self.path = validate_database_path(path)
         self._connection = connect(self.path, busy_timeout_ms=busy_timeout_ms)
         self._busy_timeout_ms = int(busy_timeout_ms)
         self._retry_timeout = retry_timeout_seconds

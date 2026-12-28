@@ -155,6 +155,22 @@ def test_sh_g_2_nonlocal_or_relative_root_is_refused_without_creation(
         AppPaths.from_root(value)
 
 
+@pytest.mark.parametrize("name", ("shortened.", "shortened ", r"shortened.\child"))
+def test_data_root_refuses_ambiguous_spelling_before_directory_creation(
+    tmp_path: Path, name: str,
+) -> None:
+    with pytest.raises(AppPathError):
+        AppPaths.from_root(tmp_path / name).acquire_lease().close()
+    assert not list(tmp_path.iterdir())
+
+
+def test_extended_data_root_leases_the_ordinary_directory(tmp_path: Path) -> None:
+    root = tmp_path / "isolated"
+    paths = AppPaths.from_root("\\\\?\\" + str(root))
+    paths.acquire_lease().close()
+    assert paths == AppPaths.from_root(root)
+
+
 def test_missing_local_app_data_is_actionable() -> None:
     with pytest.raises(AppPathError, match="LOCALAPPDATA"):
         AppPaths.production({})

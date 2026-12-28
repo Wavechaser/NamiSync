@@ -442,6 +442,14 @@ subfolder. A hard link outside a root to a file inside it is not seen as inside.
 `subst` and folder-mount aliases are untested. This is not a claim that SQLite
 database files themselves may use overlong paths.
 
+Pair admission, connection owners, readers and writers use the same
+logical drive path, including for a `\\?\` input. The owner still checks
+the role and the open file's identity. Pair admission refuses UNC database
+paths before making either folder or claim. Even a local administrative
+share can fail during SQLite WAL initialization. For SQLite URI opens,
+`sqlite_uri` keeps a UNC filename such as a standalone backup in the
+escaped path so SQLite cannot drop the host.
+
 **Pair preflight and fresh creation.** The service composes the per-file checks
 into one read-only `validate_database_contracts()` preflight returning a
 `fresh`/`ready`/`migration-required`/`incomplete`/`refused` pair state, including
@@ -2016,7 +2024,7 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
   and SQLite would overwrite it as a sidecar. Creating a parent folder at
   such a path would block the file. For absent folders, `folder_uses_file`
   also compares the folded components below a shared existing ancestor.
-  `require_distinct_database_paths` refuses
+  `require_database_paths` refuses
   such a pair with `ValueError` naming the overlap before any file is opened:
   in the service constructor, which every adapter reaches first (the CLI's
   `Configuration error`, exit `2`), in `validate_database_pair`, and before

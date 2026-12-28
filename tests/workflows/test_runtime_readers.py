@@ -182,6 +182,12 @@ def test_a_store_inside_a_root_through_an_admin_share_is_refused_before_any_file
     paths = {"ledger": data / "ledger.db", "history": data / "history.db",
              "settings": data / "settings.json"}
     paths[role] = Path(share) / paths[role].name
+    if role != "settings":
+        # UNC database paths now fail at configuration. An extended drive
+        # spelling still reaches the managed-root placement check.
+        with pytest.raises(ValueError, match="local drive paths"):
+            LocalWorkflowRuntime(paths["ledger"], paths["history"])
+        paths[role] = Path("\\\\?\\" + str(target)) / paths[role].name
     runtime = LocalWorkflowRuntime(
         paths["ledger"], paths["history"], settings_path=paths["settings"],
     )

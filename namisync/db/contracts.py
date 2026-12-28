@@ -32,6 +32,8 @@ from .connections import (
     connect_ledger_reader,
     connect_ledger_writer,
     is_sqlite_busy,
+    sqlite_uri,
+    validate_database_path,
 )
 
 
@@ -129,7 +131,7 @@ class DatabaseConnectionOwner:
     """Keep an admitted database open while its live SQLite users come and go."""
 
     def __init__(self, path: str | Path, *, history: bool) -> None:
-        self.path = Path(path).resolve()
+        self.path = validate_database_path(path)
         self.history = history
         self._lock = RLock()
         require_database_file_contract(self.path, history=history)
@@ -150,7 +152,7 @@ class DatabaseConnectionOwner:
         return value.st_dev, value.st_ino, value.st_mode
 
     def require_role(self, path: str | Path, *, history: bool) -> None:
-        if Path(path).resolve() != self.path or history != self.history:
+        if validate_database_path(path) != self.path or history != self.history:
             raise ValueError("database owner does not match the requested path and role")
 
     def _validate_connection(self, connection: sqlite3.Connection) -> None:
@@ -380,7 +382,7 @@ def probe_database_file_contract(path: str | Path, *, history: bool) -> Database
 
     validator = validate_history_reader_contract if history else validate_ledger_reader_contract
     try:
-        return _validate_file_contract(Path(path).resolve(), validator)
+        return _validate_file_contract(validate_database_path(path), validator)
     except (DatabaseArtifactsChanged, DatabaseAdmissionError):
         raise
     except (OSError, sqlite3.Error, ValueError) as error:
@@ -432,7 +434,7 @@ def _validate_observed_file(
 
 
 def _validate_connection(path: Path, validator: _ContractValidator, *, immutable: bool) -> None:
-    uri = path.as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
+    uri = sqlite_uri(path) + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
     connection = sqlite3.connect(uri, uri=True, isolation_level=None)
     with _cleanup_on_exit(connection.close, "database validation connection close was incomplete"):
         connection.execute("PRAGMA query_only = ON")

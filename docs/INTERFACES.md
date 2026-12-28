@@ -1447,6 +1447,11 @@ One immutable `AppPaths` resolves all GUI artifacts. Only the frozen (PyInstalle
 
 `namisync/version.py` is dependency-free and owns the single product/distribution `VERSION`; package metadata, runtime, About, and logging agree on it. `NICKNAME` may be human-facing but is never compatibility, schema, filename, mutex, or protocol authority. License declarations travel with package metadata. About also packages the existing GPL and a reviewed current Windows dependency/asset notice corpus as local inert text, with version/source attribution. The corpus includes embedded JavaScript, native compatibility assemblies and source-derived Fluent tokens. Dependency/asset changes require reviewing affected source/hash witnesses. Separately installed runtimes and development packages are excluded from About. The portable distribution exports these records with Python/freezer/embedded-component supplements and corresponding-source directions; [TOOLS](TOOLS.md#distribution-preparation) owns that build-time corpus and provenance.
 
+Before resolving `--data-dir`, `AppPaths` checks the Windows spelling
+with the same core helper as the CLI database options. A component ending
+in a dot or space fails before directory creation. Extended drive paths
+use the ordinary spelling for desktop identity and artifacts.
+
 ### Logging and host startup
 
 GUI logging is standard-library-only and configured before pywebview import. It
