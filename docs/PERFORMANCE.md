@@ -21,7 +21,9 @@ kept or promoted under the
 ## Segment O comparisons
 
 Use the Windows x64 [reference machine](#reference-profile-and-collection)
-and project interpreter with local F: fixtures, without WebView2. Compare
+and project interpreter with local F: fixtures, without WebView2. O6
+uses the ordinary suite and temporary volumes specified below. For the
+O1–O3 and O7 product timings compare
 the preceding product (A) and candidate (B) in six fresh processes per
 workload, ABBAAB. Use the median of each variant's three durations and
 report ranges. Check outputs separately. These are local Tier 2 comparisons
@@ -146,6 +148,41 @@ These diagnostics let the process live through disposal. They do not
 simulate termination, a blocked event offer, simultaneous pauses or an
 already waiting flush. The [uncontended gate](#desktop-pause-at-session-end)
 and all production deadlines remain unchanged.
+
+### Ordinary checkpoint verification — 2026-12-28
+
+Time one serial baseline and three consecutive [routine runs](TESTS.md#4-ordinary-repository)
+on identical inputs from process launch through exit, including retries
+and cleanup. Require every run to finish sooner with the same ID, outcome
+and skip reason for each test. Ignore only generated fixture prefixes in
+Windows privilege errors. A separate pytest observer captured terminal
+results. [Recorded samples and checks](../evidence/EV-0077/README.md).
+
+Serial on C: took 1,554.97 s. With 12 workers on D: and serial short-name
+retries on C:, elapsed times were 202.66, 201.72 and 202.50 s (median
+202.50 s). All 12,101 IDs matched. Each run recovered all 11 short-name
+cases, leaving 12,095 passes and six skips for missing privileges or an
+unavailable admin share. The single serial reference gives no estimate
+of serial variability. These results do not change serial gate policy.
+
+### Database opens — 2026-12-28
+
+Use the same empty F: databases with SQLite sidecars present. Open, read
+and close the ledger (instance ID), then History (one absent attempt,
+outside the O2 summary query). For each role time the first call and a
+block of 20 more. Require a lower median block mean for both roles.
+First means first use of that role per process, with ledger always first
+and no disk cache flush. [Samples and validator](../evidence/EV-0077/README.md)
+used SQLite 3.53.4. Durations are ms per call, median (range).
+
+| Role | First before | First after | Repeated before | Repeated after |
+| --- | ---: | ---: | ---: | ---: |
+| Ledger | 29.55 (27.63–30.03) | 29.28 (26.27–29.69) | 6.34 (6.16–6.67) | 4.72 (4.57–4.83) |
+| History | 8.68 (6.85–9.15) | 6.68 (6.52–7.00) | 7.28 (7.27–7.34) | 4.78 (4.73–4.79) |
+
+All reads matched. Separate construction counts over 21 opens per role
+fell from 42 to one. Preflight and live admission still check each
+candidate. No inference about populated page reads or release limits.
 
 ## Segment O design diagnostics
 

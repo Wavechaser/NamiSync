@@ -1,0 +1,56 @@
+{
+  "samples": [
+    {
+      "elapsed_ns": 1554971791100,
+      "exit": 0,
+      "ids_sha256": "b39eaaf533d4e91944f10949f88f16360b7d681a953921e37287becff94ebb40",
+      "name": "serial",
+      "outcomes_sha256": "50c940e2f924f0308f037ca8c95183951c8f594cefd4f22af481407ca88f5bea",
+      "recovered": 0,
+      "retry_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "skipped": 6,
+      "total": 12101
+    },
+    {
+      "elapsed_ns": 202662184900,
+      "exit": 0,
+      "ids_sha256": "b39eaaf533d4e91944f10949f88f16360b7d681a953921e37287becff94ebb40",
+      "name": "run1",
+      "outcomes_sha256": "50c940e2f924f0308f037ca8c95183951c8f594cefd4f22af481407ca88f5bea",
+      "recovered": 11,
+      "retry_sha256": "80ed78567a7ed48a0e63076dbaf8bfd9d8d55aec0d52d0087a66a7713e313e3a",
+      "skipped": 6,
+      "total": 12101
+    },
+    {
+      "elapsed_ns": 201724685400,
+      "exit": 0,
+      "ids_sha256": "b39eaaf533d4e91944f10949f88f16360b7d681a953921e37287becff94ebb40",
+      "name": "run2",
+      "outcomes_sha256": "50c940e2f924f0308f037ca8c95183951c8f594cefd4f22af481407ca88f5bea",
+      "recovered": 11,
+      "retry_sha256": "80ed78567a7ed48a0e63076dbaf8bfd9d8d55aec0d52d0087a66a7713e313e3a",
+      "skipped": 6,
+      "total": 12101
+    },
+    {
+      "elapsed_ns": 202504809300,
+      "exit": 0,
+      "ids_sha256": "b39eaaf533d4e91944f10949f88f16360b7d681a953921e37287becff94ebb40",
+      "name": "run3",
+      "outcomes_sha256": "50c940e2f924f0308f037ca8c95183951c8f594cefd4f22af481407ca88f5bea",
+      "recovered": 11,
+      "retry_sha256": "80ed78567a7ed48a0e63076dbaf8bfd9d8d55aec0d52d0087a66a7713e313e3a",
+      "skipped": 6,
+      "total": 12101
+    }
+  ],
+  "skips": {
+    "tests/core/test_place_identity.py::test_an_exfat_volume_root_contains_its_admin_share_spelling": "Skipped: admin share \\\\localhost\\O$\\ unreachable",
+    "tests/core/test_scan_plan_contracts.py::test_lexical_absolute_path_does_not_follow_a_final_root_reparse": "Skipped: directory reparse creation is unavailable: [WinError 1314] A required privilege is not held by the client: '<fixture>/test_lexical_absolute_path_doe0\\\\target' -> '<fixture>/test_lexical_absolute_path_doe0\\\\configured-root'",
+    "tests/database/test_database_leftovers.py::test_a_file_link_named_like_a_temporary_is_never_listed": "Skipped: creating a file symbolic link needs a privilege this account lacks",
+    "tests/tools/test_cli.py::test_clean_rejects_a_requested_directory_alias": "Skipped: directory symlinks are unavailable: [WinError 1314] A required privilege is not held by the client: '<fixture>/test_clean_rejects_a_requested0\\\\owned' -> '<fixture>/test_clean_rejects_a_requested0\\\\alias'",
+    "tests/tools/test_cli.py::test_report_replacement_rejects_a_reparse_alias": "Skipped: file symlinks are unavailable: [WinError 1314] A required privilege is not held by the client: '<fixture>/test_report_replacement_reject0\\\\victim.json' -> '<fixture>/test_report_replacement_reject0\\\\report.json'",
+    "tests/tools/test_corpus.py::test_claim_detects_reparse_point_replacement_before_mutation": "Skipped: directory symlinks are unavailable: [WinError 1314] A required privilege is not held by the client: '<fixture>/test_claim_detects_reparse_poi0\\\\moved' -> '<fixture>/test_claim_detects_reparse_poi0\\\\owned'"
+  }
+}

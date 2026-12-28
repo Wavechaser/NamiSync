@@ -23,6 +23,18 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Automate ordinary checkpoint verification (2026-12-28)
+
+The [checkpoint runner](docs/TESTS.md#4-ordinary-repository) retries
+short-name skips on ordinary storage and checks both passes together.
+All three runs matched the serial suite. CI and segment close stay serial.
+
+#### Reuse the shipped schema reference (2026-12-28)
+
+Each database role builds its immutable reference once per process.
+[Repeated opens](docs/PERFORMANCE.md#database-opens--2026-12-28) were
+faster while every admission still checked the database and its metadata.
+
 #### Choose recovery priority at Windows session end (2026-12-28)
 
 The [locked History study](docs/PERFORMANCE.md#locked-history-at-session-end--2026-12-28)

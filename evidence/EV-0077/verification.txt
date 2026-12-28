@@ -1,0 +1,12 @@
+Serial seconds 1554.9717911
+Runner seconds [202.6621849, 201.7246854, 202.5048093] median 202.5048093
+PASS: all three faster with equal ID and outcome digests, 12095 passed and 6 skipped.
+ledger A cold_ns median, min, max ms/open 29.5513 27.6327 30.0284
+ledger A block_ns median, min, max ms/open 6.3396 6.1589 6.6709
+ledger B cold_ns median, min, max ms/open 29.277 26.2706 29.6935
+ledger B block_ns median, min, max ms/open 4.7165 4.5706 4.8322
+history A cold_ns median, min, max ms/open 8.6783 6.8517 9.1515
+history A block_ns median, min, max ms/open 7.2772 7.2738 7.3444
+history B cold_ns median, min, max ms/open 6.6843 6.5239 6.9977
+history B block_ns median, min, max ms/open 4.7758 4.7328 4.7887
+PASS

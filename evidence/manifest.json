@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 77,
+  "next_id": 78,
   "records": [
     {
       "id": "EV-0001",
@@ -2637,6 +2637,64 @@
           "path": "validation.json",
           "bytes": 2467,
           "sha256": "76a27c0caf45b9ea4d61e1cbce32c5d308b2910ea18a79d607e645c3855d2f92"
+        }
+      ]
+    },
+    {
+      "id": "EV-0077",
+      "title": "Segment O ordinary verification and database admission comparisons",
+      "date": "2026-12-28",
+      "origin": "build/o67 on milestone2, accepted at de1738f4 with O7 at c2fae1ea and O6 sources identified in README",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2741,
+          "sha256": "3ab3c7807381cdc8b6a16856082b2760f95d0414fd94f74088de0fa768e28868"
+        },
+        {
+          "path": "check_opens.py",
+          "bytes": 1559,
+          "sha256": "2c73f64395809b4553ed2a968798ecfed3c8cf72721c35c3430d2b2f71c0e9f0"
+        },
+        {
+          "path": "check_suite.py",
+          "bytes": 1252,
+          "sha256": "8b000598db0e0ce3cd9d462c27dce0066fd8327e3ffb848053905fbcfde1ddcf"
+        },
+        {
+          "path": "compact.py",
+          "bytes": 2235,
+          "sha256": "95bf52bb45cf3238a3abe7a86ce57aeffa6659a306d4306050bda0b335f0edfb"
+        },
+        {
+          "path": "opens.json",
+          "bytes": 3532,
+          "sha256": "6b80534ef46469147278207d8320aee36f46e74cef6b20645e1f2451a5ffb7ab"
+        },
+        {
+          "path": "opens.py",
+          "bytes": 2350,
+          "sha256": "7338a1078d40755c666ff1d457c0a0edc1f0bcf9d152a691e73383bb5e69c19b"
+        },
+        {
+          "path": "outcomes.py",
+          "bytes": 782,
+          "sha256": "9c0544d8881883aa4df68d6fc149abd6664a7f01d9ea24584589c52dc7be1b3e"
+        },
+        {
+          "path": "suite.json",
+          "bytes": 3399,
+          "sha256": "b22cf3e8b5055f74b9466086545d1e8c3575bebbb9a346c56664704e4b4afc1d"
+        },
+        {
+          "path": "suite.py",
+          "bytes": 989,
+          "sha256": "18a1d32d86a99da690fc0932632a6f898b811b11f646b0544e0476a7bac2b4c7"
+        },
+        {
+          "path": "verification.txt",
+          "bytes": 722,
+          "sha256": "8343ab8fd42f384fbaaf5c9ca15ffd6881886a96518982d6067bfbb6c123758a"
         }
       ]
     }

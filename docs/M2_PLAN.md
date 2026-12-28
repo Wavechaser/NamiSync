@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-28).** Segment S has reopened for
 [consolidation below the desktop](#fourth-pass--consolidation-below-the-desktop).
-[O1–O3 and O5](#segment-o--optimization) are complete. O6 and O7 are active. S32–S40 and O8 are proposed.
+[O1–O3 and O5–O7](#segment-o--optimization) are complete. S32–S40 and O8 are proposed.
 O4 follows S38. Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. G25 and release remain
 proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1061,7 +1061,7 @@ Made existing desktop work easier to find and inspect.
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end.
 - **Entry.** C and D are closed. O4 is accepted and waits for S38.
-  O6 and O7 are accepted. O8 remains proposed. Refresh the
+  Wait for user confirmation that S38 is done. O8 remains proposed. Refresh the
   [design diagnostics](PERFORMANCE.md#segment-o-design-diagnostics) where
   intervening changes affect comparisons.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
@@ -1086,23 +1086,6 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 
-- **M2-O6 Faster ordinary verification with full coverage** (active, accepted 2026-12-28).
-  One runner commit in `tools/repo/ordinary.py`, its tools tests, TESTS,
-  TOOLS and the routine closeout instructions. Compare one serial baseline
-  with three consecutive runs on identical sources after O7. Each must
-  finish sooner including cleanup and match every ID, outcome and skip
-  reason (discount only generated fixture paths). Challenge incomplete
-  reports, failed children, unavailable storage and retry selection.
-  Automate the [routine parallel run](TESTS.md#4-ordinary-repository) for
-  checkpoint verification with isolated temporary fixtures on a fast local
-  volume. If the volume lacks 8.3 names, collect the affected test IDs from
-  actual skips and run them on a capable volume after the workers finish.
-  Report both passes together. Keep failures visible and flag missing,
-  still-skipped or unexpected results. Fall back to the ordinary location
-  when needed. Compare end-to-end time, test IDs, outcomes and skip reasons
-  with serial evidence over three consecutive runs. Preserve worker and
-  child isolation, durability, serial CI and segment close, explicit serial
-  gates and headed and release checks.
 - **M2-O1 Faster review indexes** (complete, 2026-12-28, `602271c4`).
   Bulk packing and iteration preserve [compact view indexes](PRESENTATION.md#current-plan-projection-implementation).
   [Compare, Plan and Inventory matched](PERFORMANCE.md#review-indexes--2026-12-28).
@@ -1132,24 +1115,14 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   showed the cost of waiting for History and of saving before a late
   commit. The user chose recovery first at confirmed Windows session
   end only. O8 owns the proposed follow-up. Current deadlines still apply.
-- **M2-O7 Reuse the reference schema on database opens** (active, accepted 2026-12-28).
-  One change in `db/schema.py`, database schema tests and DATABASE.
-  Check admission and migration consumers. Require equivalent decisions,
-  one successful reference build per role per process and a lower median
-  for 20 repeated open-read-close calls per role on empty local databases
-  (three fresh processes per variant, ABBAAB). Report first opens separately.
-  Stop either row on lost equivalence or failed comparison. Review both
-  independently and record results in PERFORMANCE.
-  For repeated ledger and History reads, build each role's immutable
-  [expected topology](DATABASE.md#exact-topology-authority) lazily from
-  its shipped statements and reuse it within the process. Close the private
-  reference immediately. Never cache connections, instance IDs, candidate
-  catalogs or validation results. Check the full candidate and metadata
-  on every admission. Preserve statistics exceptions and frozen migration
-  checks. Exercise concurrent first use, changed and replaced databases
-  after warm-up, and refusal without writes. Compare construction counts
-  and cold and repeated open-read-close times for both roles. Measure
-  separately from O2's summary query.
+- **M2-O6 Faster ordinary verification with full coverage** (complete, 2026-12-28, `8568020c`).
+  The [checkpoint runner](TESTS.md#4-ordinary-repository) retries actual
+  short-name skips and checks both passes. [Three consecutive runs](PERFORMANCE.md#ordinary-checkpoint-verification--2026-12-28)
+  matched serial and finished sooner. Serial, headed and release gates remain.
+- **M2-O7 Reuse the reference schema on database opens** (complete, 2026-12-28, `c2fae1ea`).
+  Cache only the immutable [expected topology](DATABASE.md#exact-topology-authority).
+  Both roles built once per process and [repeated reads](PERFORMANCE.md#database-opens--2026-12-28)
+  were faster. Candidate admission and migration checks remain in force.
 - **M2-O8 Reserve recovery time at confirmed Windows session end** (proposed).
   User decision, 2026-12-28. Within the [three-second host wait](INTERFACES.md#closing-the-desktop),
   favor saving the paused task over waiting for History. Accept an
