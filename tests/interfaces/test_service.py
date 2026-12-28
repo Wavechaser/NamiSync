@@ -82,7 +82,7 @@ from namisync.workflows import (
     InventoryRequest,
     LocalWorkflowRuntime,
 )
-from namisync.workflows.runtime import HISTORY_WRITER_RETRY_TIMEOUT_SECONDS
+from namisync.workflows.runtime import HISTORY_WRITER_RETRY_TIMEOUT_SECONDS, _LiveExecution
 from namisync.workflows.models import RefusalView
 from namisync.workflows.inventory import (
     IntegrityRequest,
@@ -2390,7 +2390,7 @@ def test_concurrent_service_close_serializes_dependency_retry() -> None:
     assert close_attempts == 2
 
 
-def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
+def test_workflow_runtime_retains_a_store_whose_close_failed(tmp_path) -> None:
     attempts = 0
 
     class Details:
@@ -2404,19 +2404,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
                 raise RuntimeError("writer close failed")
 
     store = Store()
-    runtime = object.__new__(LocalWorkflowRuntime)
-    runtime._lock = Lock()
-    runtime._close_lock = Lock()
-    runtime._ledger_reader_lock = Lock()
-    runtime._history_reader_lock = Lock()
-    runtime._database_pair_lock = Lock()
-    runtime._maintenance_lock = Lock()
-    runtime._ledger_database = None
-    runtime._history_database = None
-    runtime._ledger_reader = None
-    runtime._history_reader = None
-    runtime._closing = False
-    runtime._closed = False
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
     runtime._history_store = store
     plan = Details()
     execution_details = Details()
@@ -2430,14 +2418,13 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     inventory_ref = ref(inventory_details)
     runtime._plans = {"request": plan}
     runtime._execution_details = {"run": execution_details}
-    runtime._retained_execution_reviews = {}
-    runtime._retained_inventory_integrity = {}
     runtime._inventory_details = {"request": inventory_details}
     runtime._comparisons = {"request": comparison}
     runtime._storage = {"request": storage}
     runtime._adoptions = {"request": Details()}
-    runtime._execution_started = {"run": NOW}
-    runtime._execution_ledger = {"run": "a" * 32}
+    runtime._live_executions["run"] = _LiveExecution(NOW, "a" * 32)
+    runtime._packed_plans._plans["run"] = Details()
+    packed_ref = ref(runtime._packed_plans._plans["run"])
     del plan, execution_details, inventory_details, comparison, storage
 
     with pytest.raises(RuntimeError, match="writer close failed"):
@@ -2447,8 +2434,10 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert tuple(runtime._plans) == ("request",)
     assert tuple(runtime._execution_details) == ("run",)
     assert tuple(runtime._inventory_details) == ("request",)
-    assert runtime._execution_started == {"run": NOW}
-    assert runtime._execution_ledger == {"run": "a" * 32}
+    assert tuple(runtime._live_executions) == ("run",)
+    assert runtime._live_executions["run"].started_at == NOW
+    assert runtime._execution_binding("run") == "a" * 32
+    assert packed_ref() is runtime._packed_plans._plans["run"]
     assert plan_ref() is not None
     assert execution_ref() is not None
     assert inventory_ref() is not None
@@ -2462,8 +2451,8 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert runtime._plans == {}
     assert runtime._execution_details == {}
     assert runtime._inventory_details == {}
-    assert runtime._execution_started == {}
-    assert runtime._execution_ledger == {}
+    assert runtime._live_executions == {}
+    assert packed_ref() is None and runtime._packed_plans._plans == {}
     assert plan_ref() is None
     assert execution_ref() is None
     assert inventory_ref() is None
@@ -2473,7 +2462,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert attempts == 2
 
 
-def test_concurrent_workflow_runtime_close_waits_for_failed_attempt() -> None:
+def test_concurrent_workflow_runtime_close_waits_for_failed_attempt(tmp_path) -> None:
     first_entered = Event()
     release_first = Event()
     second_started = Event()
@@ -2490,30 +2479,8 @@ def test_concurrent_workflow_runtime_close_waits_for_failed_attempt() -> None:
                 raise RuntimeError("writer close failed")
 
     store = Store()
-    runtime = object.__new__(LocalWorkflowRuntime)
-    runtime._lock = Lock()
-    runtime._close_lock = Lock()
-    runtime._ledger_reader_lock = Lock()
-    runtime._history_reader_lock = Lock()
-    runtime._database_pair_lock = Lock()
-    runtime._maintenance_lock = Lock()
-    runtime._ledger_database = None
-    runtime._history_database = None
-    runtime._ledger_reader = None
-    runtime._history_reader = None
-    runtime._closing = False
-    runtime._closed = False
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
     runtime._history_store = store
-    runtime._plans = {}
-    runtime._execution_details = {}
-    runtime._retained_execution_reviews = {}
-    runtime._retained_inventory_integrity = {}
-    runtime._inventory_details = {}
-    runtime._comparisons = {}
-    runtime._storage = {}
-    runtime._adoptions = {}
-    runtime._execution_started = {}
-    runtime._execution_ledger = {}
     first_errors: list[Exception] = []
 
     def first_close() -> None:

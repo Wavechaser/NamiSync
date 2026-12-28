@@ -195,8 +195,7 @@ def test_late_review_is_never_installed(tmp_path, monkeypatch, interrupt):
         assert not registry._plan_views and not service._plan_selections
         runtime = service._runtime
         assert not runtime._plans and not runtime._packed_plans._plans
-        assert saved.request_id not in runtime._execution_started
-        assert saved.request_id not in runtime._execution_ledger
+        assert saved.request_id not in runtime._live_executions
         assert not service._dispatcher._item_events[saved.session_id]
         assert store.read() == (saved,)
 

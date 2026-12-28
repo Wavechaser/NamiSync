@@ -597,6 +597,14 @@ def prune_removals(result: HistoryPruneResult) -> str:
     return "Removed " + " and ".join(parts) + "." if parts else "No details were removed."
 
 
+@dataclass(slots=True)
+class _LiveExecution:
+    started_at: datetime
+    # Bound by the first recorder or restored with a pause. A reviewed
+    # ledger stays on the commitment.
+    ledger_instance_id: str | None = None
+
+
 class LocalWorkflowRuntime:
     """Own injected local collaborators and workflow-owned result artifacts."""
 
@@ -690,10 +698,7 @@ class LocalWorkflowRuntime:
         self._storage: dict[str, StorageSnapshot] = {}
         self._adoptions: dict[str, tuple[str, AdoptionSelection]] = {}
         self._inventory_details: dict[str, InventoryDetails] = {}
-        self._execution_started: dict[str, datetime] = {}
-        # The ledger instance a first-use run's first recorder opened, kept
-        # and dropped with its ``_execution_started`` entry.
-        self._execution_ledger: dict[str, str] = {}
+        self._live_executions: dict[str, _LiveExecution] = {}
         self._history_store: HistoryStore | None = None
         self._closing = False
         self._closed = False
@@ -2203,8 +2208,9 @@ class LocalWorkflowRuntime:
             with self._lock:
                 self._plans[artifact.request.request_id] = artifact
                 if task.queue.started_at is not None:
-                    self._execution_started[task.request_id] = started_at
-                    self._execution_ledger[task.request_id] = task.ledger_instance_id
+                    self._live_executions[task.request_id] = _LiveExecution(
+                        started_at, task.ledger_instance_id,
+                    )
             if prefix.blocks:
                 self._packed_plans.remember(
                     task.request_id, artifact.request, artifact.plan, artifact.user_deselected, prefix,
@@ -2630,14 +2636,9 @@ class LocalWorkflowRuntime:
                 "started execution cancellation lacks its original start time"
             )
         _require_utc(request.started_at, "execution start")
-        with self._lock:
-            established = self._execution_started.get(
-                str(request.execution_set.run_id)
-            )
-            if established != request.started_at:
-                raise ValueError(
-                    "canceled execution does not match runtime custody"
-                )
+        self._validate_execution_start(
+            request, mismatch="canceled execution does not match runtime custody",
+        )
         try:
             return settle_canceled_sync_execution(
                 request.continuation,
@@ -2662,12 +2663,9 @@ class LocalWorkflowRuntime:
         if request.started_at is None:
             raise ValueError("started execution failure lacks its original start time")
         _require_utc(request.started_at, "execution start")
-        with self._lock:
-            established = self._execution_started.get(
-                str(request.execution_set.run_id)
-            )
-            if established != request.started_at:
-                raise ValueError("failed execution does not match runtime custody")
+        self._validate_execution_start(
+            request, mismatch="failed execution does not match runtime custody",
+        )
         try:
             return settle_failed_sync_execution(
                 request.continuation,
@@ -4098,8 +4096,7 @@ class LocalWorkflowRuntime:
                 self._storage.clear()
                 self._adoptions.clear()
                 self._inventory_details.clear()
-                self._execution_started.clear()
-                self._execution_ledger.clear()
+                self._live_executions.clear()
                 self._closed = True
 
     def _resolve_volume(self, path: str) -> VolumeId:
@@ -4220,52 +4217,47 @@ class LocalWorkflowRuntime:
     def _open_recording(
         self, spec: RecordingSpec
     ) -> AbstractContextManager[_LedgerRunRecording]:
-        with self._lock:
-            started_at = self._execution_started.get(str(spec.run_id))
-        if started_at is None:
-            raise RuntimeError("execution start time was not established")
-        return _LedgerRunRecording(self, spec, started_at)
+        return _LedgerRunRecording(self, spec, self._recording_start(str(spec.run_id)))
 
-    def _validate_execution_start(self, request: ExecutionRequest) -> None:
-        started_at = request.started_at
-        if started_at is None:
+    def _recording_start(self, run_token: str) -> datetime:
+        with self._lock:
+            live = self._live_executions.get(run_token)
+            if live is None:
+                raise RuntimeError("execution start time was not established")
+            return live.started_at
+
+    def _validate_execution_start(
+        self, request: ExecutionRequest, *, mismatch: str | None = None,
+    ) -> None:
+        if request.started_at is None:
             raise ValueError("execution start time was not established")
         run_token = str(request.execution_set.run_id)
         with self._lock:
-            established = self._execution_started.get(run_token)
-        if established is None:
-            raise ValueError(
-                "resumed execution was not established by this runtime"
-            )
-        if established != started_at:
-            raise ValueError(
-                "resumed execution start time does not match custody"
-            )
+            live = self._live_executions.get(run_token)
+            if live is not None and live.started_at == request.started_at:
+                return
+        if mismatch is not None:
+            raise ValueError(mismatch)
+        if live is None:
+            raise ValueError("resumed execution was not established by this runtime")
+        raise ValueError("resumed execution start time does not match custody")
 
     def _claim_execution_start(
         self,
         request: ExecutionRequest,
         resumed: bool,
     ) -> None:
+        if resumed:
+            self._validate_execution_start(request)
+            return
         started_at = request.started_at
         if started_at is None:
             raise ValueError("execution start time was not established")
         run_token = str(request.execution_set.run_id)
         with self._lock:
-            established = self._execution_started.get(run_token)
-            if resumed:
-                if established is None:
-                    raise ValueError(
-                        "resumed execution was not established by this runtime"
-                    )
-                if established != started_at:
-                    raise ValueError(
-                        "resumed execution start time does not match custody"
-                    )
-            elif established is not None:
+            if run_token in self._live_executions:
                 raise ValueError("execution run token is already in use")
-            else:
-                self._execution_started[run_token] = started_at
+            self._live_executions[run_token] = _LiveExecution(started_at)
 
     def _release_execution_start(self, request: ExecutionRequest) -> None:
         started_at = request.started_at
@@ -4273,18 +4265,19 @@ class LocalWorkflowRuntime:
             return
         run_token = str(request.execution_set.run_id)
         with self._lock:
-            if self._execution_started.get(run_token) == started_at:
+            live = self._live_executions.get(run_token)
+            if live is not None and live.started_at == started_at:
                 self._forget_execution(run_token)
 
     def _forget_execution(self, run_token: str) -> None:
         # Caller holds ``_lock``.
-        self._execution_started.pop(run_token, None)
-        self._execution_ledger.pop(run_token, None)
+        self._live_executions.pop(run_token, None)
         self._packed_plans.finished(run_token)
 
     def _execution_binding(self, run_token: str) -> str | None:
         with self._lock:
-            return self._execution_ledger.get(run_token)
+            live = self._live_executions.get(run_token)
+            return None if live is None else live.ledger_instance_id
 
     def _require_run_ledger(self, spec: RecordingSpec, *, bind: bool) -> None:
         """Refuse a ledger writer for a run whose ledger was replaced.
@@ -4307,8 +4300,9 @@ class LocalWorkflowRuntime:
         ):
             current = self._ledger_instance_id()
             with self._lock:
-                if run_token in self._execution_started:
-                    self._execution_ledger.setdefault(run_token, current)
+                live = self._live_executions.get(run_token)
+                if live is not None and live.ledger_instance_id is None:
+                    live.ledger_instance_id = current
 
     def _finish_existing_recording(
         self,
@@ -4317,11 +4311,7 @@ class LocalWorkflowRuntime:
         recording: RecordingStatus,
     ) -> None:
         run_token = str(spec.run_id)
-        with self._lock:
-            if run_token not in self._execution_started:
-                raise RuntimeError(
-                    "execution start time was not established"
-                )
+        self._recording_start(run_token)
         with LedgerRecorder(
             self.ledger_path,
             clock=self.clock,

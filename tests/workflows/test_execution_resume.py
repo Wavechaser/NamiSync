@@ -44,6 +44,7 @@ from namisync.workflows.models import (
     PlanRequest,
     VerifyContinuation,
 )
+from namisync.workflows.queued import PlanPrefix
 from namisync.workflows.selection import derive_execution_selection
 from namisync.workflows.runtime import EXECUTION_KIND, LocalWorkflowRuntime
 from namisync.workflows.sync import run_execution
@@ -261,7 +262,7 @@ def test_fresh_execution_releases_runtime_custody_before_recording(
         invocation = runtime.open_execution(
             ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(xset)))
         )
-        assert str(xset.run_id) not in runtime._execution_started
+        assert str(xset.run_id) not in runtime._live_executions
         if failure == "exception":
             result = invocation.run(
                 RunContext(lambda _event: None, lambda: None)
@@ -279,7 +280,43 @@ def test_fresh_execution_releases_runtime_custody_before_recording(
             assert result.status is SessionState.REFUSED
             assert result.disposition is Disposition.UNRUN
 
-        assert str(xset.run_id) not in runtime._execution_started
+        assert str(xset.run_id) not in runtime._live_executions
+    finally:
+        runtime.close()
+
+
+def test_stale_execution_cannot_claim_settle_or_release_another_start(tmp_path) -> None:
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    xset = _selection_fixture(tampered=False)
+    stale = ExecutionRequest(xset, NOW)
+    current = replace(stale, started_at=NOW + timedelta(seconds=1))
+    sibling = ExecutionRequest(replace(xset, run_id=validated_run_id("8" * 32)), NOW)
+    checkpoint = ExecutionCheckpoint(stale)
+    try:
+        runtime._claim_execution_start(stale, resumed=False)
+        pending = runtime.open_execution(checkpoint)
+        runtime._release_execution_start(stale)
+        with pytest.raises(ValueError, match="was not established by this runtime"):
+            runtime.open_execution(checkpoint)
+
+        # One live start shares the token, the other shares the time.
+        for request in (current, sibling):
+            runtime._claim_execution_start(request, resumed=False)
+            execution = request.execution_set
+            runtime._packed_plans.remember(
+                str(execution.run_id), PlanRequest("plan", r"C:\source", r"D:\target"),
+                execution.plan, execution.user_deselected, PlanPrefix(),
+            )
+        with pytest.raises(ValueError, match="start time does not match custody"):
+            pending.snapshot()
+        with pytest.raises(ValueError, match="canceled execution does not match runtime custody"):
+            runtime.settle_canceled_execution(checkpoint, Disposition.RAN)
+        with pytest.raises(ValueError, match="failed execution does not match runtime custody"):
+            runtime.settle_failed_execution(checkpoint, Disposition.RAN, None)
+        runtime._release_execution_start(stale)
+        assert set(runtime._live_executions) == set(runtime._packed_plans._plans) == {"9" * 32, "8" * 32}
+        runtime._release_execution_start(current)
+        assert set(runtime._live_executions) == set(runtime._packed_plans._plans) == {"8" * 32}
     finally:
         runtime.close()
 
@@ -296,7 +333,7 @@ def test_canceled_execution_settlement_releases_custody_on_recording_failure(
     xset = _selection_fixture(tampered=False)
     request = ExecutionRequest(ExecuteContinuation(xset), NOW)
     run_token = str(xset.run_id)
-    runtime._execution_started[run_token] = NOW
+    runtime._claim_execution_start(request, resumed=False)
 
     class FailingRecording:
         def __enter__(self):
@@ -335,7 +372,7 @@ def test_canceled_execution_settlement_releases_custody_on_recording_failure(
         else:
             assert result.error is None
 
-        assert run_token not in runtime._execution_started
+        assert run_token not in runtime._live_executions
     finally:
         runtime.close()
 
@@ -417,7 +454,7 @@ def test_execution_pause_before_workflow_entry_snapshots_custody_for_cancel(
         decoded = retained.materialize()
         assert decoded.started_at is not None
         assert (
-            runtime._execution_started[str(execution.execution_set.run_id)]
+            runtime._live_executions[str(execution.execution_set.run_id)].started_at
             == decoded.started_at
         )
 
@@ -445,7 +482,7 @@ def test_execution_pause_before_workflow_entry_snapshots_custody_for_cancel(
 
     assert record.result is not None
     assert record.result.disposition is Disposition.RAN
-    assert str(execution.execution_set.run_id) not in runtime._execution_started
+    assert str(execution.execution_set.run_id) not in runtime._live_executions
     connection = sqlite3.connect(tmp_path / "ledger.db")
     try:
         row = connection.execute(
@@ -620,7 +657,7 @@ def test_a_resume_failing_before_it_runs_keeps_its_completed_work(
             assert dispatcher.resume(session_id).accepted
         record = _settled(dispatcher, session_id)
         dispatcher.close(session_id)
-        assert runtime._execution_started == {}
+        assert runtime._live_executions == {}
     finally:
         dispatcher.shutdown(8)
         runtime.close()
@@ -1038,10 +1075,11 @@ def test_first_use_run_resumes_against_the_ledger_it_was_bound_to(
     runtime, dispatcher, session_id, _backup = _first_use_run_paused_in(tmp_path, phase)
     try:
         bound = _stored_instance(ledger)
-        assert runtime._execution_ledger == {"b" * 32: bound}
+        assert set(runtime._live_executions) == {"b" * 32}
+        assert runtime._execution_binding("b" * 32) == bound
         assert dispatcher.resume(session_id).accepted
         record = _settled(dispatcher, session_id)
-        assert runtime._execution_ledger == {}
+        assert runtime._live_executions == {}
     finally:
         dispatcher.shutdown()
         runtime.close()
