@@ -245,8 +245,8 @@ UNRECORDED = {
         "namisync inventory ROOT, once to create a new one.")),
     "damaged": (_garbage, "History is damaged or is not a database", CHECK),
     "read-only": (_read_only, "NamiSync cannot write to History's file history.db (PermissionError)", (
-        "Make history.db writable before the next run: clear its read-only attribute, or correct "
-        "its permissions.")),
+        "Close any program holding history.db. If it still cannot be written, "
+        "check its read-only attribute and permissions.")),
 }
 
 

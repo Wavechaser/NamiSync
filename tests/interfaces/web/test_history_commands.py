@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _winapi
 import json
 import re
 import shutil
@@ -450,7 +451,25 @@ def test_a_notes_save_answers_every_outcome_in_band(tmp_path: Path) -> None:
     }
     assert unavailable == reply(
         "refused", reason="history-unavailable", direction=unavailable["direction"])
-    assert unavailable["direction"].startswith("Make history.db writable")
+    assert "read-only attribute" in unavailable["direction"]
+
+
+def test_an_unshared_history_claim_does_not_imply_a_permissions_problem(tmp_path: Path) -> None:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    initialize_ledger(ledger)
+    initialize_history(history)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        Path(f"{history}.claim").touch()
+        held = _winapi.CreateFile(
+            f"{history}.claim", _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+        try:
+            refused = _save(dispatcher, WHOLE, None, "x")
+        finally:
+            _winapi.CloseHandle(held)
+        assert refused["reason"] == "history-unavailable"
+        assert "Close any program holding history.db.claim" in refused["direction"]
+        assert _save(dispatcher, WHOLE, None, "x")["state"] == "unknown-run"
 
 
 def test_a_missing_history_knows_no_run_to_note_and_is_not_created(tmp_path: Path) -> None:

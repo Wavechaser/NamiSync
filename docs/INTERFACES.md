@@ -1624,6 +1624,10 @@ desktop (`DesktopGuidance`, `desktop_history`).
   command prints the selected databases' options below them
   ([COMMANDLINE](COMMANDLINE.md#maintenance-commands)). `--json` keeps
   `reset_direction`, `guidance`, `direction` and `history_direction`.
+  Readers seeing an older version allow for an update already underway.
+  A failed claim open can mean another program holds the file. Check
+  for a holder and a writable file and folder. A confirmed maintenance
+  lock keeps its own wait direction.
 - **Desktop.** `NamiSyncService.desktop_refusal` words a contract for a window
   or the startup dialog. Each command is a line of its own that names both
   databases, quotes every path and runs as pasted in PowerShell from any

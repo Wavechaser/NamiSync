@@ -26,12 +26,14 @@ from namisync.interfaces.command_ingress import (
     ingress_bytes,
 )
 from namisync.interfaces.database_guidance import (
+    CLI_CLAIM_ACCESS,
     RESET_REASONS,
     cli_check,
     cli_check_meaning,
     cli_contract,
     cli_error,
     cli_history,
+    cli_missing_for_run,
     cli_problems,
     cli_recovery,
     cli_refusal,
@@ -3478,13 +3480,16 @@ def _database_refusal(
         return None
     if contract.state == "incomplete" and not roots:
         # Missing cold, or found missing under the upgrade's claims.
+        role = "ledger" if contract.reason == "ledger-missing" else "history"
+        direction = cli_missing_for_run(role) if rootless_option == "--run" else (
+            "Run a sync or namisync inventory ROOT, or start NamiSync, once to "
+            "create it, then try again."
+        )
         print(f"Database pair refused: {_safe(contract.reason)}.", file=stderr)
         print(
-            f"The {'ledger' if contract.reason == 'ledger-missing' else 'history'} "
-            f"database is missing. A {rootless_option} command does "
+            f"The {role} database is missing. A {rootless_option} command does "
             "not create it, because no root is given to check its path against. "
-            "Run a sync or namisync inventory ROOT, or start NamiSync, once to "
-            "create it, then try again. "
+            f"{direction} "
             + ("Nothing else was changed." if migrated else "Nothing was changed."),
             file=stderr,
         )
@@ -3632,7 +3637,7 @@ def _run_maintenance(
             except OSError as error:
                 if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
                     return code
-                return _maintenance_os_error(label, error, stderr)
+                return _maintenance_os_error(label, error, stderr, selected)
             except Exception as error:
                 if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
                     return code
@@ -3820,14 +3825,14 @@ def _is_file(value: str) -> bool:
         return False
 
 
-def _maintenance_os_error(label: str, error: OSError, stderr: TextIO) -> int:
+def _maintenance_os_error(
+    label: str, error: OSError, stderr: TextIO, selected: Callable[[TextIO], str] | None,
+) -> int:
     # Met by check only, while taking the claim files; check writes nothing.
     print(f"{label} could not start: {_safe(error)}", file=stderr)
-    print(
-        "NamiSync keeps a .claim file beside each database; check that both "
-        "folders exist and are writable. Nothing was changed.",
-        file=stderr,
-    )
+    print(f"{CLI_CLAIM_ACCESS} Nothing was changed.", file=stderr)
+    if selected is not None:
+        print(selected(stderr), file=stderr)
     _reason("could-not-start")
     return EXIT_FAILED
 

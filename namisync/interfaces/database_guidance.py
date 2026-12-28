@@ -79,8 +79,8 @@ def _neutral_history(remedy) -> str | None:
             "in it before the next run."
         ),
         "allow-file": (
-            f"Make {remedy.file} writable before the next run: clear its read-only "
-            "attribute, or correct its permissions."
+            f"Close any program holding {remedy.file}. If it still cannot be written, "
+            "check its read-only attribute and permissions."
         ),
         "release-file": f"Close the program that holds {remedy.file} before the next run.",
         "free": (
@@ -94,6 +94,25 @@ def _neutral_history(remedy) -> str | None:
 # --- the command line ----------------------------------------------------------
 
 _START = "Start NamiSync, or run a sync or inventory command, once"
+CLI_CLAIM_ACCESS = (
+    "Close any program holding a .claim file beside either database. Check that "
+    "both folders are writable and each .claim path is free or holds a writable file."
+)
+_BACKUP_IN_PLACE = (
+    "Close every NamiSync process and keep the ledger and its sidecars together. "
+    "Use a separate backup with namisync restore ledger <backup file>. "
+    "If you moved your only backup here, copy the intact backup file to a new name "
+    "with no -wal or -journal beside it and restore from that copy. "
+    "If unsure which files belong together, keep them for inspection."
+)
+
+
+def cli_missing_for_run(role: str) -> str:
+    return (
+        "Use the original database pair for this run. A new database cannot recover "
+        f"its records. If you have a {role} backup containing them, use "
+        f"namisync restore {role} <backup file>."
+    )
 
 
 def cli_refusal(contract) -> str | None:
@@ -201,10 +220,7 @@ def cli_check_meaning(check, *, pair_decides: bool) -> str | None:
         )
     if state == "is-backup":
         return (
-            "This ledger is a NamiSync backup copied into place by hand, and "
-            "NamiSync will not use a backup as the live ledger. Put back the "
-            "ledger it replaced, or run namisync restore ledger <backup file>, which "
-            "keeps this file beside the restored ledger."
+            "NamiSync will not use a backup as the live ledger. " + _BACKUP_IN_PLACE
         )
     if state == "unavailable":
         return (
@@ -302,13 +318,11 @@ def _cli_direction(reason: str | None, facts) -> str | None:
             "the damaged files beside it." if facts.restorable else None,
         )
     if reason == "ledger-is-backup":
-        return (
-            "Put back the ledger it replaced, or restore the backup with the command "
-            f"{restore}, which gives the restored ledger a new instance."
-        )
+        return _BACKUP_IN_PLACE
     if reason == "database-older":
         return (
-            f"{_START} to update it together with its "
+            "If an update is already running, wait for it to finish and retry. "
+            f"Otherwise, start NamiSync or run a sync or inventory command once to update it together with its "
             f"{'history' if role == 'ledger' else 'ledger'} database, which is created "
             "new if it is missing; a backup of each updated database is kept beside it."
         )
@@ -503,8 +517,8 @@ class DesktopGuidance:
             )
         if reason == "ledger-is-backup":
             return (
-                f"{_CLOSE}, then put back the ledger it replaced, or restore a backup, "
-                f"which gives the restored ledger a new instance.{self._check()}"
+                f"{_CLOSE} and keep the ledger and its sidecars together. "
+                f"Check how to restore from a separate backup.{self._check()}"
             )
         if reason in _WRONG_ROLE:
             return (

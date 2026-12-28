@@ -1146,6 +1146,70 @@ def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updat
     assert _main(["inventory", str(root), *flags]).code == EXIT_SUCCESS
 
 
+def test_moved_backup_with_wal_can_be_restored_without_separating_the_live_files(tmp_path: Path) -> None:
+    ledger, history = _pair(tmp_path)
+    flags = _flags(ledger, history)
+    backup = _backup(ledger, history)["ledger"]
+    original = backup.read_bytes()
+    _unlink(ledger)
+    backup.rename(ledger)
+    wal = Path(f"{ledger}-wal")
+    wal.touch()
+
+    assert _main(["restore", "ledger", str(ledger), *flags]).code == EXIT_REFUSED
+    checked = _main(["check", *flags])
+    folder = tmp_path / "files"
+    folder.mkdir()
+    refused = _main(["inventory", str(folder), *flags])
+    for text in (checked.out, refused.err):
+        assert "keep the ledger and its sidecars together" in text
+        assert "copy the intact backup file to a new name" in text
+        assert "namisync restore ledger <backup file>" in text
+    assert wal.exists() and ledger.read_bytes() == original
+    standalone = tmp_path / "standalone.db"
+    shutil.copyfile(ledger, standalone)
+    restored = _main(["restore", "ledger", str(standalone), *flags])
+    assert restored.code == EXIT_SUCCESS, restored
+    kept, = tmp_path.glob("ledger.db.replaced-*Z")
+    assert kept.read_bytes() == standalone.read_bytes() == original
+    assert Path(f"{kept}-wal").read_bytes() == b""
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
+
+
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_run_verify_needs_the_original_records_when_a_database_is_missing(tmp_path: Path, role: str) -> None:
+    ledger, history = _pair(tmp_path)
+    missing = ledger if role == "ledger" else history
+    _unlink(missing)
+    run = _main(["verify", "--run", "seeded", *_flags(ledger, history)])
+    assert run.code == EXIT_REFUSED
+    assert f"{role}-missing" in run.err and "original database pair" in run.err
+    assert f"namisync restore {role} <backup file>" in run.err
+    assert "create it, then try again" not in run.err
+    assert _selected(ledger, history) in run.err
+    assert not missing.exists()
+
+
+@pytest.mark.parametrize("directory", (True, False))
+def test_check_explains_an_inaccessible_claim(tmp_path: Path, directory: bool) -> None:
+    ledger, history = _pair(tmp_path)
+    claim = Path(f"{ledger}.claim")
+    if directory:
+        claim.unlink(missing_ok=True)
+        claim.mkdir()
+    else:
+        claim.touch()
+        claim.chmod(0o444)
+    try:
+        run = _main(["check", *_flags(ledger, history)])
+        assert run.code == EXIT_FAILED
+        assert ".claim" in run.err and "writable file" in run.err and "holding" in run.err
+        assert run.err.splitlines()[-1] == _selected(ledger, history)
+    finally:
+        if not directory:
+            claim.chmod(0o666)
+
+
 def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_backup(
     tmp_path: Path,
 ) -> None:

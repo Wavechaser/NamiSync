@@ -105,9 +105,12 @@ instruction. A ledger given as `--history-database` or a history given as
 paths, which look swapped; a file whose role this version does not know is
 refused the same way, with direction to check its path. A ledger that is a
 backup copied into place by hand is refused with `ledger-is-backup` and
-direction to put back the ledger it replaced or restore the backup with
-`namisync restore ledger <backup file>` ([Maintenance
-commands](#maintenance-commands)), never with that instruction; one from an
+direction to keep the live set together and restore from a separate backup
+with `namisync restore ledger <backup file>` ([Maintenance
+commands](#maintenance-commands)). If the only intact backup was moved
+into place, close NamiSync and copy that backup to a fresh name without
+a neighboring `-wal` or `-journal`. Keep the original set for inspection
+if its contents are uncertain. A backup from an
 earlier version (ledger v5 on) is refused so before it would be updated, and
 no backup is written. Commands never
 delete either database or rebuild one from the other. If SQLite reports that a
@@ -480,7 +483,9 @@ file changed since is reported modified or mismatched, and one deleted since
 is reported missing. Before it, `Verifying the N file(s) run RUN copied into
 location ID (its target was <target> when it ran).` is printed. As with
 `--location-id`, the database pair migrates before the run is read, and a
-missing database is refused, not created.
+missing database is refused, not created. Use the original pair or restore
+the missing role from a backup containing the run's records. A new empty
+database cannot supply them.
 
 The scope and the decision to start come from the workflows and the service:
 the run-scope resolver (`LocalWorkflowRuntime.resolve_run_scope`, `RunScope`

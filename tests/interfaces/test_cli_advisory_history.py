@@ -120,8 +120,8 @@ def _claim_read_only(history: Path) -> None:
     os.chmod(f"{history}.claim", stat.S_IREAD)
 
 
-WRITABLE = ("Make {} writable before the next run: clear its read-only attribute, or correct "
-            "its permissions.")
+WRITABLE = ("Close any program holding {}. If it still cannot be written, "
+            "check its read-only attribute and permissions.")
 # Each state, why History cannot record, and what to do about exactly that.
 BROKEN: dict[str, tuple[Callable[[Path], None], str, str]] = {
     "missing": (_missing, "History does not exist",
@@ -405,6 +405,22 @@ def test_recent_does_not_deny_the_syncs_a_forget_cleared(tmp_path: Path) -> None
     # That direction works: the folder is recorded again and verified.
     code, _output, errors = _cli("inventory", str(target), *databases)
     assert code == EXIT_SUCCESS, errors
+
+
+def test_an_unshared_history_claim_can_be_retried_after_release(tmp_path: Path) -> None:
+    ledger, history, selected = _pair(tmp_path)
+    with acquire_database_claim(history, exclusive=True):
+        pass
+    held = _winapi.CreateFile(
+        f"{history}.claim", _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        code, review, errors = _cli("forget", *selected, stdin=io.StringIO("forget\n"))
+    finally:
+        _winapi.CloseHandle(held)
+    assert code == EXIT_DEGRADED and "History did not record it" in review
+    assert "Close any program holding history.db.claim" in errors
+    with acquire_database_claim(history, exclusive=True):
+        pass
 
 
 def test_another_program_holding_historys_file_is_named(tmp_path: Path) -> None:

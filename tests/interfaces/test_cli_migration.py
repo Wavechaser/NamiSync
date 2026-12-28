@@ -168,7 +168,8 @@ def test_history_command_refuses_a_released_history_without_migrating(
     assert result == EXIT_REFUSED
     assert stdout.getvalue() == ""
     assert stderr.getvalue().startswith("History admission refused: The history database")
-    assert "Start NamiSync, or run a sync or inventory command, once" in stderr.getvalue()
+    assert "wait for it to finish" in stderr.getvalue()
+    assert "Otherwise, start NamiSync or run a sync or inventory command once" in stderr.getvalue()
     assert "delete" not in stderr.getvalue().lower()
     assert _files(ledger.parent) == before
     assert not list(ledger.parent.glob("*.backup-*"))

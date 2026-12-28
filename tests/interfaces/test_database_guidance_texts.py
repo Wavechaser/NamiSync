@@ -58,20 +58,24 @@ _TEXTS = (
       "and all of their sidecars for inspection.\n\nTo see what is wrong, run this in "
       "PowerShell:\n" + _CHECK)),
     ("ledger-is-backup", DatabaseFacts("ledger"),
-     ("Condition. Put back the ledger it replaced, or restore the backup with the command "
-      "namisync restore ledger <backup file>, which gives the restored ledger a new "
-      "instance."),
-     ("Condition. Close every NamiSync window and command, then put back the ledger it "
-      "replaced, or restore a backup, which gives the restored ledger a new instance.\n\n"
+     ("Condition. Close every NamiSync process and keep the ledger and its sidecars together. "
+      "Use a separate backup with namisync restore ledger <backup file>. "
+      "If you moved your only backup here, copy the intact backup file to a new name "
+      "with no -wal or -journal beside it and restore from that copy. "
+      "If unsure which files belong together, keep them for inspection."),
+     ("Condition. Close every NamiSync window and command and keep the ledger and its "
+      "sidecars together. Check how to restore from a separate backup.\n\n"
       "To see what is wrong, run this in "
       "PowerShell:\n" + _CHECK)),
     ("database-older", DatabaseFacts("history"),
-     ("Condition. Start NamiSync, or run a sync or inventory command, once to update it "
+     ("Condition. If an update is already running, wait for it to finish and retry. "
+      "Otherwise, start NamiSync or run a sync or inventory command once to update it "
       "together with its ledger database, which is created new if it is missing; a backup "
       "of each updated database is kept beside it."),
      None),
     ("database-older", DatabaseFacts("ledger"),
-     ("Condition. Start NamiSync, or run a sync or inventory command, once to update it "
+     ("Condition. If an update is already running, wait for it to finish and retry. "
+      "Otherwise, start NamiSync or run a sync or inventory command once to update it "
       "together with its history database, which is created new if it is missing; a "
       "backup of each updated database is kept beside it."),
      None),
@@ -369,10 +373,10 @@ _HISTORY_TEXTS = (
      ("Correct the permissions of History's folder so NamiSync can create files in it "
       "before the next run.")),
     ("allow-file",
-     ("Make history.db writable before the next run: clear its read-only attribute, or "
-      "correct its permissions."),
-     ("Make history.db writable before the next run: clear its read-only attribute, or "
-      "correct its permissions.")),
+     ("Close any program holding history.db. If it still cannot be written, "
+      "check its read-only attribute and permissions."),
+     ("Close any program holding history.db. If it still cannot be written, "
+      "check its read-only attribute and permissions.")),
     ("release-file",
      "Close the program that holds history.db before the next run.",
      "Close the program that holds history.db before the next run."),
