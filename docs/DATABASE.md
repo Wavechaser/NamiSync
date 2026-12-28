@@ -128,8 +128,11 @@ admission all select the exact topology authority alongside the current
 markers.
 
 `schema.py` compares the complete ordered `main.sqlite_schema` projection
-`(type, name, tbl_name, sql)` with a private in-memory reference created from the
-shipped role schema. SQLite's stored SQL is compared verbatim: there is no
+`(type, name, tbl_name, sql)` with the shipped role schema. On first use per
+role in each process, under a lock, it builds a private in-memory reference
+from the shipped statements, closes it and retains only the immutable
+projection. Every admission reads the candidate catalog and metadata anew
+outside the lock. SQLite's stored SQL is compared verbatim: there is no
 case folding, whitespace removal, literal rewriting, or object-prefix filter.
 Automatic indexes retain their null SQL. Physical root pages are excluded;
 data and marker values remain outside this definition comparator. Fresh

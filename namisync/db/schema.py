@@ -7,9 +7,11 @@ import json
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Iterable
 
 from namisync.core.formats import FORMAT_VERSIONS
@@ -1356,18 +1358,29 @@ def _refuse_topology(history: bool) -> None:
     )
 
 
+_EXPECTED_TOPOLOGIES: dict[bool, tuple[_SchemaObject, ...]] = {}
+_REFERENCE_LOCK = Lock()
+
+
+def _expected_topology(history: bool) -> tuple[_SchemaObject, ...]:
+    # Concurrent first admissions must build only once. No candidate I/O here.
+    with _REFERENCE_LOCK:
+        if history not in _EXPECTED_TOPOLOGIES:
+            with closing(sqlite3.connect(":memory:")) as reference:
+                for statement in _schema_statements(history):
+                    reference.execute(statement)
+                expected = tuple(_schema_topology(reference))
+            _EXPECTED_TOPOLOGIES[history] = expected
+        return _EXPECTED_TOPOLOGIES[history]
+
+
 def _validate_schema_topology(
     connection: sqlite3.Connection, *, history: bool,
 ) -> None:
     """Compare complete definitions without writing to the candidate connection."""
 
-    reference = sqlite3.connect(":memory:")
-    try:
-        reference.executescript(_schema_script(history))
-        expected = _schema_topology(reference)
-    finally:
-        reference.close()
-    if _without_statistics(_schema_topology(connection)) != expected:
+    expected = _expected_topology(history)
+    if tuple(_without_statistics(_schema_topology(connection))) != expected:
         _refuse_topology(history)
 
 

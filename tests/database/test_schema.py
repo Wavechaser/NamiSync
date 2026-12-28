@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 import os
 import sqlite3
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -1034,6 +1036,66 @@ def test_exact_schema_topology_does_not_replace_marker_value_validation(history:
         schema_module._validate_schema_topology(connection, history=history)
         with pytest.raises(SchemaResetRequired, match=r"schema metadata \(format.numeric\)"):
             validate(connection)
+
+
+def test_concurrent_first_admissions_build_and_close_one_reference_per_role(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = initialize_ledger(tmp_path / "ledger.db")
+    history = initialize_history(tmp_path / "history.db")
+    connect = sqlite3.connect
+    references = []
+
+    def tracked(path, *args, **kwargs):
+        if path != ":memory:":
+            return connect(path, *args, **kwargs)
+        reference = connect(path, check_same_thread=False)
+        references.append(reference)
+        return reference
+
+    monkeypatch.setattr(schema_module, "_EXPECTED_TOPOLOGIES", {})
+    monkeypatch.setattr(sqlite3, "connect", tracked)
+    start = Barrier(4, timeout=10)
+
+    def admit(use_history: bool) -> None:
+        start.wait()
+        if use_history:
+            HistoryRepository(history).close()
+        else:
+            LedgerRepository(ledger).close()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(admit, [False, True, False, True]))
+    assert len(references) == 2
+    for reference in references:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            reference.execute("SELECT 1")
+
+
+@pytest.mark.parametrize("history", [False, True])
+def test_warm_reference_rechecks_changed_catalog_and_replaced_metadata(
+    tmp_path: Path, history: bool,
+) -> None:
+    initialize = initialize_history if history else initialize_ledger
+    repository = HistoryRepository if history else LedgerRepository
+    path = initialize(tmp_path / "current.db")
+    repository(path).close()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE extra (value)")
+    before = _sqlite_artifact_snapshot(path)
+    with pytest.raises(SchemaResetRequired, match="schema topology"):
+        repository(path)
+    assert _sqlite_artifact_snapshot(path) == before
+
+    replacement = initialize(tmp_path / "replacement.db")
+    with closing(sqlite3.connect(replacement)) as connection:
+        connection.execute("UPDATE schema_metadata SET value = 'wrong' WHERE key = 'format.numeric'")
+        connection.commit()
+    replacement.replace(path)
+    before = _sqlite_artifact_snapshot(path)
+    with pytest.raises(SchemaResetRequired, match="format.numeric"):
+        repository(path)
+    assert _sqlite_artifact_snapshot(path) == before
 
 
 def test_exact_schema_topology_is_selected_by_all_admission_boundaries(
