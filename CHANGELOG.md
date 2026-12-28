@@ -101,6 +101,12 @@ beyond M2. Product behavior is unchanged.
 
 ### M2 Segment S
 
+#### Plan database path consolidation (2026-12-28)
+
+The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) proposes
+one interpretation of database paths from selection through opening and
+one definition of reserved files for placement checks.
+
 #### Consolidate scan, execution and recovery decisions (2026-12-28)
 
 The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)

@@ -424,6 +424,9 @@ pairs. Staying open leaves tasks paused until you resume them.
 
 ### M2 Segment S
 
+The proposed [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths)
+covers database path spelling and reserved file placement.
+
 The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
 consolidated scan evidence, execution and recovery, database guidance,
 CLI startup and test setup. It preserved the saved formats and safety checks.

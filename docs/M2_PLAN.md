@@ -16,8 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-28).** Segment S closed its
-[fourth pass](#fourth-pass--consolidation-below-the-desktop).
+**Work order (2026-12-28).** Segment S has reopened for
+[database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks.
 Segments A, B, C and
@@ -1193,6 +1193,8 @@ transport tests timed out.
 - **Fourth pass** closed on 2026-12-28 after
   [S32–S40](#fourth-pass--consolidation-below-the-desktop). The first
   three passes retain their results and the S18 closure record.
+- **Fifth pass** reopened S on 2026-12-28 for
+  [database paths](#fifth-pass--database-paths). S1–S40 remain complete.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1376,6 +1378,49 @@ passed. No mechanism remains open.
   use shared setup. The stale subscription test uses batch retirement and
   checks that the replacement stays open until released. All forty post-copy
   tests retain their assertions under [TESTS](TESTS.md#revising-tests).
+
+#### Fifth pass — Database paths
+
+**Entry.** The review at `71d9a982` found three path defects that predate
+O10. The user reopened S for planning. Both rows await acceptance before
+implementation. Keep [empty CLI options](BUGS.md#bug-0524) separate.
+
+**Limits.** Share the interpretation of a path while retaining live checks
+of file identity, managed roots, claims and connection ownership at use.
+Keep the existing [database placement rules](DATABASE.md) and stored formats.
+Bring any change to supported locations back for a decision.
+
+- **M2-S41 Database path spelling and identity** (proposed, after O10).
+  CLI database options and desktop `--data-dir` must check Windows spelling
+  before resolution or creation. Keep CLI relative paths and the desktop's
+  absolute local path requirement. Use the database layer's ordinary logical
+  path for validation, connection ownership and SQLite opening. Remove the
+  independent conversion that makes the owner disagree with its writer.
+  - **Gate.** Reproduce [BUG-0525](BUGS.md#bug-0525) and
+    [BUG-0529](BUGS.md#bug-0529). For fresh and existing pairs, check,
+    write and reopen the same files through ordinary and extended-length
+    spellings. Verify that an administrative-share URI reaches the intended
+    pair or is refused before creating any artifacts. Exercise desktop
+    directory preparation with trailing dots and spaces and verify that no
+    shortened directory appears. Aliases must still trigger overlap checks.
+- **M2-S42 Reserved companion-file placement** (proposed, after S41).
+  Give workflow pair admission and runtime placement checks one definition
+  of the files reserved by the ledger, History and recovery databases,
+  their claims and SQLite sidecars, settings and presets. Derive it from
+  the existing suffixes and store paths. Remove duplicate enumerations.
+  Reuse `folder_uses_file` in `core/place_identity.py` even when the file is
+  absent. Preserve atomic settings replacement. A conflict found only
+  when using Presets must still refuse Presets alone.
+  - **Gate.** Reproduce [BUG-0527](BUGS.md#bug-0527) through first Inventory
+    with History below `settings.json`, `presets.json` and `recovery.db`.
+    Refuse before creating anything. Cover both database roles, missing and
+    existing files, aliases and custom settings paths. Verify legal sibling
+    and split-directory pairs still open and O10's collision cases still pass.
+
+**Exit.** Review the integrated path from selection through first write and
+reopen. Identify the duplicate decisions removed and the checks retained at
+use. Run the serial [ordinary suite](TESTS.md#4-ordinary-repository), import
+contracts and affected desktop journeys under [TESTS](TESTS.md).
 
 ### Release
 
