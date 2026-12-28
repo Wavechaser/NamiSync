@@ -491,11 +491,10 @@ const challenge = "a".repeat(32);
 post({ kind: "namisync.readiness.v1", challenge });
 assert.equal(appearance.revision(), 0);
 const palette = {
-  kind: "namisync.appearance.v4", revision: 2, theme: "dark", material: "mica",
+  kind: "namisync.appearance.v5", revision: 2, theme: "dark", material: "mica",
   highContrast: false, advancedColor: false, accentFill: "#123456",
   accentFillHover: "#123456E6", accentFillPressed: "#123456CC",
   accentFillForeground: "#FFFFFF", accentTextFill: "#003E92",
-  storageDepth: Array(4).fill(["#123456", "#FFFFFF"]),
 };
 post(palette);
 post({ ...palette, revision: 1, theme: "light" });

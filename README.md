@@ -401,6 +401,10 @@ Click a folder in the [icicle chart](docs/DESKTOP_UI.md#storage-review)
 or press Enter on its table row to explore it. When Plan reports a space
 shortfall, **See what’s using target space** scans the displayed target
 path in a separate Storage task.
+Back stays inside Storage. Choose **Browse** to return to Setup.
+Drive charts show free space and any positive gap between used space and
+scanned sizes. **Partial** folders have a measured subtotal. Storage shows
+skipped folders by name without estimating their contents.
 Folder totals come from the scan. File sizes come from directory listings
 and may lag writes. If a listing times out, **Retry** reads just that
 folder and keeps the totals. A brief drive disconnect or folder swap

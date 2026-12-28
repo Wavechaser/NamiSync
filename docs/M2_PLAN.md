@@ -1062,6 +1062,23 @@ Made existing desktop work easier to find and inspect.
   replaced checksums on both pages during long runs, including a pause,
   scrolling and returning to a tab. Preserve selection and Follow. Never
   present a failed recording as a newly stored checksum.
+- **M2-G27 Storage review** (accepted, 2026-12-28). One commit from the
+  scanner's skipped-folder observation through the Storage snapshot,
+  review, bridge, page and appearance roles. Keep Windows and redirected
+  folders visible without descent or guessed bytes. Distinguish partial
+  totals, unavailable folders and listing limits. Keep Back inside Storage.
+  Show focus, known gaps and free space with theme accent opacity. Check
+  counters against logical bytes including overcounts. Preserve root checks,
+  bounds, snapshot travel and comparison behavior. Update Scanner, Workflows,
+  Bridge, Presentation, Desktop UI and Features with their tests.
+- **M2-G28 Browse drive cards** (accepted, 2026-12-28). After G27, one
+  Setup, volumes, CSS and pinned icons change with Desktop UI and icon
+  documentation. Check binary units, name and free space sorting (bytes
+  and percentage), keyboard access and changing drive identity while
+  polling. Keep admission, path actions and the existing 90% warning.
+  Both rows require focused and owning department checks, installed Browse
+  journeys and independent review. Include icon checks and gallery for G28.
+  Standard stops apply. No new disk probes or startup changes.
 
 ### Segment O — Optimization
 

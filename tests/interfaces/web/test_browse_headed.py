@@ -176,7 +176,8 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert icicle["linked"] and icicle["compact"] and icicle["labels"] == [True, True], icicle
     assert 0 < icicle["gap"] < 25, icicle
     assert "nested" in report["keyboard"]["path"]
-    assert chart["fits"] and chart["hidden"] == "true" and chart["depths"] == 4, chart
+    assert "Studio" in icicle["root"] and icicle["accent"], icicle
+    assert chart["fits"] and chart["hidden"] == "true" and chart["depths"] == 5, chart
     assert chart["path"] == 4 and "Projects" in chart["match"], chart
     assert "Day 01" in report["deep"]["path"] and "sample.dat" in report["deep"]["first"]
     assert ".synctrash" in report["trash"]["path"]
@@ -199,6 +200,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     replaced = report["replacement"]
     assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 1, replaced
     assert "new.bin" in replaced["rows"][0]
+    assert report["first_back"]["disabled"]
     assert report["setup"] == {"path": str(other), "a": str(root / "nested")}
     window = report["window_match"]
     assert window["offscreen"] and "Zebra" in window["match"] and window["away"], window

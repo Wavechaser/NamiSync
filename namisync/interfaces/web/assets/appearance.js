@@ -1,4 +1,4 @@
-const MESSAGE_KIND = "namisync.appearance.v4";
+const MESSAGE_KIND = "namisync.appearance.v5";
 const OPAQUE_COLOR = /^#[0-9A-F]{6}$/;
 const ALPHA_COLOR = /^#[0-9A-F]{8}$/;
 const KEYS = Object.freeze([
@@ -12,7 +12,6 @@ const KEYS = Object.freeze([
   "kind",
   "material",
   "revision",
-  "storageDepth",
   "theme",
 ]);
 
@@ -27,17 +26,6 @@ function isExactObject(value) {
   }
   const keys = Object.keys(value).sort();
   return keys.length === KEYS.length && keys.every((key, index) => key === KEYS[index]);
-}
-
-function isStorageDepth(value) {
-  if (!Array.isArray(value) || value.length !== 4) return false;
-  for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
-    for (const color of pair) {
-      if (typeof color !== "string" || !OPAQUE_COLOR.test(color)) return false;
-    }
-  }
-  return true;
 }
 
 function isAppearanceMessage(value, previousRevision) {
@@ -57,8 +45,7 @@ function isAppearanceMessage(value, previousRevision) {
     && ALPHA_COLOR.test(value.accentFillHover)
     && ALPHA_COLOR.test(value.accentFillPressed)
     && OPAQUE_COLOR.test(value.accentFillForeground)
-    && OPAQUE_COLOR.test(value.accentTextFill)
-    && isStorageDepth(value.storageDepth);
+    && OPAQUE_COLOR.test(value.accentTextFill);
 }
 
 export function installAppearanceReceiver(webview, root, onApplied = null) {
@@ -92,15 +79,6 @@ export function installAppearanceReceiver(webview, root, onApplied = null) {
       "--color-accent-fill-foreground",
       value.accentFillForeground,
     );
-    const depths = value.storageDepth;
-    root.style.setProperty("--storage-depth-1", depths[0][0]);
-    root.style.setProperty("--storage-depth-1-ink", depths[0][1]);
-    root.style.setProperty("--storage-depth-2", depths[1][0]);
-    root.style.setProperty("--storage-depth-2-ink", depths[1][1]);
-    root.style.setProperty("--storage-depth-3", depths[2][0]);
-    root.style.setProperty("--storage-depth-3-ink", depths[2][1]);
-    root.style.setProperty("--storage-depth-4", depths[3][0]);
-    root.style.setProperty("--storage-depth-4-ink", depths[3][1]);
     revision = value.revision;
     const ready = applicationWaiters.filter(
       (waiter) => revision > waiter.previousRevision,

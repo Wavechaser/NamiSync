@@ -823,6 +823,8 @@ export function taskErrorText(task, unselected = false) {
   return wording(record.error(task), "rail-unread");
 }
 
+export const storageCoverageNotice = "Some entries were skipped or couldn’t be read.";
+
 // unselected: the rail shows this task while another task or Settings is current.
 // view: the task's render view from app.js (bulkResumeAvailable, batchPaused).
 export function taskStatusDigest(task, unselected = false, view = null) {
@@ -992,7 +994,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (externalWait) detail = "Another NamiSync process is using this volume. Work starts automatically when it’s free.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
-  else if (browseScan && record.scanUnread(task)) detail = "Some entries could not be read.";
+  else if (browseScan && record.scanUnread(task)) detail = storage ? storageCoverageNotice : "Some entries could not be read.";
   else if (browseScan) {
     const message = snapshot?.terminal_result?.error ?? (executionState === "canceled"
       ? "Canceled. Rescan or go back to Browse." : storage

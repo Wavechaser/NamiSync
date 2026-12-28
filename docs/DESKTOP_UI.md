@@ -186,11 +186,9 @@ overrides ordinary unverified/modified but never stronger mismatch/error truth.
 Stored evidence, live progress and latest ordinary results remain separate.
 
 Native appearance supplies observed Accent, AccentLight1–3 and AccentDark1–3;
-the page receives semantic accent-fill/text-fill roles. Appearance v4 also
-supplies four `storageDepth` fill and text pairs for the icicle. Keep the
-lightest and darkest shades and choose two intermediate shades to maximize
-the smallest lightness step. Reverse the ramp for dark mode. Choose black
-or white text for higher contrast. Repeated shades can share a fill.
+the page receives semantic accent-fill/text-fill roles through appearance v5.
+The icicle uses the theme's control accent at decreasing opacity for deeper
+folders. Animate fill opacity on hover and press while keeping text opaque.
 Neutral/scales use the
 pinned Fluent token subset, independently tested from the authored palette.
 Its source is `@fluentui/tokens@1.0.0-alpha.24`, commit
@@ -1968,6 +1966,7 @@ admission or a reviewed choice. No action starts Sync.
 ### Storage review
 
 Storage shares [comparison navigation and scan controls](#comparison-review).
+Back stops at the start of folder travel. Use **Browse** to leave Storage.
 One Browse task holds one snapshot. Switching between the two scans follows
 the same cancellation, release and replacement rules as Rescan. A running
 Storage scan shows an indeterminate bar. The table opens after completion
@@ -1976,10 +1975,11 @@ Review the other path and the recording switch before choosing Compare.
 
 - On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
   folders by scanned bytes. Read deeper levels from left to right and
-  compare heights within a column. Click any colored block to enter its
-  folder. Neutral **Other** blocks group files and omitted folders.
-  They do not open. Hover shows the path, size and share of the focused
-  folder and outlines the branch. A tooltip gives exact bytes. As blocks
+  compare heights within a column. The leftmost block names the focused
+  folder or shows the drive with usage and capacity. Click a child folder
+  to enter it. Neutral **Other** blocks group files and omitted folders.
+  Only child folders open. Hover shows the path, size and share of the
+  column total and outlines the branch. A tooltip gives exact bytes. As blocks
   shrink, omit the size and then the name without changing the proportions.
 - The chart and table share Back, Forward and the focused folder. Hover
   or activate a charted table row to highlight its block. A deep block
@@ -1990,7 +1990,7 @@ Review the other path and the recording switch before choosing Compare.
   below 860 px of content width. Keep Name and Size in the narrow table,
   then add Modified and Contents as space allows.
 - At the scan root, **View .synctrash** opens the marked folder even
-  when it is outside the chart or current window.
+  when it is outside the chart or current window. Omit it for skipped folders.
 - The card keeps Back, Forward, breadcrumbs and Rescan beside the folder's
   scanned totals and its direct children. Press Enter or double-click a
   folder to enter it. The shared table reads windows under the current
@@ -2004,13 +2004,17 @@ Review the other path and the recording switch before choosing Compare.
   is restricted to descending size and group omitted files in one row.
 - Folder totals and names come from the scan. Files come from the focused
   listing. A short notice explains listing lag and hard links. Rows mark
-  cloud files, NamiSync entries and unreadable areas. **Changed since scan**
+  cloud files and NamiSync entries. **Partial** marks a measured folder
+  with gaps below it. **Unreadable** means its listing failed. **Not scanned**
+  marks skipped folders, including Windows on a drive scan and redirected
+  folders. A parent listing supplies no size for their contents. **Changed since scan**
   offers Rescan. If the file list fails, keep the scanned folders and
   totals. Distinguish a missing or changed folder, an unsupported name,
   incomplete entry details, a timeout and busy readers. **Retry** reads
   just this folder if the scan could list it. A timeout still allows
   **Compare folder** to fill in A.
-- At a volume root, show used space alongside the scan total. **Not scanned**
+- At a volume root, show used and free space alongside the scan total.
+  Show positive free space and unaccounted usage in the chart. **Not scanned**
   covers skipped and unreadable areas and the difference between file sizes
   and space on disk. Show a dash for an unknown or negative remainder.
 

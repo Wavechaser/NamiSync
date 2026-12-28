@@ -959,12 +959,14 @@ function storageChart(chart, size) {
 
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
-    "folders", "size", "volume", "used", "changed", "listing_error", "limited", "unread", "chart", "trash_node_id"])
+    "folders", "size", "volume", "used", "capacity", "changed", "listing_error", "limited", "unread", "chart", "trash_node_id"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
     && [value.volume, value.changed, value.limited, value.unread].every(v => typeof v === "boolean")
     && (value.listing_error === null || !value.changed && !value.limited
       && isOneOf(value.listing_error, ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"]))
-    && storageBytes(value.size) && storageBytes(value.used) && (value.volume || value.used === null)
+    && storageBytes(value.size) && storageBytes(value.used)
+    && (value.used === null ? value.capacity === null : value.volume && !value.crumbs?.length
+      && driveCounter(value.capacity) && value.capacity !== "0" && BigInt(value.used) <= BigInt(value.capacity))
     && storageSort(value.sort_column, value.sort_direction)
     && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
     && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
@@ -993,7 +995,8 @@ function storageRow(row, index, total) {
     "folders", "owned", "cloud", "unread"]) && isNodeId(row.node_id) && isBoundedPath(row.display)
     && row.depth === 0 && row.visible_index === index && row.position_in_set === index + 1 && row.set_size === total
     && row.parent_visible_index === null && row.first_child_visible_index === null && row.expanded === null
-    && ["folder", "file", "omitted", "remainder"].includes(row.kind) && row.is_container === (row.kind === "folder")
+    && ["folder", "skipped", "file", "omitted", "remainder"].includes(row.kind) && row.is_container === (row.kind === "folder")
+    && (row.kind !== "skipped" || row.size === null && row.unread)
     && storageBytes(row.size) && (row.modified === null || isScalar64(row.modified))
     && [row.files, row.folders].every(isNonnegativeInteger)
     && [row.owned, row.cloud, row.unread].every(v => typeof v === "boolean");
@@ -1720,9 +1723,12 @@ export function readVolumes(refresh) {
     TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_volumes.response_policy]);
 }
 
-function validateVolumes(rows) {
-  const counter = (value) => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value)
+function driveCounter(value) {
+  return typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value)
     && BigInt(value) <= 18446744073709551615n;
+}
+
+function validateVolumes(rows) {
   const letters = new Set();
   return Array.isArray(rows) && rows.length <= 26 && rows.every((entry) => listedRow(entry, row => {
     if (typeof row?.letter !== "string" || !/^[A-Z]$/.test(row.letter) || letters.has(row.letter)) return false;
@@ -1734,7 +1740,7 @@ function validateVolumes(rows) {
       && (row.medium === null || isOneOf(row.medium, ["removable", "network", "optical", "RAM disk", "SSD", "HDD"]))
       && (row.connection === null || isOneOf(row.connection, ["USB", "SAS", "SATA", "virtual", "NVMe"]))
       && ((row.free === null && row.total === null) || (row.state === "ready"
-        && counter(row.free) && counter(row.total) && row.total !== "0" && BigInt(row.free) <= BigInt(row.total)));
+        && driveCounter(row.free) && driveCounter(row.total) && row.total !== "0" && BigInt(row.free) <= BigInt(row.total)));
   }));
 }
 

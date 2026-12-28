@@ -36,7 +36,7 @@ const firstApplication = receiver.whenApplied().then(() => {
   applied = true;
 });
 const base = {
-  kind: "namisync.appearance.v4",
+  kind: "namisync.appearance.v5",
   revision: 2,
   theme: "dark",
   highContrast: false,
@@ -47,10 +47,6 @@ const base = {
   accentFillPressed: "#123456CC",
   accentFillForeground: "#FFFFFF",
   accentTextFill: "#003E92",
-  storageDepth: [
-    ["#99EBFF", "#000000"], ["#0091F8", "#000000"],
-    ["#0067C0", "#FFFFFF"], ["#001A68", "#FFFFFF"],
-  ],
 };
 
 receive({ data: { ...base, revision: 1, accentFill: "red;url(x)" } });
@@ -72,14 +68,7 @@ receive({ data: { ...base, revision: 6, advancedColor: "true" } });
 const { advancedColor: _omitted, ...withoutAdvancedColor } = base;
 receive({ data: { ...withoutAdvancedColor, revision: 6 } });
 receive({ data: { ...base, revision: 6, kind: "namisync.appearance.v3" } });
-const firstThree = base.storageDepth.slice(0, 3);
-for (const storageDepth of [
-  undefined, firstThree, [...base.storageDepth, ...firstThree],
-  [...firstThree, ["#123456"]], [...firstThree, ["#123456", "red;url(x)"]],
-  [...firstThree, [["#123456"], "#000000"]], [...firstThree, ["#123456CC", "#FFFFFF"]],
-]) {
-  receive({ data: { ...base, revision: 6, storageDepth } });
-}
+receive({ data: { ...base, revision: 6, kind: "namisync.appearance.v4", storageDepth: [] } });
 receive({ data: { ...base, revision: 6, accentTextFill: "red;url(x)" } });
 const { accentTextFill: _omittedTextFill, ...withoutAccentTextFill } = base;
 receive({ data: { ...withoutAccentTextFill, revision: 6 } });
@@ -92,7 +81,6 @@ receive({
     material: "degraded",
     theme: "light",
     advancedColor: true,
-    storageDepth: [...base.storageDepth].reverse(),
   },
 });
 await nextApplication;

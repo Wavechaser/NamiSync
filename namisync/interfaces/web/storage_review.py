@@ -145,9 +145,9 @@ class StorageReview:
         trash = None
         for i in listing.children:
             d = snapshot.folders[i]
-            if index == 0 and d.owned:
+            if index == 0 and d.owned and not d.skipped:
                 trash = _id(i)
-            rows.append(_Row(i, "folder", d.name, d.size, d.modified, d.files, d.folders,
+            rows.append(_Row(i, "skipped" if d.skipped else "folder", d.name, d.size, d.modified, d.files, d.folders,
                              d.owned, d.cloud, d.unread))
         start = len(snapshot.folders)
         for i, f in enumerate(listing.files, start):
@@ -157,7 +157,7 @@ class StorageReview:
         rows.sort(key=lambda row: (checked_path_key(row.name), row.name),
                   reverse=column == "filename" and descending)
         if column == "filename":
-            rows.sort(key=lambda row: row.kind != "folder")
+            rows.sort(key=lambda row: row.kind not in ("folder", "skipped"))
         else:
             def key(row):
                 value = row.value(column)
@@ -203,6 +203,7 @@ class StorageReview:
             "view_revision": self.revision, "sort_column": self.column, "sort_direction": self.direction,
             "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
             "folders": folder.folders, "size": _number(folder.size), "volume": volume,
+            "capacity": _number(self.snapshot.capacity) if volume else None,
             "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
             "limited": self.listing.limited, "listing_error": self.listing.error, "unread": folder.unread,
             "chart": self.chart, "trash_node_id": self.trash_node_id,
@@ -211,7 +212,7 @@ class StorageReview:
     def update(self, *, expected_revision, sort_column, sort_direction, focus_node_id):
         if expected_revision == self.revision:
             index = 0 if focus_node_id is None else int(focus_node_id[5:], 16)
-            if index >= len(self.snapshot.folders):
+            if index >= len(self.snapshot.folders) or self.snapshot.folders[index].skipped:
                 raise ValueError("Storage folder is unavailable")
             revision = next_revision(self.revision)
             self._show(index, sort_column, sort_direction)

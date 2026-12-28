@@ -193,12 +193,12 @@ The [Storage workflow](../namisync/workflows/storage.py) reserves its one
 volume for a [scanner walk](SCANNER.md#disk-usage-walk). Check cancellation
 between entries and during aggregation. Roll direct file counts and bytes
 backwards through parent indexes to obtain subtree bytes, file and folder
-counts. Propagate unreadable coverage to ancestors. An unlisted folder has
+counts. Propagate incomplete coverage to ancestors. An unlisted folder has
 unknown size, and its readable ancestors report partial sums. Publish only
 after the final cancellation check. Runtime releases the in-memory result
 on task retirement or close. This path uses no ledger, History or recents.
 
-A drive root adds used space from the caller's total and free counters.
+A drive root retains capacity and used space from the caller's total and free counters.
 Subtract scanned logical bytes for the remainder. A negative difference
 or unavailable counters leave it unknown. Allocation, compression and
 multiple names for a file can all affect the difference.

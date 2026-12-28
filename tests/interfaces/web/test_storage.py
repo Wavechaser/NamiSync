@@ -200,6 +200,23 @@ def test_storage_points_to_root_trash_even_when_too_small_to_chart(tmp_path):
         assert focused["trash_node_id"] is None
 
 
+def test_skipped_storage_folders_are_visible_but_cannot_be_focused(tmp_path):
+    root = scanner.storage_root(str(tmp_path))
+    folders = (
+        StorageFolder(None, str(tmp_path), None, False, False, listed=True, size=0, unread=True),
+        StorageFolder(0, ".synctrash", None, True, False, skipped=True, unread=True),
+        StorageFolder(0, "denied", None, False, False, unread=True),
+    )
+    view = StorageReview(StorageSnapshot(root, folders, None))
+    assert view.summary()["trash_node_id"] is None
+    skipped, denied = view.window(expected_revision=0, offset=0, limit=2, anchor_node_id=None)["rows"]
+    assert skipped["kind"] == "skipped" and not skipped["is_container"] and skipped["size"] is None
+    assert denied["kind"] == "folder" and denied["unread"]
+    with pytest.raises(ValueError, match="unavailable"):
+        view.update(expected_revision=0, focus_node_id=skipped["node_id"],
+                    sort_column="filename", sort_direction="ascending")
+
+
 def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch):
     # One remainder per expanded parent, including the focus. Stay inside
     # the bridge's one-window bound even when tuning both dimensions.
@@ -224,8 +241,9 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
         folder(15, "last", 2 * unit), folder(17, "too deep", 2 * unit),
     )
     monkeypatch.setattr(StorageSnapshot, "listing", lambda self, i: self.failed_listing(i, "unavailable"))
-    view = StorageReview(StorageSnapshot(SimpleNamespace(volume=True), folders, 110 * unit))
+    view = StorageReview(StorageSnapshot(SimpleNamespace(volume=True), folders, 110 * unit, 150 * unit))
     summary = view.summary()
+    assert summary["capacity"] == str(150 * unit)
     assert summary["listing_error"] == "unavailable" and summary["unread"]
     chart = summary["chart"]
     assert [(b["depth"], b["name"], b["offset"], b["size"]) for b in chart] == [
@@ -247,6 +265,7 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
         patch.setattr(storage_review, "_chart", lambda *_: pytest.fail("sort rebuilt the chart"))
         assert view.update(expected_revision=0, focus_node_id=None, **sort)["chart"] == chart
     deeper = view.update(expected_revision=1, focus_node_id=chart[13]["node_id"], **sort)
+    assert deeper["capacity"] is None and deeper["used"] is None
     assert [b["name"] for b in deeper["chart"]] == ["last", "too deep"]
     assert [c["name"] for c in deeper["crumbs"]] == ["one", "large", "exact"]
     unknown = view.update(expected_revision=2, focus_node_id=f"node-{11:032x}", **sort)
@@ -314,7 +333,7 @@ def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
         ), limited=True, omitted_files=23, omitted_bytes=27)
         monkeypatch.setattr(StorageSnapshot, "listing", lambda *_: listing)
         monkeypatch.setattr(StorageSnapshot, "volume", True)
-        view = StorageReview(replace(snapshot, used=80))
+        view = StorageReview(replace(snapshot, used=80, capacity=100))
         summary = view.summary()
         assert summary["limited"] and summary["sort_column"] == "size" and summary["used"] == "80"
         assert summary["chart"] == []

@@ -69,6 +69,7 @@ def test_unreadable_and_linked_folders_are_retained_without_entering_links(tmp_p
     assert parent.direct_files == 1 and parent.direct_bytes == 2
     assert {child.name for child in children} == {"denied", "link"}
     assert all(not child.listed and child.incomplete for child in children)
+    assert {child.name: child.skipped for child in children} == {"denied": False, "link": True}
     with pytest.raises(OSError):
         scanner.storage_root(str(chosen / "link"))
 

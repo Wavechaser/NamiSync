@@ -179,7 +179,11 @@ def test_volume_summary_and_windows_exclusion(runtime, tmp_path, monkeypatch, us
     runtime.open_storage(checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
     snapshot = runtime.get_storage("read")
     assert snapshot.volume and snapshot.used == used and snapshot.remainder == remainder
-    assert snapshot.folders[0].size == 5 and snapshot.folders[0].folders == 0
+    assert snapshot.capacity == 10
+    assert snapshot.folders[0].size == 5 and snapshot.folders[0].folders == 1
+    skipped = snapshot.folders[1]
+    assert skipped.name == "Windows" and skipped.skipped and skipped.size is None
+    assert snapshot.listing(1).error == "unavailable"
     assert not snapshot.listing(0).changed
 
 

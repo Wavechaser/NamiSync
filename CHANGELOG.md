@@ -335,6 +335,12 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Browse and Storage polish (2026-12-28)
+
+Storage keeps Back inside folder history. The icicle starts with the focused
+folder, uses the theme accent and shows free and unaccounted space on drives.
+The table distinguishes partial totals, skipped folders and unreadable folders.
+
 #### Preview high contrast in the development shell (2026-12-22)
 
 Run `.\tools\desktop\gui.ps1 -Mode forced` to preview dark forced colors

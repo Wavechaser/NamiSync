@@ -239,9 +239,9 @@ Core's local volume-name check rejects UNC, mapped network and substituted
 letters before probing the path. Bind the current volume anchor and identity,
 admit the configured root chain and remember the directory identity where
 the filesystem supports it. The same exact mount exception as a full scan
-applies at the anchor alone. On a drive-wide walk omit the Windows folder
-reported by GetWindowsDirectoryW from both the census and focused listings.
-An explicit folder scan has no such exclusion.
+applies at the anchor alone. On a drive-wide walk retain the Windows folder
+reported by GetWindowsDirectoryW in its parent's listing, but skip descent
+as for a reparse directory. An explicit folder scan has no Windows exclusion.
 
 The directory queue doubles as the parent-indexed census. Charge each
 directory before appending it, including the root and unreadable or redirected

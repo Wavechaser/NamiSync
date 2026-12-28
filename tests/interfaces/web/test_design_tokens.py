@@ -256,14 +256,6 @@ WINDOWS_ACCENT_FALLBACK = {
         "--color-accent-fill-hover": "#0067C0E6",
         "--color-accent-fill-pressed": "#0067C0CC",
         "--color-accent-fill-foreground": "#FFFFFF",
-        "--storage-depth-1": "#001A68",
-        "--storage-depth-1-ink": "#FFFFFF",
-        "--storage-depth-2": "#0067C0",
-        "--storage-depth-2-ink": "#FFFFFF",
-        "--storage-depth-3": "#0091F8",
-        "--storage-depth-3-ink": "#000000",
-        "--storage-depth-4": "#99EBFF",
-        "--storage-depth-4-ink": "#000000",
     },
     "dark": {
         "--color-accent-fill": "#4CC2FF",
@@ -271,14 +263,6 @@ WINDOWS_ACCENT_FALLBACK = {
         "--color-accent-fill-hover": "#4CC2FFE6",
         "--color-accent-fill-pressed": "#4CC2FFCC",
         "--color-accent-fill-foreground": "#000000",
-        "--storage-depth-1": "#99EBFF",
-        "--storage-depth-1-ink": "#000000",
-        "--storage-depth-2": "#0091F8",
-        "--storage-depth-2-ink": "#000000",
-        "--storage-depth-3": "#0067C0",
-        "--storage-depth-3-ink": "#FFFFFF",
-        "--storage-depth-4": "#001A68",
-        "--storage-depth-4-ink": "#FFFFFF",
     },
 }
 AUTHORED_CONTROL_VALUES = {
@@ -748,41 +732,16 @@ def test_sh_g_11_fluent_table_matches_pinned_source_transcription() -> None:
         )
 
 
-def test_storage_fallback_matches_the_default_windows_ramp() -> None:
+def test_storage_uses_the_control_accent_with_readable_labels() -> None:
     light, dark, automatic_dark = _theme_variables(TOKENS.read_text(encoding="utf-8"))
     for theme in (light, dark, automatic_dark):
         expected = SystemAppearance(theme is not light, False, "#0078D4", 26100)
-        for depth, (fill, ink) in enumerate(expected.storage_depth, 1):
-            assert _resolve(f"--storage-depth-{depth}", theme) == fill
-            assert _resolve(f"--storage-depth-{depth}-ink", theme) == ink
-            assert _contrast(fill, ink) >= 4.5
-
-
-def test_storage_selects_separated_native_shades_and_readable_labels() -> None:
-    for d3, d2, d1, accent, l1, l2, l3 in (
-        ("#58001A", "#830326", "#B61131", "#D13438", "#E97174", "#F6A2A4", "#FFCCCC"),
-        ("#003830", "#005D54", "#007D70", "#009688", "#30B9A7", "#73DACA", "#ADEEDF"),
-        ("#6F3600", "#A45200", "#CE7500", "#FFB900", "#FFD13D", "#FFE984", "#FFF4BC"),
-        ("#242424", "#434343", "#646464", "#858585", "#A4A4A4", "#CDCDCD", "#EAEAEA"),
-        ("#242424", "#434343", "#434343", "#858585", "#858585", "#EAEAEA", "#EAEAEA"),
-        ("#242424", "#242424", "#242424", "#858585", "#858585", "#EAEAEA", "#EAEAEA"),
-    ):
-        light, dark = (
-            SystemAppearance(
-                mode, False, accent, 26100,
-                accent_dark_3=d3, accent_dark_2=d2, accent_dark_1=d1,
-                accent_light_1=l1, accent_light_2=l2, accent_light_3=l3,
-            ).storage_depth
-            for mode in (False, True)
-        )
-        assert dark == light[::-1]
-        fills = [fill for fill, _ in light]
-        shades = {d3, d2, d1, accent, l1, l2, l3}
-        assert len(fills) == 4 and len(set(fills)) == min(4, len(shades))
-        assert set(fills) <= shades
-        assert fills == sorted(fills, key=_luminance)
-        assert all(_contrast(a, b) >= 1.5 for a, b in zip(fills, fills[1:]) if a != b)
-        assert all(_contrast(fill, ink) >= 4.5 for fill, ink in light)
+        assert _resolve("--color-accent-fill", theme) == expected.accent_fill
+        # The strongest tint is the hovered branch at 36% opacity.
+        background = _resolve("--color-card-background-solid", theme)
+        for fill in (expected.accent_fill, "#000000", "#FFFFFF"):
+            assert _contrast(_resolve("--color-neutral-foreground", theme),
+                             _composite_over(fill + "5C", background)) >= 4.5
 
 
 def test_sh_g_11_channel_semantic_aliases_are_complete_and_disjoint() -> None:
@@ -929,9 +888,6 @@ def test_sh_g_11_forced_colors_replaces_semantics_with_system_colors() -> None:
     assert "--color-accent-fill-hover: Highlight !important;" in forced
     assert "--color-accent-fill-pressed: Highlight !important;" in forced
     assert "--color-accent-fill-foreground: HighlightText !important;" in forced
-    for depth in range(1, 5):
-        assert f"--storage-depth-{depth}: Canvas !important;" in forced
-        assert f"--storage-depth-{depth}-ink: CanvasText !important;" in forced
     assert "--color-selection-highlight: Highlight;" in forced
     assert "--color-selection-highlight-pressed: Highlight;" in forced
     assert "--color-neutral-border: ButtonBorder;" in forced

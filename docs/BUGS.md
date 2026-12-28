@@ -1482,6 +1482,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0532"></a>
+
+- MINOR - FIXED (2026-12-28). Storage coverage conflation. A readable
+  parent with an inaccessible child showed a measured total beside
+  “Unreadable”. The page treated propagated gaps as a failure to list the
+  parent. It now labels measured totals Partial, identifies deliberately
+  skipped folders and reserves Unreadable for a failed folder listing.
+  Scanner and workflow tests distinguish a denied folder from a junction
+  and check parent totals. Page tests also check the separate listing limit.
+
 <a id="bug-0519"></a>
 
 - MINOR - FIXED (2026-12-27). Adoption eligibility conflation. Adopt

@@ -2016,28 +2016,42 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
+.nami-icicle :is([data-kind="root"], [data-node-id], [data-kind="used"]) {
+  fill: var(--color-accent-fill);
+  color: var(--color-neutral-foreground);
+}
+
 .nami-icicle [data-node-id] {
   cursor: pointer;
-  fill: var(--storage-depth-4);
-  color: var(--storage-depth-4-ink);
 }
 
-.nami-icicle [data-node-id][data-depth="1"] {
-  fill: var(--storage-depth-1);
-  color: var(--storage-depth-1-ink);
+.nami-icicle :is([data-kind="root"], [data-kind="used"]) rect { fill-opacity: 0.32; }
+.nami-icicle [data-node-id] rect { fill-opacity: 0.12; }
+.nami-icicle [data-node-id][data-depth="1"] rect { fill-opacity: 0.30; }
+.nami-icicle [data-node-id][data-depth="2"] rect { fill-opacity: 0.24; }
+.nami-icicle [data-node-id][data-depth="3"] rect { fill-opacity: 0.18; }
+.nami-icicle [data-node-id].on-path rect { fill-opacity: 0.36; }
+.nami-icicle [data-node-id]:active rect { fill-opacity: 0.22; }
+
+.nami-icicle [data-kind="free"] {
+  fill: var(--color-neutral-canvas);
 }
 
-.nami-icicle [data-node-id][data-depth="2"] {
-  fill: var(--storage-depth-2);
-  color: var(--storage-depth-2-ink);
+.nami-icicle [data-kind="gap"] rect {
+  stroke-dasharray: 4 3;
+  stroke: var(--color-control-border);
 }
 
-.nami-icicle [data-node-id][data-depth="3"] {
-  fill: var(--storage-depth-3);
-  color: var(--storage-depth-3-ink);
+.nami-icicle__gap {
+  border: 1px dashed var(--color-control-border);
+  border-radius: var(--radius-small);
+  font-size: var(--font-size-caption);
+  padding: var(--space-2);
+  text-align: center;
 }
 
 .nami-icicle rect {
+  transition: fill-opacity var(--motion-duration-fast) var(--motion-easing-standard);
   rx: var(--radius-small);
   stroke: var(--color-card-background-solid);
   stroke-width: 2px;
@@ -2074,7 +2088,11 @@ body {
   font-weight: var(--font-weight-semibold);
 }
 
-@container (height < 40px) or (width < 76px) {
+.nami-icicle [data-kind="root"] .nami-icicle__label span + span {
+  white-space: normal;
+}
+
+@container (height < 40px) or (width < 56px) {
   .nami-icicle__label span + span { display: none; }
 }
 
@@ -3141,7 +3159,7 @@ body {
     border-color: var(--color-neutral-foreground);
   }
 
-  .nami-icicle g {
+  .nami-icicle svg g[data-kind] {
     forced-color-adjust: none;
     fill: var(--color-neutral-canvas);
     color: var(--color-neutral-foreground);

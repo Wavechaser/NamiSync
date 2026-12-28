@@ -910,8 +910,6 @@ def test_br_g_32_packaged_assets_exclude_active_markup_and_code_sinks(
         "--color-accent-fill-pressed",
         "--color-accent-fill-foreground",
         "--color-accent-text-fill",
-        *(f"--storage-depth-{depth}" for depth in range(1, 5)),
-        *(f"--storage-depth-{depth}-ink" for depth in range(1, 5)),
     }
 
 
@@ -960,14 +958,6 @@ def test_supplemental_node_appearance_receiver_accepts_latest_envelope() -> None
             "--color-accent-fill-pressed": "#123456CC",
             "--color-accent-fill-foreground": "#FFFFFF",
             "--color-accent-text-fill": "#003E92",
-            "--storage-depth-1": "#001A68",
-            "--storage-depth-1-ink": "#FFFFFF",
-            "--storage-depth-2": "#0067C0",
-            "--storage-depth-2-ink": "#FFFFFF",
-            "--storage-depth-3": "#0091F8",
-            "--storage-depth-3-ink": "#000000",
-            "--storage-depth-4": "#99EBFF",
-            "--storage-depth-4-ink": "#000000",
         },
         "resolvedBeforeValidMessage": False,
         "resolvedAfterValidMessage": True,

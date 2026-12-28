@@ -1527,6 +1527,7 @@ class StorageDirectory:
     direct_bytes: int = 0
     listed: bool = False
     incomplete: bool = False
+    skipped: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1537,7 +1538,7 @@ class StorageEntry:
     modified: int | None
     owned: bool
     cloud: bool
-    redirected: bool
+    skip_directory: bool
 
 
 def _windows_directory() -> str:
@@ -1615,8 +1616,6 @@ def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) ->
                 name = validate_relative_path(entry.name)
                 if "\\" in name:
                     raise PathValidationError("Invalid folder entry")
-                if root.windows and _same_logical_path(os.path.join(path, name), root.windows):
-                    continue
                 observed = entry.stat(follow_symlinks=False)
                 directory = is_directory_stat(observed)
                 if directory:
@@ -1642,7 +1641,9 @@ def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) ->
                          and 0 <= size <= MAX_SIGNED_64) else None,
                 modified if 0 <= modified <= MAX_SIGNED_64 else None,
                 _STORAGE_TRASH.excludes(name, is_directory=True) if directory else owned_temp_run_id(name) is not None,
-                cloud, redirected,
+                cloud, directory and (redirected or (
+                    root.windows is not None and _same_logical_path(os.path.join(path, name), root.windows)
+                )),
             )
     check()
 
@@ -1668,7 +1669,7 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
     seen: set[FileIdentity] = set()
     for index, directory in enumerate(directories):
         check()
-        if directory.incomplete:  # A reparse directory observed by its parent.
+        if directory.skipped:
             continue
         count = size = 0
         incomplete = False
@@ -1686,7 +1687,8 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
                     directories.append(StorageDirectory(index, entry.name, entry.modified, entry.owned,
-                                                         entry.cloud, incomplete=entry.redirected))
+                                                         entry.cloud, incomplete=entry.skip_directory,
+                                                         skipped=entry.skip_directory))
                 else:
                     count += 1
                     incomplete |= entry.size is None

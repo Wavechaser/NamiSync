@@ -1429,7 +1429,7 @@ def test_sh_g_12_loaded_document_gets_only_validated_inert_appearance_values() -
 
     assert window.appearance_messages.messages == [
         {
-            "kind": "namisync.appearance.v4",
+            "kind": "namisync.appearance.v5",
             "revision": 1,
             "theme": "dark",
             "highContrast": False,
@@ -1439,7 +1439,6 @@ def test_sh_g_12_loaded_document_gets_only_validated_inert_appearance_values() -
             "accentFillPressed": "#A1B2C3CC",
             "accentFillForeground": "#000000",
             "accentTextFill": "#A1B2C3",
-            "storageDepth": [["#A1B2C3", "#000000"]] * 4,
             "advancedColor": False,
         }
     ]
@@ -1948,7 +1947,7 @@ def test_replaced_document_stays_without_appearance_publication(
     assert controller._open_document_publication(1)
     assert [message["kind"] for message in window.appearance_messages.messages] == [
         "namisync.readiness.v1",
-        "namisync.appearance.v4",
+        "namisync.appearance.v5",
     ]
     native.system = _system(dark=True, accent="#222222")
     native.emit_preference_change()
@@ -1960,7 +1959,7 @@ def test_replaced_document_stays_without_appearance_publication(
     assert not controller._open_document_publication(1)
     assert [message["kind"] for message in window.appearance_messages.messages] == [
         "namisync.readiness.v1",
-        "namisync.appearance.v4",
+        "namisync.appearance.v5",
     ]
     assert "appearance.document_publish_failed" not in caplog.text
     controller.close()
@@ -2227,7 +2226,7 @@ def test_unconfirmed_live_fallback_publishes_degraded_opaque_page_state() -> Non
     native.emit_preference_change()
 
     assert window.appearance_messages.messages[-1] == {
-        "kind": "namisync.appearance.v4",
+        "kind": "namisync.appearance.v5",
         "revision": 2,
         "theme": "dark",
         "highContrast": False,
@@ -2237,7 +2236,6 @@ def test_unconfirmed_live_fallback_publishes_degraded_opaque_page_state() -> Non
         "accentFillPressed": "#ABCDEFCC",
         "accentFillForeground": "#000000",
         "accentTextFill": "#ABCDEF",
-        "storageDepth": [["#ABCDEF", "#000000"]] * 4,
         "advancedColor": False,
     }
     controller.close()

@@ -423,7 +423,7 @@ cases.set("storage-view", async () => {
   const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[],
     chart:[{node_id:"photos", parent_id:null, name:"phot\u202Eos", depth:0, offset:"0", size:"80", unread:false},
       {node_id:null, parent_id:null, name:null, depth:0, offset:"80", size:"20", unread:false}],
-    size:"100", files:12, folders:1, volume:true, used:"150", total:3};
+    size:"100", files:12, folders:1, volume:true, used:"150", capacity:"200", total:3};
   const pages = [], scans = [], moves = [];
   let current = root;
   const panel = createBrowsePanel({
@@ -432,7 +432,7 @@ cases.set("storage-view", async () => {
       moves.push([revision, sort.sortColumn, focus]);
       const next = {...root, view_revision:revision+1, sort_column:sort.sortColumn, sort_direction:sort.sortDirection};
       if (focus) Object.assign(next, {crumbs:[{node_id:focus,name:"photos"}], files:11, folders:0, chart:[],
-        volume:false, used:null, size:"80", limited:true, changed:true, sort_column:"size", sort_direction:"descending", total:2});
+        volume:false, used:null, capacity:null, size:"80", limited:true, changed:true, sort_column:"size", sort_direction:"descending", total:2});
       const failure = {2:"unavailable", 3:"incomplete", 4:"unsupported-name", 6:"timeout"}[revision];
       if (failure) Object.assign(next, {listing_error:failure, total:0, limited:false, changed:false});
       return current = next;
@@ -456,7 +456,7 @@ cases.set("storage-view", async () => {
         parent_visible_index:null, first_child_visible_index:null, expanded:null, ...fields,
       }))});
   }
-  const folder = ["folder", "photos", "80", {files:11}];
+  const folder = ["folder", "photos", "80", {files:11, unread:true}];
   const file = ["file", "temp", "20", {owned:true, cloud:true}];
   const remainder = ["remainder", "Not scanned", "50"];
   show();
@@ -477,7 +477,15 @@ cases.set("storage-view", async () => {
   button("Show chart").dispatch("click");
   assert.ok(!chart.hidden && chart.ariaHidden === "true");
   assert.match(chart.textContent, /phot⟦U\+202E⟧os/);
-  const [folderBlock, otherBlock] = chart.querySelectorAll("g");
+  assert.match(rows.textContent, /photosPartial/);
+  assert.ok(button("Back").disabled);
+  const [drive, folderBlock, otherBlock, gap, free] = chart.querySelectorAll("g");
+  assert.match(drive.textContent, /C:.*150 B \/ 200 B/);
+  assert.deepEqual([drive, folderBlock, otherBlock, gap, free].map(item => item.querySelector("rect").style.height),
+    ["100%", "40%", "10%", "25%", "25%"]);
+  assert.match(gap.textContent, /Not scanned.*50 B/);
+  assert.match(free.textContent, /Free space.*50 B/);
+  for (const item of [drive, gap, free]) item.dispatch("click");
   const row = rows.querySelector(".nami-tree-row");
   row.dispatch("pointerenter");
   assert.ok(folderBlock.classList.contains("on-path"));
@@ -495,12 +503,12 @@ cases.set("storage-view", async () => {
   respond(2, file, folder, remainder);
   await turns();
   assert.deepEqual(moves, [[0, "size", null]]);
-  chart.querySelector("g").dispatch("click");
+  chart.querySelectorAll("g")[1].dispatch("click");
   await turns();
   respond(3, ["file", "big", "60"], ["omitted", "Other files", "21", {files:10}]);
   await turns();
   assert.ok(sizeSort.disabled);
-  assert.ok(chart.hidden && !chart.querySelector("g"));
+  assert.match(chart.querySelector("g").textContent, /photos.*80 B/);
   assert.match(panel.element.textContent, /Changed since scan.*only descending size order/);
   assert.match(rows.textContent, /10 other files.*21 B/);
   button("Rescan").dispatch("click");
@@ -540,6 +548,19 @@ cases.set("storage-view", async () => {
   button("Compare folder").dispatch("click");
   assert.deepEqual([h.model.browse.a, h.model.browse.home], ["C:\\photos", true]);
   panel.suspend();
+  const {createStorageChart} = await importAsset(process.argv[2], "storage_chart.js");
+  const plot = createStorageChart(rows, assert.fail);
+  plot.render({...root, used:"60", unread:true}, null, "C:\\");
+  const blocks = plot.card.querySelectorAll("g");
+  assert.deepEqual(blocks.map(item => [item.dataset.kind, item.querySelector("rect").style.height]),
+    [["root", "100%"], ["folder", "80%"], ["other", "20%"], ["used", "30%"], ["free", "70%"]]);
+  assert.match(plot.card.textContent, /separate scales/);
+  assert.ok(!plot.card.querySelector(".nami-icicle__gap").hidden);
+  plot.render({...root, size:"0", chart:[], used:"0"}, null, "C:\\");
+  assert.deepEqual(plot.card.querySelectorAll("g").map(item => item.dataset.kind), ["root", "free"]);
+  plot.render({...root, capacity:null, used:null, unread:true}, null, "C:\\");
+  assert.ok(!plot.card.querySelector(".nami-icicle__gap").hidden);
+  assert.deepEqual(plot.card.querySelectorAll("g").map(item => item.dataset.kind), ["root", "folder", "other"]);
 });
 
 cases.set("storage-lost", async () => {

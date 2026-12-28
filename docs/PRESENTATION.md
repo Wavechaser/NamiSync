@@ -649,8 +649,13 @@ Neither summary is a filesystem item.
 
 The [icicle](DESKTOP_UI.md#storage-review) uses the folder census alone.
 `StorageReview` caches its layout until focus changes. Sorting the table
-does not move blocks. The denominator is the focused folder's scanned
-bytes, even at a volume root. Zero or unknown totals give no blocks.
+does not move blocks. The server partitions only the focused folder's
+scanned bytes. Zero or unknown totals give no server blocks. The page
+adds a leftmost focus block and uses the same snapshot's drive capacity
+for the scale when known. Positive unaccounted usage and free space
+follow the scanned bytes. When logical sizes exceed usage, show a
+separate used/free column and scale the file tree to its own total.
+An unmeasured gap gets an unscaled label outside the plot.
 
 Tune `CHART_LEVELS` and `CHART_FOLDERS_PER_LEVEL` together in
 [storage_review.py](../namisync/interfaces/web/storage_review.py).
@@ -662,8 +667,7 @@ can qualify at once, so each level needs only a pass over the census.
 
 Each parent with drawn children gets one neutral **Other** block for any
 bytes left after those children, including direct files and omitted folders.
-A branch ends when it has no drawn children. At the focus, a lone remainder
-leaves the table full width. Unknown sizes contribute no invented bytes.
+A branch ends when it has no drawn children. Unknown sizes contribute no invented bytes.
 Unread flags distinguish incomplete totals. At most one remainder for
 the focus and one per drawn parent before the last level brings the
 default layout to at most 36 blocks. Keep the worst case within the

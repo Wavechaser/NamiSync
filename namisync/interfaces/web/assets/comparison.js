@@ -10,7 +10,7 @@ import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
 import { createStorageChart } from "./storage_chart.js";
 import { currentSnapshot, form, sessionReleased, sessionState, stopAttempt } from "./task_record.js";
-import { comparisonRecording, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
+import { comparisonRecording, storageCoverageNotice, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
 
 const COLUMNS = [
   ["filename", "Name", 9], ["status", "Status", 8], ["a-size", "A size", 5],
@@ -84,7 +84,9 @@ function storageRow(node, row, view) {
   const name = fileName(node, row);
   if (row.node_id === view.trash_node_id) node.classList.add("nami-storage__trash");
   if (row.kind === "omitted") renderText(name, count(row.files, "other file"));
-  const notes = [row.owned && "NamiSync", row.cloud && "Cloud", row.unread && "Unreadable"].filter(Boolean);
+  const coverage = row.kind === "skipped" ? "Not scanned"
+    : !row.unread ? null : row.size !== null ? "Partial" : row.is_container ? "Unreadable" : "Size unknown";
+  const notes = [row.owned && "NamiSync", row.cloud && "Cloud", coverage].filter(Boolean);
   if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
   name.title = row.kind === "remainder" ? remainderInfo : name.textContent;
   const bytes = element("div", "nami-file-row__cell nami-storage__size");
@@ -299,7 +301,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
     if (storage) {
-      chartToggle.hidden = !view?.chart.some(block => block.node_id);
+      chartToggle.hidden = view?.size == null;
       trash.hidden = !view?.trash_node_id;
       trash.disabled = visit.busy;
       compare.hidden = !view;
@@ -316,7 +318,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       model.setup.record && progress?.terminal_result ? comparisonRecording(progress.terminal_result) : null,
       wording(info.keptNotice), wording(info.unclosedNotice),
       ...digest.warnings.full, ...digest.liveWarnings.full,
-      view?.unread ? "Some entries could not be read." : null,
+      view?.unread ? storage ? storageCoverageNotice : "Some entries could not be read." : null,
       view?.large || progress?.phase === "comparison-large" ? LARGE : null,
       live && progress?.phase === "comparison-prior-large"
         ? "Inventory previously held over 120,000 entries. A smaller folder may avoid the 150,000 limit." : null,
@@ -326,11 +328,12 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     if (view) {
       header.render({sortColumn:view.sort_column, sortDirection:view.sort_direction, disabled:visit.busy || Boolean(view.limited)});
       filters?.render(view.filters, {}, visit.busy);
-      back.disabled = visit.busy;
+      back.disabled = visit.busy || storage && !model.browse.back?.length;
       forward.disabled = visit.busy || !model.browse.forward?.length;
       if (storage) {
         renderText(totals, [size(view.size) + " scanned", contents(view), view.volume
-          ? view.used === null ? "Used space unknown" : size(view.used) + " used on drive" : null].filter(Boolean).join(" · "));
+          ? view.used === null ? "Used space unknown" : size(view.used) + " used on drive · "
+            + formatByteCount(BigInt(view.capacity) - BigInt(view.used)) + " free" : null].filter(Boolean).join(" · "));
       } else renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
     }
     summary.hidden = storage && Boolean(view) && !notices;
@@ -577,7 +580,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
           ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
         crumbs.scrollLeft = crumbs.scrollWidth;
       }
-      chart?.render(next, browse.active);
+      chart?.render(next, browse.active, focusedPath());
       paint();
       owner.tree = createRows(owner);
       refreshColumns();
@@ -602,7 +605,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   back.addEventListener("click", () => {
     const stack = form(visit.task).browse.back;
     if (stack?.length) navigate(stack.at(-1), "back");
-    else callbacks.browseHome(true);
+    else if (!storage) callbacks.browseHome(true);
   });
   forward.addEventListener("click", () => navigate(form(visit.task).browse.forward.at(-1), "forward"));
   home.addEventListener("click", () => callbacks.browseHome(true));

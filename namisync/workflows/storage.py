@@ -89,6 +89,7 @@ class StorageSnapshot:
     root: StorageRoot
     folders: tuple[StorageFolder, ...]
     used: int | None
+    capacity: int | None = None
 
     @property
     def unread(self) -> bool:
@@ -168,11 +169,12 @@ class StorageSnapshot:
 
 
 def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
-    used = None
+    used = capacity = None
     if root.volume:
         info = drive_info(root.authority.logical_root)
         if info.total is not None and info.free is not None and 0 <= info.total - info.free <= MAX_SIGNED_64:
             used = info.total - info.free
+            capacity = info.total
     directories = walk_storage(root, check)
     # Parents precede their children in the scanner queue. Fold once backwards.
     sizes = [d.direct_bytes for d in directories]
@@ -191,9 +193,9 @@ def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
             unread[parent] |= unread[i]
         result.append(StorageFolder(
             parent, d.name, d.modified, d.owned, d.cloud, d.identity, d.direct_files, d.direct_bytes,
-            d.listed, d.incomplete, sizes[i] if d.listed else None, files[i], folders[i], unread[i],
+            d.listed, d.incomplete, d.skipped, sizes[i] if d.listed else None, files[i], folders[i], unread[i],
         ))
-    return StorageSnapshot(root, tuple(reversed(result)), used)
+    return StorageSnapshot(root, tuple(reversed(result)), used, capacity)
 
 
 class StorageInvocation:

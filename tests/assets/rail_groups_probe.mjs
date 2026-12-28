@@ -174,6 +174,7 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   for (const [name, value, tone, group, view] of [...STATES,
     ...PAGE_FACTS.map(([name, value, tone, view]) => [name, value, tone, "attention", view])]) {
     const digest = taskStatusDigest(value, true, viewOf(view));
+    if (name === "storage unread") assert.match(digest.detail, /skipped or couldn’t be read/);
     assert.deepEqual([cardTone(value, digest), taskGroup(value, viewOf(view))], [tone, group], name);
     rail.render([value], null, null, "task", null, new Map([[value.id, viewOf(view)]]));
     assert.equal(cardsOf(rail)[0].dataset.headlineStatus, tone, `${name}: the card shows the tone its group reads`);
