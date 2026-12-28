@@ -1780,7 +1780,7 @@ class LocalWorkflowRuntime:
         except DatabaseMaintenanceActive:
             return _HISTORY_MAINTAINED
         except OSError as error:
-            return _history_access_problem(error, claim_path(history))
+            return _history_file_problem(error, claim_path(history))
         try:
             try:
                 mode = os.lstat(to_extended_length_path(str(history))).st_mode
@@ -5392,12 +5392,18 @@ def _holds_sqlite_lock(error: BaseException | None) -> bool:
 def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
     """An access Windows denied, on the file or folder the error names, else ``path``."""
 
-    denied = Path(from_extended_length_path(str(path if error.filename is None else error.filename)))
-    if denied == Path(from_extended_length_path(str(path.parent))):
+    denied = path if error.filename is None else Path(
+        from_extended_length_path(str(error.filename))
+    )
+    if same_place(denied, path.parent):
         return _HistoryProblem(
             f"NamiSync cannot create files in History's folder ({type(error).__name__})",
             HistoryRemedy(HistoryRemedyKind.ALLOW_FOLDER),
         )
+    return _history_file_problem(error, denied)
+
+
+def _history_file_problem(error: OSError, denied: Path) -> _HistoryProblem:
     if denied.is_dir():
         return _HistoryProblem(
             f"A folder is in the way of History's file {denied.name}",

@@ -5293,9 +5293,11 @@ entries to fit a batch; use explicit record offsets/limits.
   Backup lost the claim acquisition phase and suggested unreadable databases.
   Prune treated a directory occupying History's claim as a denial on its
   parent. Backup now carries the claim failure to the same guidance as
-  [check](#bug-0494). History names the occupied path and distinguishes
-  its parent. Checked text and JSON, real contention, parent denial and a
-  later backup failure with and without a published ledger copy.
+  [check](#bug-0494). History names an obstructed claim even when it
+  is a junction to the parent. Only the later writability check uses
+  `same_place` to identify a denied folder. Checked text and JSON, real
+  contention, parent denial with ordinary and extended paths and a later
+  failure with and without a published ledger copy.
 
 <a id="bug-0495"></a>
 

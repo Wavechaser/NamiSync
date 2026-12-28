@@ -105,8 +105,10 @@ def test_history_refusals_use_recorders_directions(tmp_path, state, direction):
     assert (path.read_bytes() if path.exists() else None) == before
 
 
-@pytest.mark.parametrize("obstacle", ["claim-folder", "parent", "parent-extended", "held"])
-def test_prune_review_names_the_actual_access_problem(tmp_path, monkeypatch, obstacle):
+@pytest.mark.parametrize(
+    "obstacle", ["claim-folder", "claim-junction", "parent", "parent-extended", "held"],
+)
+def test_prune_review_names_the_actual_access_problem(tmp_path, monkeypatch, request, obstacle):
     from contextlib import nullcontext
     from namisync.db import claims
 
@@ -117,9 +119,15 @@ def test_prune_review_names_the_actual_access_problem(tmp_path, monkeypatch, obs
     if obstacle == "parent-extended":
         options = (*options[:-1], "\\\\?\\" + str(history))
     before = history.read_bytes()
-    if obstacle == "claim-folder":
+    if obstacle.startswith("claim-"):
         claim.unlink(missing_ok=True)
-        claim.mkdir()
+        if obstacle == "claim-junction":
+            import _winapi
+
+            _winapi.CreateJunction(str(tmp_path), str(claim))
+            request.addfinalizer(claim.rmdir)
+        else:
+            claim.mkdir()
     elif obstacle.startswith("parent"):
         access = claims._require_access
 
@@ -140,7 +148,7 @@ def test_prune_review_names_the_actual_access_problem(tmp_path, monkeypatch, obs
         assert "Nothing was changed." in message
         assert ("database maintenance holds History" in message) == (obstacle == "held")
         assert ("cannot create files in History's folder" in message) == obstacle.startswith("parent")
-        if obstacle == "claim-folder":
+        if obstacle.startswith("claim-"):
             assert "history.db.claim" in message and "writable file" in message
     assert history.read_bytes() == before
 
