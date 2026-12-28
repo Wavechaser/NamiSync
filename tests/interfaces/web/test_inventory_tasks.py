@@ -1762,13 +1762,13 @@ def test_resume_copied_verify_keeps_unavailable_row_distinct_from_replacement(tm
         _wait_terminal_snapshot(registry, plan.task_id, execution.session_id)
         _release_terminal(registry, plan.task_id, execution.session_id)
         view = registry.open_inventory_view(plan.task_id)
-        _pause_after_item(service, "verify")
-        check = registry.start_inventory_integrity(
-            plan.task_id, execution.request_id, expected_revision=view["view_revision"],
-            mode="verify", scope="copied", accept_current_evidence=False,
-            command_id="3" * 32, wire_intent=("copied",),
-        )
-        first = _await_pause(service, check.session_id).checkpoint
+        with _pause_after_item(service, "verify"):
+            check = registry.start_inventory_integrity(
+                plan.task_id, execution.request_id, expected_revision=view["view_revision"],
+                mode="verify", scope="copied", accept_current_evidence=False,
+                command_id="3" * 32, wire_intent=("copied",),
+            )
+            first = _await_pause(service, check.session_id).checkpoint
         lost = first.selection_item_ids[1]
         old_name = first.selection_paths[1]
         ledger = service._runtime.ledger_path
@@ -1798,9 +1798,9 @@ def test_resume_copied_verify_keeps_unavailable_row_distinct_from_replacement(tm
         connection.commit()
     assert (target / old_name).is_file()
     with _recovery_desktop(tmp_path) as (service, registry, store):
-        _pause_after_item(service, "verify")
-        assert registry.control_all_tasks("resume").resumed == 1
-        second = _await_pause(service, check.session_id).checkpoint
+        with _pause_after_item(service, "verify"):
+            assert registry.control_all_tasks("resume").resumed == 1
+            second = _await_pause(service, check.session_id).checkpoint
         assert dict(second.completed_bytes)[lost] == 0
         assert len(second.completed_bytes) == 2
         assert store.read()[0].queue.started_at

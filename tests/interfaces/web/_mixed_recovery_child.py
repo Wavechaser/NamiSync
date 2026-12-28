@@ -28,10 +28,8 @@ def _seed(root, service, registry):
         (root / name / "one.txt").write_text(name)
     folders = dict(source=str(root / "queued"), target=str(root / "out"))
     _finish(registry, _start(registry, "1" * 32, **folders))
-    sync = _pause_execution(service, registry, root / "sync", root / "copy")
-    _await_pause(service, sync.session_id)
-    check = _pause_integrity(service, registry, root / "check")
-    _await_pause(service, check.session_id)
+    _pause_execution(service, registry, root / "sync", root / "copy")
+    _pause_integrity(service, registry, root / "check")
     plan = _start(registry, "2" * 32, **folders)
     _finish(registry, plan)
     with _queue_blocked(service) as waiting:

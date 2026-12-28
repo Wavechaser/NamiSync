@@ -1,5 +1,6 @@
 """Standalone checks resume their original desktop attempt and settled item stream."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 
 import pytest
@@ -17,8 +18,8 @@ def _paused(root, service, registry, mode="baseline"):
     source = root / "source"
     source.mkdir()
     (source / "one.txt").write_text("one")
-    run = _pause_integrity(service, registry, source, mode)
-    return _await_pause(service, run.session_id)
+    _, record = _pause_integrity(service, registry, source, mode)
+    return record
 
 
 @pytest.mark.parametrize("mode", ["baseline", "verify", "rebaseline"])
@@ -47,11 +48,11 @@ def test_two_restarts_keep_the_same_attempt_and_pinned_items(tmp_path, mode):
             assert view["presentation"]["items_done"] == done
             assert view["presentation"]["items_total"] == 3
             assert view["gap_first_missed_seq"] is None
+            with _pause_after_item(service, mode) if done == 1 else nullcontext():
+                assert registry.control_integrity(saved.task_id, saved.session_id, "resume").accepted
+                if done == 1:
+                    record = _await_pause(service, saved.session_id)
             if done == 1:
-                _pause_after_item(service, mode)
-            assert registry.control_integrity(saved.task_id, saved.session_id, "resume").accepted
-            if done == 1:
-                record = _await_pause(service, saved.session_id)
                 assert len(record.checkpoint.completed_bytes) == 2
                 assert record.checkpoint.selection_paths == first.selection_paths
                 assert record.checkpoint.completed_bytes[:1] == first.completed_bytes
@@ -118,14 +119,15 @@ def test_first_recorder_binding_and_partial_read_survive_pause_before_first_resu
                 monkeypatch.setattr(inventory, "_register_and_scan", pause_scan)
             else:
                 monkeypatch.setattr(native._WindowsStream, "iter_chunks", pause_read)
+            return nullcontext()
 
         monkeypatch.setattr(_recovery_child, "_pause_after_item", arm)
         source = tmp_path / "source"
         source.mkdir()
         size = 4 * 1024 * 1024 + 1
         (source / "one.txt").write_bytes(b"a" * size)
-        run = _pause_integrity(service, registry, source, "rebaseline")
-        paused = _await_pause(service, run.session_id).checkpoint
+        _, record = _pause_integrity(service, registry, source, "rebaseline")
+        paused = record.checkpoint
         task, = store.read()
         assert paused.ledger_instance_id == task.ledger_instance_id
         assert task.queue.started_at is not None

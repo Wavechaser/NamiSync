@@ -3,6 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from unittest.mock import patch as mock_patch
 from dataclasses import replace
 import sqlite3
 from threading import Event
@@ -31,8 +32,38 @@ def _paused(root, service, registry):
     source.mkdir()
     target.mkdir()
     (source / "one.txt").write_text("one")
-    run = _pause_execution(service, registry, source, target)
-    return _await_pause(service, run.session_id)
+    _, record = _pause_execution(service, registry, source, target)
+    return record
+
+
+@pytest.mark.parametrize("failure", ["start", "timeout"])
+def test_failed_pause_cannot_intercept_the_next_desktop(tmp_path, monkeypatch, failure):
+    from namisync.dispatcher.event_bus import EventHub
+    from tests.interfaces.web import _recovery_child
+
+    original = EventHub.emit
+    with _desktop(tmp_path / "first") as (service, registry, _):
+        def no_item(*args, **kwargs):
+            assert EventHub.emit is not original
+            if failure == "start":
+                raise RuntimeError("start refused")
+            # Expire the wait before a queued session could emit its first item.
+            monkeypatch.setattr(_recovery_child, "monotonic", iter((0, 60)).__next__)
+            return registry.list_tasks().tasks[0]
+
+        monkeypatch.setattr(registry, "start_execution", no_item)
+        with pytest.raises(RuntimeError if failure == "start" else AssertionError,
+                           match="start refused" if failure == "start" else "expected pause"):
+            _paused(tmp_path / "first", service, registry)
+    assert EventHub.emit is original
+    monkeypatch.undo()
+    with _desktop(tmp_path / "next") as (service, registry, _):
+        paused = _paused(tmp_path / "next", service, registry)
+        assert registry.control_all_tasks("resume").resumed == 1
+        task, = registry.list_tasks().tasks
+        done = _wait_terminal_snapshot(registry, task.task_id, paused.session_id)
+        assert done["session_state"] == "completed"
+    assert EventHub.emit is original
 
 
 @pytest.mark.parametrize("action", ["stop", "close"])
@@ -100,8 +131,7 @@ def test_open_stream_does_not_own_the_desktop(tmp_path, monkeypatch, decision):
             registry.control_all_tasks("pause")
             result = registry.control_all_tasks("resume")
             assert (result.resumed, result.opening) == (0, 1)
-            other = _pause_integrity(service, registry, tmp_path / "source")
-            _await_pause(service, other.session_id)
+            _pause_integrity(service, registry, tmp_path / "source")
             first, second = store.read()
             assert first.queue.opening and second.queue.held
             assert service.prepare_desktop_exit() == DesktopExit(paused=2)
@@ -384,7 +414,7 @@ def test_no_resumption_without_the_original_unfinished_run(tmp_path, ledger, mon
 
             with monkeypatch.context() as patch:
                 patch.setattr(_recovery_child, "_pause_after_item",
-                              lambda *args: patch.setattr(dispatch, "_run_core", pause_at_entry))
+                              lambda *args: mock_patch.object(dispatch, "_run_core", pause_at_entry))
                 assert _paused(tmp_path, service, registry).stored.resume_notice
             assert store.read()[0].queue is None
     else:
@@ -540,10 +570,8 @@ def test_resume_opening_a_saved_input_cannot_release_work_after_stay(tmp_path, m
     source.mkdir()
     target.mkdir()
     with _desktop(tmp_path) as (service, registry, store):
-        execution = _pause_execution(service, registry, source, target)
-        _await_pause(service, execution.session_id)
-        check = _pause_integrity(service, registry, source)
-        _await_pause(service, check.session_id)
+        execution, _ = _pause_execution(service, registry, source, target)
+        check, _ = _pause_integrity(service, registry, source)
         saved = store.read()
     with _desktop(tmp_path) as (service, registry, store):
         entered, release = Event(), Event()
@@ -651,9 +679,9 @@ def test_cold_sync_reuses_only_a_verified_packed_plan(tmp_path, monkeypatch, ver
         if version >= 2:
             monkeypatch.setattr(queued, "_plan", lambda *_: pytest.fail("re-encoded a restored plan"))
         registry.open_saved_task(saved["task_id"], saved["session_id"])
-        _pause_after_item(service, "verify")
-        assert registry.control_all_tasks("resume").resumed == 1
-        paused = _await_pause(service, saved["session_id"])
+        with _pause_after_item(service, "verify"):
+            assert registry.control_all_tasks("resume").resumed == 1
+            paused = _await_pause(service, saved["session_id"])
         assert not paused.stored.resume_notice
         assert not store.read()[0].queue.resuming
     [ended], facts = json.loads(run_child(_CHILD, str(tmp_path), "finish", "exit"))

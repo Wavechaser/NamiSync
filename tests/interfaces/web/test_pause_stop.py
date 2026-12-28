@@ -43,11 +43,9 @@ def test_resume_all_leaves_only_offline_pause_and_explains_it(tmp_path, reopen):
     for folder in ("first", "second", "out1", "out2"):
         (tmp_path / folder).mkdir()
     with _recovery_desktop(tmp_path) as (service, registry, store):
-        offline = _pause_execution(service, registry, tmp_path / "first", tmp_path / "out1")
-        original = _await_pause(service, offline.session_id)
-        ready = _pause_execution(service, registry, tmp_path / "second", tmp_path / "out2",
-                                 plan_id="5" * 32, command_id="9" * 32)
-        _await_pause(service, ready.session_id)
+        offline, original = _pause_execution(service, registry, tmp_path / "first", tmp_path / "out1")
+        ready, _ = _pause_execution(service, registry, tmp_path / "second", tmp_path / "out2",
+                                    plan_id="5" * 32, command_id="9" * 32)
         if not reopen:
             resume(service, registry, store)
             return
@@ -62,13 +60,11 @@ def test_stop_unopened_integrity_preserves_results_and_settles_before_next_load(
     target.mkdir()
     (source / "one.txt").write_text("one")
     with _recovery_desktop(tmp_path) as (service, registry, store):
-        check = _pause_integrity(service, registry, source)
-        _await_pause(service, check.session_id)
+        check, _ = _pause_integrity(service, registry, source)
         prefix = service.get_history_items(check.request_id)
         assert len(prefix.items) == 1
         if not single:
-            execution = _pause_execution(service, registry, source, target)
-            _await_pause(service, execution.session_id)
+            execution, _ = _pause_execution(service, registry, source, target)
 
     with _recovery_desktop(tmp_path) as (service, registry, store):
         load = service._runtime.load_input
@@ -154,8 +150,7 @@ def test_kill_opening_pause_during_stop_all_keeps_only_that_pause(tmp_path, inte
         source.mkdir()
         (source / "one.txt").write_text("one")
         with _recovery_desktop(tmp_path) as (service, registry, store):
-            check = _pause_integrity(service, registry, source)
-            _await_pause(service, check.session_id)
+            check, _ = _pause_integrity(service, registry, source)
             saved_id = check.session_id
     else:
         child = Child("from tests.interfaces.web._recovery_child import run; run()",

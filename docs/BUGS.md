@@ -210,6 +210,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0530"></a>
+
+- MINOR - FIXED (2026-12-28). Recovery pause hook retention. A refused
+  start or timeout before the first matching result left a worker's
+  `EventHub.emit` calling the previous desktop. Only a matching item
+  restored it. The recovery helper now scopes the hook to start or resume
+  and the pause wait. A stale bound method cannot pause the next run.
+  Forced both failures and checked a fresh pause and resume in the same
+  process. Lock contention can still cause a timeout as in
+  [BUG-0473](#bug-0473).
+
 <a id="bug-0507"></a>
 
 - MINOR - FIXED (2026-12-26). Pause probe process identity conflation.

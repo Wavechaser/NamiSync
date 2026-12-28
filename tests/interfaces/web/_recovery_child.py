@@ -1,6 +1,6 @@
 """Desktop composition stopped at a real SQLite commit, or started cold with no work."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from hashlib import sha256
 import io
@@ -30,11 +30,12 @@ def _pause_execution(service, registry, source, target, *, plan_id="4" * 32, com
                  options=replace(SETUP_OPTIONS, verify_after_execute=True))
     _wait_terminal_snapshot(registry, old.task_id, old.session_id)
     _release_terminal(registry, old.task_id, old.session_id)
-    _pause_after_item(service, "execute")
-    return registry.start_execution(
-        old.task_id, request_id=old.request_id, expected_revision=0,
-        destructive_acknowledged=False, command_id=command_id, wire_intent=("execute",),
-    )
+    with _pause_after_item(service, "execute"):
+        run = registry.start_execution(
+            old.task_id, request_id=old.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id=command_id, wire_intent=("execute",),
+        )
+        return run, _await_pause(service, run.session_id)
 
 
 def _pause_integrity(service, registry, source, mode="baseline"):
@@ -48,25 +49,32 @@ def _pause_integrity(service, registry, source, mode="baseline"):
     _wait_terminal_snapshot(registry, scan.task_id, scan.session_id)
     _release_terminal(registry, scan.task_id, scan.session_id)
     view = registry.open_inventory_view(scan.task_id)
-    _pause_after_item(service, mode)
-    return registry.start_inventory_integrity(
-        scan.task_id, scan.request_id, expected_revision=view["view_revision"],
-        mode=mode, accept_current_evidence=mode == "rebaseline",
-        command_id="a" * 32, wire_intent=("check",),
-    )
+    with _pause_after_item(service, mode):
+        run = registry.start_inventory_integrity(
+            scan.task_id, scan.request_id, expected_revision=view["view_revision"],
+            mode=mode, accept_current_evidence=mode == "rebaseline",
+            command_id="a" * 32, wire_intent=("check",),
+        )
+        return run, _await_pause(service, run.session_id)
 
 
+@contextmanager
 def _pause_after_item(service, phase):
     emit = EventHub.emit
 
     def pause(hub, body, **kwargs):
         envelope = emit(hub, body, **kwargs)
-        if isinstance(body, ResultItem) and body.phase == phase:
+        # A worker can retain this bound method after a failed wait.
+        if EventHub.emit is pause and isinstance(body, ResultItem) and body.phase == phase:
             EventHub.emit = emit
             assert service.pause(envelope.session_id).accepted
         return envelope
 
     EventHub.emit = pause
+    try:
+        yield
+    finally:
+        EventHub.emit = emit
 
 
 def _await_pause(service, key):
@@ -269,9 +277,10 @@ def run():
             fault = side in ("before", "after", "refused", "lost")
             if fault:
                 reached = _cut(store, scenario, side, lambda: _snapshot(paths, source, target, integrity))
+            record = None
             if scenario == "pause":
-                run = (_pause_integrity(service, registry, source) if integrity
-                       else _pause_execution(service, registry, source, target))
+                run, record = (_pause_integrity(service, registry, source) if integrity
+                               else _pause_execution(service, registry, source, target))
             else:
                 run, = store.read()
             if scenario == "inspect":
@@ -294,9 +303,10 @@ def run():
                 assert entered.wait(5)
                 assert registry.control_all_tasks("pause").paused == 1
             if scenario in ("verify", "second"):
-                _pause_after_item(service, "baseline" if integrity else "verify")
-                control = registry.control_integrity if integrity else registry.control_execution
-                assert control(run.task_id, run.session_id, "resume").accepted
+                with _pause_after_item(service, "baseline" if integrity else "verify"):
+                    control = registry.control_integrity if integrity else registry.control_execution
+                    assert control(run.task_id, run.session_id, "resume").accepted
+                    record = _await_pause(service, run.session_id)
             if scenario in ("finish", "settle", "resuming"):
                 assert registry.control_all_tasks("resume").resumed == 1
             if scenario == "cancel":
@@ -312,7 +322,8 @@ def run():
                 if scenario == "finish":
                     _release_terminal(registry, run.task_id, run.session_id)
             else:
-                record = _await_pause(service, run.session_id)
+                if record is None:
+                    record = _await_pause(service, run.session_id)
                 assert bool(record.stored.resume_notice) == (side == "refused" and scenario != "cancel")
             assert not fault or reached.is_set()
             print(json.dumps([rail(), _snapshot(paths, source, target, integrity)]), flush=True)

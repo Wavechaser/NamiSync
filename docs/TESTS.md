@@ -187,6 +187,9 @@ staged wheel builds and Node directories. Shared constraints remain:
   one such deadline for volume admission, delivery of the injected Gap to the
   observer, release of the worker and reaching Paused. These containment
   deadlines leave product timing and all outcome assertions unchanged.
+  Recovery tests scope their first-item pause hook to the start or resume
+  and its wait. The hook must be gone even when no matching item arrives,
+  so a later test on the worker cannot pause the wrong service.
 - Workers send reports as strict UTF-8. `tests/conftest.py` therefore escapes
   lone surrogates in captured output on workers, but a failure message that
   contains one can still end a worker.
