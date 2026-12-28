@@ -2941,15 +2941,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0484"></a>
 
-- MINOR - OPEN (2026-12-24). New task and close move conflation. If the selected
+- MINOR - OPEN (2026-12-28). New task and close move conflation. If the selected
   task closes while a New task is still being created, the new task appears on the
   rail but its Setup does not open; the page shows another task and nothing says
   why. Selecting the new task opens it, and no task or file is affected. Cause:
   `createBlankTask` opens its task only while `nav.userMove` is unchanged, so that
   a user's own move wins, and `removeClosedTasks` replaces the closed selection
   through `nav.go` without `automatic`, which counts as a user's move. Close
-  finished tasks and a single Close share that path. Found by reading the source;
-  not reproduced. Suggested correction: make that replacement an automatic move.
+  finished tasks and a single Close share that path. Reproduced in the task
+  shell probe by completing Close before Create and returning the updated
+  task list. Without Close the new task opened. An explicit click on a
+  different task correctly kept that task selected.
 
 <a id="bug-0483"></a>
 
@@ -4501,20 +4503,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0320"></a>
 
-- MODERATE - OPEN (2026-11-27). Cold validation live-writer race. A CLI
-  command started while another process writes the same ledger can fail its
-  cold file validation although the pair is healthy. At observer admission
-  the run completes with degraded audit and exit `7`, and the closing line
-  tells the user to check the History path although the ledger was read; in
-  preparation the command exits `4` with `database-busy` or
-  `database-unavailable`. Four simultaneous inventories gave 5 exit `7` and
-  2 exit `4` in 60 rounds. Nothing is damaged and a rerun succeeds. Cause:
-  the validation reads main, `-wal` and `-shm` whole before and after the
-  schema check; a writer changes them three times running (two 10 ms waits),
-  or holds a SQLite lock on `-shm` so the read raises `PermissionError`,
-  which is not retried. Accepted for M2-A4 as bounded and harmless (user
-  decision); the misleading direction belongs with the fix. Residual of
-  [BUG-0225](#bug-0225).
+- MODERATE - OPEN (2026-12-28). Cold validation live-writer race. A writer
+  can change the files across all three validation attempts or lock bytes
+  in `-shm`, failing a read without retry. A healthy pair can be refused.
+  The original 60 rounds of four inventories gave two preparation failures
+  (then exit `4`) and five degraded audits (exit `7`) blaming History for
+  a ledger read. Typed pair refusal now maps to exit `3`. An isolated
+  `BEGIN IMMEDIATE` on either database reproduced `database-unavailable`
+  at the shared-memory read. The stress run was not repeated. The user
+  accepted the bounded refusal for M2-A4. Guidance remains misleading.
+  See [BUG-0225](#bug-0225) and [BUG-0441](#bug-0441).
 
 <a id="bug-0224"></a>
 
@@ -5118,8 +5116,9 @@ entries to fit a batch; use explicit record offsets/limits.
   default settings location. An empty shell variable can select a
   different pair than intended. CLI admission and path selection use
   truth tests for both database options, treating an explicit empty
-  value like an omitted option. Present before O10. Reproduced on a
-  read with isolated app data. No write was attempted.
+  value like an omitted option. Present before O10. Both flags selected
+  the default pair in isolated reads with a separate empty argument and
+  with a trailing `=`. No write was attempted.
 
 <a id="bug-0371"></a>
 
@@ -5204,8 +5203,9 @@ entries to fit a batch; use explicit record offsets/limits.
   that had the id in the replaced ledger. Cause:
   `LocalWorkflowRuntime.ledger_references`, which the service's
   `_task_references` calls, matches retained Inventory views and integrity
-  results by location id alone (`names`), not by the instance each holds; the
-  service matches the task details it keeps the same way.
+  results by location id alone (`names`). Inventory details carry an
+  instance but `RetainedInventoryIntegrity` lacks one. The service also
+  matches task details by id alone.
   It fails safe and nothing is deleted, but the refusal is wrong about the task.
   Closing the named task lets Forget proceed. Reproduced for Forget; Purge uses
   the same check (read from the code). Older than M2-B22, whose checkpoint
@@ -5588,15 +5588,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0367"></a>
 
-- MODERATE - OPEN (2026-12-14). CLI commit interrupt cancellation omission.
-  An interrupt during `namisync sync --commit` prints "Cancellation requested;
-  waiting for cleanup", yet the run copies every file (1,501 of 1,501) and
-  exits 0 with success; the same happens during `--plan-only`, and on base
-  `79eb8597` in human mode. Observed with `_thread.interrupt_main` at swept
-  delays in a real process, not a console Ctrl+C. The success shown is true
-  (the files were copied); the cancellation is what is lost. Cause not traced;
-  the interrupt may reach a session other than the one doing the work. Found
-  at M2-B12c's second review (reproducers in that review's scratch, not kept).
+- MODERATE - OPEN (2026-12-28). CLI commit interrupt cancellation omission.
+  Ctrl+C late in `sync --commit` planning can still start execution.
+  The CLI targets the right session but announces cancellation even on
+  rejection and acts on a completed plan without retaining the interrupt.
+  In nine private Windows console runs on Python 3.15.2, early Ctrl+C
+  canceled planning, re-planning and execution with exit 5. After the
+  workflow returned and again during delivery of its terminal event,
+  an interrupt in re-planning still let all four files copy with exit 0.
+  Completed execution was reported truthfully. The original 1,501-file
+  case used `_thread.interrupt_main`, which can delay delivery until
+  the wait ends. Real Ctrl+C reached the active session promptly.
 
 ### Disk scheduling
 

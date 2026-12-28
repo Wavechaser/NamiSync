@@ -21,6 +21,7 @@ full record.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
+The [remaining bug review](#remaining-bug-review) recommends work only.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1207,6 +1208,55 @@ journeys passed.
   Prune review distinguishes an obstructed claim from parent access.
   Checks covered a junction to the parent, real contention and failures
   before and after publication of the ledger backup.
+
+#### Remaining bug review
+
+Recommendations on `15427ef8`, 2026-12-28. All 38 [open entries](BUGS.md)
+remain open. Six are moderate and 32 minor. This review authorizes no
+changes or new deferrals. Numbers below are BUG ids.
+
+**First priorities**
+
+| Owner and mechanism | Bugs | Recommendation and decisive check |
+| --- | --- | --- |
+| CLI option admission | 0524 | Reject an explicitly empty database option before resolving defaults. Checking only for `None` leaves an empty path resolving to the current folder. Check both flags, separate and attached values, omitted options, text and JSON. Require exit 2 before opening a service or writing anything. |
+| CLI cancellation and session observation | 0367 | Real Ctrl+C reached active sessions promptly. Keep the wait. Retain interrupt intent across planning and stop before Execute or token issuance even if planning won the race. Distinguish rejected cancellation, settled cancellation and completed execution. Test both sides of settlement, a volume wait and other CLI callers. |
+| Inventory admission and History attribution | 0463 | Restore between resolving `--location-id` and admitting the observer. Check the History stamp, subject and registration. If confirmed, read the instance before the id lookup, verify it afterward and carry it through observer and scan admission before registration. Test Inventory, Verify, Baseline and Rebaseline in text and JSON without reusing the Verify `--run` message. An id typed from memory after a restore remains [set aside](#set-aside). |
+| Inventory output and Data reads | 0467, 0462 | Check rows and mappings against the completed scan's ledger before printing either. Keep scan and recording outcomes intact. Separately bind counts and subsequent pages to the first list's instance, including CLI `locations`. Swap ledgers with a reused id and different counts. Require a fresh list on mismatch. |
+
+**Other lanes**
+
+| Owner and mechanism | Bugs | Recommendation and decisive check |
+| --- | --- | --- |
+| Database path spelling and ownership | 0525, 0529 | Keep [S41](#fifth-pass--database-paths). Write and reopen through ordinary and extended paths. An administrative share must reach the intended pair or fail before creation. Refuse invalid desktop roots before creating a shortened folder. |
+| Reserved companion paths | 0527 | Keep S42 after S41. Check absent files as well as existing aliases before first creation. |
+| GUI forced colors | 0513, 0510 | Prioritize the checked switch that can look off. Give the thumb and track distinct system colors. Separately let selected rail children inherit the selected foreground. Check both switch states in Browse, Setup, Settings and Data and inspect the minimum-width rail in forced colors. |
+
+**Focused follow-ups**
+
+| Owner and mechanism | Bugs | Recommendation and decisive check |
+| --- | --- | --- |
+| Cold database validation and reader guidance | 0320, 0372, 0441 | Keep bounded validation and the O3 schedule. An isolated writer on either database reproduced a denied read of locked shared-memory bytes. Classify proven SQLite contention at the read, preserving real access errors. Keep optional ledger membership unknown and avoid blaming History for a ledger failure. Test both roles, missing-list and History during writes, plus backup and the final restore note. Distinguish a stray journal from a lock and a failed destination write. Preserve partial backup facts. |
+| Data page damage reporting | 0446 | Map SQLite corruption found during a page read to the existing damaged response at the workflow read boundary. Contrast a healthy open followed by a damaged page with ordinary access denial. |
+| Bridge refusals | 0477, 0478 | Check plan availability at the registry before a view or Execute. Classify filter limits where options are prepared for Start and Replace, consistently with Prepare. Exercise canceled and failed plans and each filter boundary directly. Avoid broad exception catches. Low priority because the normal page guards both. |
+| Setup input and progress | 0364, 0428 | Validate on leaving the path and Clear controls together. Clear only a settled admission's own delay notice. Test Tab twice, actual Clear, concurrent source and target checks and returning from Settings. |
+| Task selection and History | 0484, 0497 | Make fallback selection after Close automatic so a pending New task can still open. Explicit navigation must win. Clear the stale capacity refusal when a slot opens and republish History, preserving unrelated messages. Exercise both single and bulk close. |
+| Recovery actions | 0489, 0498 | Use the existing uncertain-close state to suppress unusable Reload advice and reads. Point failed Plan reads to the Plan pane when selecting the task opens Integrity. Exercise both gestures without retrying a mutation. |
+| Rail progress | 0499 | Coalesce a rail repaint when ordinary progress arrives off the review page. Keep hidden review reads and Follow idle. Test Settings, History and drafts with unchanged phase, then a terminal transition. |
+| Folder and refusal wording | 0496, 0475, 0476, 0362 | Start with Setup's typed missing state. For Integrity and Resume, use structured causes where available, never parse exception strings or change a failed outcome. Give failed activation a usable next step without suggesting a second instance. Leave raw detail available for diagnosis. |
+
+**Leave unchanged for now**
+
+| Owner and mechanism | Bugs | Reason and reopening condition |
+| --- | --- | --- |
+| Forget and Purge blockers | 0468 | The false refusal is recoverable. Retained integrity results lack an instance. Before relaxing a deletion guard, prove instance continuity through retention and recovery and test same-id unrelated tasks alongside genuine path, plan and saved-work blockers. Unknown evidence must still block. |
+| First view after restore | 0465 | A never-opened view cannot infer a restore from a missing target. Prefer neutral missing-target guidance if revisiting Inventory. Use a known instance for a later action and keep the row guard. |
+| Folder-only mounts | 0474 | Retain the user's Browse workaround. Simulated folder mount lookup failed without a hint and succeeded with one. Avoid a new mount search or stored format. When editing Presets, say the volume could not be located and offer Browse. Disconnection is unproven. |
+| Bulk close | 0483, 0488 | Keep the documented one-Verify rule and individual Close escape. Treat label and selection drift during replacement separately. Revisit only with replacement work that can test both reply orders and reconcile the close count. |
+| Progress estimation | 0434 | Repainting cannot fix a byte-based estimate dominated by per-file work. Before changing the model, compare mixed and tiny files. Prefer omitting an unreliable estimate to inventing a weighting. |
+| Execute cleanup | 0365 | The attempted run reports failure truthfully. A new review gives access guidance. Preserve the previous exclusion unless repeated reports justify a typed cleanup error. |
+| Validation remnants and integrity checks | 0457, 0470 | A scratch folder's name proves neither ownership nor abandonment. Do not sweep it. Read-only SQLite again missed a deliberately bypassed CHECK in isolation. Keep source checks read-only. Qualify backup advice if touched and revisit deeper checks on a supported example. |
+| Intermittent test failures | 0491, 0398 | The Node crash and the gallery failure have different unknown causes. Keep the memory limit and clean-exit check. On recurrence capture exit and peak memory, or the exact icon, size and failed operation. No retries or relaxed assertions. |
 
 ### Segment S — Simplify The Desktop
 
