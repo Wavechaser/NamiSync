@@ -2617,7 +2617,8 @@ Late original promise is sole adopter and cannot repeat confirmation or navigati
 BRIDGE's protected effect commands retain task/session/revision and original-intent
 fences. Uncertain Close blocks starts and replacement. A fixed unknown Close
 also stops review loads and replaces Reload view with the Close guidance on
-both Sync and Integrity. A checkable Close failure permits a return read while
+both Sync and Integrity. Live updates still reach the card without requesting
+windows or Follow targets. A checkable Close failure permits a return read while
 holding review actions. Current-state view/highlight/theme
 Refresh has its own generations, not a sticky original-outcome fence; current state
 does not prove an old effect settled. Folder edits/clear/mount/recent changes retire

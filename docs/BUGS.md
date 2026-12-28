@@ -2868,10 +2868,11 @@ entries to fit a batch; use explicit record offsets/limits.
 
 - MINOR - FIXED (2026-12-28). Unknown Close direction conflation. After a
   fixed unknown Close the card said to reopen NamiSync, but the page still
-  offered Reload view, which the host refused. The read guard omitted an
-  uncertain Close. Review reads and actions now share `closeHoldsReview`,
-  and the Close notice replaces Reload guidance. Paired Plan and Inventory
-  probes check blocked reads and the notice. A checkable outcome still allows
+  offered Reload view, which the host refused. Cause: the page and the
+  live window readers omitted uncertain Close from their guards. Review
+  reads and actions now share `closeHoldsReview`. Plan and Inventory
+  probes check the Close notice on return and that a canceling update
+  still lands without a window read. A checkable outcome still allows
   the return read with actions held.
 
 <a id="bug-0488"></a>

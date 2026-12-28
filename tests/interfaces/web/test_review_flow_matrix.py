@@ -368,6 +368,8 @@ def test_a_failed_first_plan_read_under_settings_waits_for_settings_to_close(pro
 def test_fixed_unknown_close_supersedes_reload_and_blocks_return_reads(probe_runs: dict[str, dict], surface: str) -> None:
     assert probe_runs[surface]["witnesses"]["fixedClose"] == {
         "reload": "view_unavailable", "reads": 0, "notice": "outcome_unconfirmed"}
+    assert probe_runs[surface]["witnesses"]["liveFixedClose"] == {
+        "windows": 0, "lifecycle": "canceling", "notice": "outcome_unconfirmed"}
 
 
 def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropped(

@@ -624,7 +624,7 @@ export function createReviewCommands({
 
   function queueReviewFollow(review, adapter, enableFollow = false, explicit = false) {
     const task = adapter.owner(review);
-    if (task === null || !taskPageShown() || closePending(task) || adapter.loading(task) || review.pending !== null
+    if (task === null || !taskPageShown() || closeHoldsReview(task) || adapter.loading(task) || review.pending !== null
         || adapter.session(task) === null || review.follow == null) return;
     const owner = tableReadOwner(task, adapter.inventory);
     if (!explicit && (owner.busy || userGesture())) return;
@@ -849,7 +849,7 @@ export function createReviewCommands({
   }
 
   async function refreshInventoryOverlay(task, sessionId = task.snapshot.sessionId, dirty = true) {
-    if (tasks.get(task.id) !== task || task.snapshot.sessionId !== sessionId
+    if (tasks.get(task.id) !== task || task.snapshot.sessionId !== sessionId || closeHoldsReview(task)
         || !["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)) return;
     if (dirty) {
       demandInventoryOverlay(task);
@@ -868,7 +868,7 @@ export function createReviewCommands({
         const request = task.review.inventoryOverlayDemand.token;
         attemptedDemand = request;
         const review = task.review.inventoryReview;
-        if (review === null || nav.location.taskId !== task.id || !taskPageShown() || closePending(task)
+        if (review === null || nav.location.taskId !== task.id || !taskPageShown() || closeHoldsReview(task)
             || shownFunction(task) !== "verify") break;
         if (reads.busy) break;
         task.review.inventoryOverlayDirty = false;
@@ -1561,7 +1561,7 @@ export function createReviewCommands({
 
   async function refreshExecutionWindow(task) {
     if (
-      tasks.get(task.id) !== task || nav.location.taskId !== task.id || !taskPageShown()
+      tasks.get(task.id) !== task || nav.location.taskId !== task.id || !taskPageShown() || closeHoldsReview(task)
       || !executionPaneVisible(task)
       || task.review.review === null || task.review.reviewLoading || task.review.executionWindowRefreshRunning
       || tableReadOwner(task).busy
@@ -1572,7 +1572,7 @@ export function createReviewCommands({
     }
     task.review.executionWindowRefreshRunning = true;
     try {
-      while (task.review.executionWindowDirty) {
+      while (task.review.executionWindowDirty && !closeHoldsReview(task)) {
         if (task.snapshot.sessionKind === "sync-execution" && taskSessionState(task) === "active" && !task.review.cadence.automaticReviewRunning) return;
         task.review.executionWindowDirty = false;
         const review = task.review.review;

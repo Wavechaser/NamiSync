@@ -757,24 +757,43 @@ async function closeFailureResumes() {
   return results;
 }
 
+async function loseClose() {
+  const { cause } = await modules.load("causes.js");
+  probe.close(TASK);
+  await settle();
+  cell.closeHeld.args[2]({ state: "fixed-unknown", canCheck: false, message: cause("outcome_unconfirmed") });
+  cell.closeHeld.reject(new TaskCloseUncertainError("close outcome unknown"));
+  await settle();
+}
+
 async function fixedClose() {
   const { app, task } = await freshReview();
-  const { cause } = await modules.load("causes.js");
   cell.refuse = isLoad;
   await forceRead(app, task);
   await settle();
   const reload = review(task).reload?.message?.code;
-  probe.close(TASK);
-  await settle();
   const mark = cell.calls.length;
-  cell.closeHeld.args[2]({ state: "fixed-unknown", canCheck: false, message: cause("outcome_unconfirmed") });
-  cell.closeHeld.reject(new TaskCloseUncertainError("close outcome unknown"));
-  await settle();
+  await loseClose();
   probe.select(OTHER);
   await settle();
   probe.select(TASK);
   await settle();
   return { reload, reads: loadsSince(mark), notice: probe.views.get(TASK).unclosedNotice?.code ?? null };
+}
+
+async function liveFixedClose() {
+  const { task } = await freshReview(surface === "plan" ? EXECUTING : {
+    ...EXECUTING, task_kind: "inventory", session_kind: "verify", plan_request_id: null, execution_session_id: null,
+  });
+  if (!review(task)) throw new Error("expected a loaded review before Close");
+  await loseClose();
+  const mark = cell.calls.length;
+  cell.update({ session_id: EXECUTION_SESSION, session_state: "active", lifecycle_state: "canceling",
+    session_progress: "continuation", phase: surface === "plan" ? "execute" : "verify",
+    active_item: null, presentation: { item_percent: null } });
+  await settle();
+  return { windows: cell.calls.slice(mark).filter(call => call.name === WINDOW_COMMAND).length,
+    lifecycle: task.snapshot.snapshot.lifecycle_state, notice: probe.views.get(TASK).unclosedNotice?.code ?? null };
 }
 
 // Inventory: a view change reply that lands after a Close started and failed
@@ -1733,6 +1752,7 @@ const witnesses = {
   refreshesWhileUnconfirmed: await refreshesWhileUnconfirmed(), returnReadFails: await returnReadFails(),
   storedLoadFailure: await storedLoadFailure(),
   fixedClose: await fixedClose(),
+  liveFixedClose: await liveFixedClose(),
   searchDuringFailedLoad: await searchDuringFailedLoad(),
   changedOnReturn: await changedAfterStoredFailure(false), changedOnReload: await changedAfterStoredFailure(true),
   newSessionAfterStoredFailure: await newSessionAfterStoredFailure(),
