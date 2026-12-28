@@ -278,10 +278,34 @@ def test_a_missing_dispatcher_session_is_not_an_unknown_location(
 
 
 @_MODES
+@pytest.mark.parametrize("command", [
+    ("settings", "show"), ("settings", "set", "deletion_policy", "additive"),
+    ("prune-history", "--review-only"),
+])
+def test_deeply_nested_settings_refuse_before_changes(tmp_path, machine, command):
+    settings = tmp_path / "settings.json"
+    payload = b"[" * 60_000
+    settings.write_bytes(payload)
+    code, text, result = _ended(machine, *command, *_databases(tmp_path))
+    assert code == EXIT_USAGE, text
+    assert "Configuration error: settings.json is nested too deeply" in text
+    assert "settings.json beside the ledger database cannot be used" in text
+    if command[1] == "set":
+        assert "If the file is readable and valid, run namisync settings show with the same database options" in text
+    else:
+        assert "Nothing was changed." in text
+    if result is not None:
+        assert result["reason"] == "configuration"
+    assert settings.read_bytes() == payload
+    assert not (tmp_path / "ledger.db").exists() and not (tmp_path / "history.db").exists()
+
+
+@_MODES
 @pytest.mark.parametrize(("payload", "detail"), [
     (b"{not json", "is not valid UTF-8 JSON"),
     (b'{"schema_version":' + b"9" * 5_000 + b"}", "contains an invalid value"),
-], ids=["syntax", "oversized-integer"])
+    (b"[" * 60_000, "is nested too deeply"),
+], ids=["syntax", "oversized-integer", "nesting"])
 def test_malformed_settings_give_configuration_guidance(
     tmp_path: Path, machine: bool, payload: bytes, detail: str,
 ) -> None:

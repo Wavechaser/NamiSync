@@ -2240,8 +2240,8 @@ def _show_settings(service: NamiSyncService, stdout: TextIO, stderr: TextIO) -> 
 
 
 _SETTINGS_MAY_HAVE_CHANGED = (
-    "settings.json is replaced whole or not at all, so it holds the old or the "
-    "new value; namisync settings show prints which."
+    "NamiSync replaces settings.json only as a whole. If the file is readable and valid, "
+    "run namisync settings show with the same database options to check its current values."
 )
 
 

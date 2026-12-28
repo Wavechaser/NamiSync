@@ -185,9 +185,12 @@ def test_old_settings_schema_is_refused_without_rewrite(tmp_path: Path) -> None:
     assert path.read_bytes() == original
 
 
-def test_oversized_settings_integer_is_malformed_without_rewrite(tmp_path: Path) -> None:
+@pytest.mark.parametrize("original", [
+    b'{"schema_version":' + b"9" * 5_000 + b"}",
+    b"[" * 40_000 + b"]" * 40_000,
+], ids=["integer", "nesting"])
+def test_settings_decoder_limits_are_malformed_without_rewrite(tmp_path: Path, original: bytes) -> None:
     store = SemanticSettingsStore(tmp_path / "settings.json")
-    original = b'{"schema_version":' + b"9" * 5_000 + b"}"
     store.path.write_bytes(original)
 
     with pytest.raises(SettingsFormatError):

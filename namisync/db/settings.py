@@ -210,6 +210,8 @@ class SemanticSettingsStore:
             )
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise SettingsFormatError("settings.json is not valid UTF-8 JSON") from error
+        except RecursionError as error:
+            raise SettingsFormatError("settings.json is nested too deeply") from error
         except SettingsFormatError:
             raise
         except ValueError as error:

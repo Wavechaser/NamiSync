@@ -4375,16 +4375,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0526"></a>
 
-- MINOR - OPEN (2026-12-28). Settings nesting limit misclassification. With
-  60,000 nested arrays in `settings.json`, `settings set` ends in a traceback
-  and exit `1`, or exit `4` and `unexpected-error` with `--json`.
-  `settings show` exits `4` and suggests checking read access instead of
-  correcting the file. Planning and prune review exit `4` with only the
-  decoder's message. The file is unchanged. Cause: `SemanticSettingsStore.read`
-  (`db/settings.py`) reports other decoder failures as `SettingsFormatError`
-  but does not catch `RecursionError`, as the presets and saved-task readers
-  do. [BUG-0378](#bug-0378) corrected the integer limit in the same place.
-  Present before Segment O. The desktop was not tried.
+- MINOR - FIXED (2026-12-28). Settings nesting limit misclassification.
+  Excessive JSON nesting escaped the settings reader as `RecursionError`,
+  causing a traceback or misleading read and execution failures. The reader
+  now classifies the decoder's nesting limit as `SettingsFormatError`
+  alongside the [integer limit](#bug-0378). Settings show and set, planning
+  and prune review report configuration errors in text and JSON. Checked
+  60,000 opening brackets and a balanced 40,000-level array within the byte
+  limit. The original file stays intact.
 
 <a id="bug-0527"></a>
 

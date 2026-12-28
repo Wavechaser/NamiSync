@@ -871,10 +871,10 @@ service, renders and maps exits; the owners are the desktop's.
   and the refused text is printed escaped. `settings show` writes nothing, and
   says a file it cannot read could not be read (`4`, `settings-read`);
   `settings set` writes only `settings.json`, creating its folder when
-  missing, and opens no database. A save
-  that fails, also because the saved values could not be read, says the file
-  holds the old or the new value, since it is
-  replaced whole or not at all.
+  missing, and opens no database. A failed save reports that replacement
+  is atomic. Only a readable, valid file can be checked with `settings show`.
+  If decoding exceeds the nesting limit, both settings commands, planning
+  and prune review report a configuration error (`2`) and leave the file intact.
 - `recent` lists the sources, targets and source/target pairs recent syncs
   used, newest first and at most five of each, as desktop Setup offers them
   ([DATABASE](DATABASE.md#inventory-and-missing-retention)). Each shows its location id
