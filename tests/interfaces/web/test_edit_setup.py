@@ -222,6 +222,56 @@ def _ended_as(desktop: _Desktop, kind: str, outcome: str):
     return start
 
 
+@pytest.mark.parametrize("outcome", ("canceled", "failed"))
+def test_released_session_without_a_plan_cannot_be_opened_or_executed(desktop, outcome):
+    start = _ended_as(desktop, "sync-plan", outcome)
+    _release_terminal(desktop.registry, start.task_id, start.session_id)
+    before = desktop.registry.list_tasks()
+    assert desktop.call("open_plan_view", {"task_id": start.task_id}) == {"error": "task_unavailable"}
+    assert desktop.call("start_execution", {
+        "task_id": start.task_id, "request_id": start.request_id, "command_id": "5" * 32,
+        "expected_revision": 0, "destructive_acknowledged": True,
+    }) == {"error": "task_unavailable"}
+    assert desktop.registry.list_tasks() == before
+
+
+def _filter_setup(desktop, filters):
+    setup = {"options": {**desktop.call("read_setup_defaults", {}), "filters": filters}}
+    for purpose in ("source", "target"):
+        desktop.picked = (str(desktop.mount(purpose)),)
+        setup[purpose + "_id"] = desktop.call("pick_folder", {"purpose": purpose})["choice_id"]
+    return setup
+
+
+def test_prepare_and_start_at_all_three_filter_limits(desktop):
+    task = desktop.registry.create_task_shell("6" * 32)
+    # 64 patterns and 16,384 UTF-8 bytes before canonicalization.
+    setup = _filter_setup(desktop, ["é" * 512] + ["x" * 244] * 62 + ["y" * 232])
+    assert "filters" in desktop.call("prepare_setup", {"options": setup["options"]})
+    start = desktop.call("start_plan", {**setup, "task_id": task.task_id, "command_id": "7" * 32})
+    assert start["task_id"] == task.task_id
+    assert desktop.ended(SimpleNamespace(**start)) == "completed"
+
+
+@pytest.mark.parametrize("filters", [["a"] * 65, ["é" * 512 + "x"], ["a" * 1024] * 16 + ["b"]])
+def test_over_limit_setup_refuses_prepare_start_and_replace_without_admission(desktop, filters):
+    old = _ended_as(desktop, "sync-plan", "failed")
+    _release_terminal(desktop.registry, old.task_id, old.session_id)
+    blank = desktop.registry.create_task_shell("6" * 32)
+    setup = _filter_setup(desktop, filters)
+    before = desktop.registry.list_tasks()
+    refused = {"error": "planning_refused"}
+    assert desktop.call("prepare_setup", {"options": setup["options"]}) == refused
+    assert desktop.call("start_plan", {
+        **setup, "task_id": blank.task_id, "command_id": "7" * 32,
+    }) == refused
+    assert desktop.call("replace_task", {
+        "task_id": old.task_id, "session_id": old.session_id, "command_id": "8" * 32,
+        "setup": setup, "accept_loss": False,
+    }) == refused
+    assert desktop.registry.list_tasks() == before
+
+
 @pytest.mark.parametrize("outcome", ("completed", "canceled", "failed"))
 @pytest.mark.parametrize("kind", ("sync-plan", "inventory"))
 def test_the_record_outlives_whatever_its_session_came_to(

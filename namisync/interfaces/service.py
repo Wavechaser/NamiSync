@@ -246,6 +246,10 @@ def _raise_service_observer_failure(*, interrupted: bool) -> Never:
     raise RuntimeError(_SERVICE_OBSERVER_CLEANUP_FAILURE) from None
 
 
+class PlanningRefusedError(RuntimeError):
+    """Setup choices were refused before plan admission."""
+
+
 class SyncPathInputError(ValueError):
     """A source/target pair failed interface-level path validation."""
 
@@ -1520,7 +1524,10 @@ class NamiSyncService:
     ) -> tuple[SetupOptionsView, LocationCandidateResult, LocationCandidateResult]:
         """A chosen Sync Setup, its folders admitted afresh as one pair."""
 
-        canonical = self._runtime.prepare_setup_options(options)
+        try:
+            canonical = self._runtime.prepare_setup_options(options)
+        except ValueError as error:
+            raise PlanningRefusedError("Setup options were refused") from error
         source_result = self._runtime.admit_location_candidate(source)
         target_result = self._runtime.admit_location_candidate(target)
         return (canonical, *_require_admitted_pair(source_result, target_result))
@@ -4907,6 +4914,7 @@ __all__ = [
     "SelectionRequestError",
     "ShutdownView",
     "SyncPathInputError",
+    "PlanningRefusedError",
     "classify_result",
     "default_database_paths",
     "validate_database_spelling",

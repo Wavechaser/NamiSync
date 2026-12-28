@@ -1633,9 +1633,14 @@ read, which alone says whether the old task closed. A delayed or lost reply is
 observed by its command id, or answered by a listed task that names the old one as
 its predecessor; the page never sends the command again. Refusals are the ordinary
 codes: `task_unavailable` for a task that cannot be replaced or a setup of the
-other kind, `planning_refused` for a folder not found or a pair not allowed,
+other kind, `planning_refused` for a folder not found, a pair not allowed
+or Setup options beyond the filter limits,
 `task_capacity`, the slot codes, and the admission refusals of any start. Each
 leaves the old task as it was.
+
+`start_plan` and `prepare_setup` also report `planning_refused` for
+over-limit filters. A canceled or failed planning session has no plan
+to open or execute. Both requests report `task_unavailable`.
 
 `TaskPredecessor` is exactly `{task_id:TaskId,run_token:null|HexId,kept:null|"audit-degraded"|"close-failed"}`:
 the task this one replaced, never itself. `run_token` names a History run and

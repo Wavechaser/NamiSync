@@ -57,6 +57,7 @@ from namisync.interfaces.service import (
     InventoryRowView,
     LocationResolutionView,
     LocationSession,
+    PlanningRefusedError,
     PlanSession,
     PreservationSettingsView,
     ResultClassificationView,
@@ -241,10 +242,6 @@ class PickerUnavailableError(RuntimeError):
 
 class CommandConflictError(RuntimeError):
     """A receipted bridge command no longer matches its first intent."""
-
-
-class PlanningRefusedError(RuntimeError):
-    """The service refused the selected roots before plan admission."""
 
 
 class FolderChoiceChangedError(SlotUnavailableError):

@@ -2728,7 +2728,7 @@ class TaskRegistry:
     def _plan_review_ready(task: _TaskState) -> bool:
         return (
             (task.session_kind == "sync-plan" and task.terminal_record is not None
-             and task.session_released)
+             and task.terminal_record.state == "completed" and task.session_released)
             or task.execution_session_id is not None
         )
 

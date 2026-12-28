@@ -1549,16 +1549,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0477"></a>
 
-- MINOR - OPEN (2026-12-24). Missing-plan refusal misclassification. Requesting
-  execution of a Sync task whose planning was canceled or failed answers
-  `internal_error` instead of `task_unavailable`; nothing starts. Cause:
-  `TaskRegistry.start_execution` opens a missing plan view first, and
-  `_plan_review_ready` accepts any released plan session, also one that saved
-  no plan, so `runtime.get_plan` raises `KeyError`, which the `start_execution`
-  handler does not map. `open_plan_view` answers such a task the same way. The
-  page enables Execute only on a reviewed plan, so it is believed unreachable
-  there. Found by a bridge fuzz at the M2-B9 checkpoint review and reproduced
-  through the bridge; present at `a9af14ae`.
+- MINOR - FIXED (2026-12-28). Missing-plan refusal misclassification.
+  A released planning session could be mistaken for a saved plan.
+  Both Open and Execute then failed with `internal_error`. The registry
+  now requires completed planning before a first review, preserving
+  retained execution views. Direct bridge checks exercise both commands
+  after cancellation and failure and confirm the task list stays intact.
 
 <a id="bug-0476"></a>
 
@@ -1862,16 +1858,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0478"></a>
 
-- MINOR - OPEN (2026-12-24). Filter limit refusal misclassification. `start_plan`
-  and `replace_task` answer `internal_error` for filters over the limits (1,024
-  UTF-8 bytes a pattern, 64 patterns, 16,384 bytes in all); nothing starts.
-  `prepare_setup` refuses the same options as `planning_refused`. Cause: ingress
-  checks only that filters are strings, and the limit is applied when
-  `_admit_plan_setup` prepares the options, whose `ValueError` the two handlers
-  do not map: they catch only `SyncPathInputError`. The page prepares options
-  before either command, so it is believed unreachable there. Found at the
-  M2-B9 checkpoint review with a 20,000-character pattern and reproduced
-  through the bridge from 1,025; `start_plan` had it at `a9af14ae`.
+- MINOR - FIXED (2026-12-28). Filter limit refusal misclassification.
+  Start and Replace leaked an option validation failure as `internal_error`.
+  The service now identifies refused options during Setup preparation.
+  Both commands answer `planning_refused` as Prepare does. Direct bridge
+  checks cover pattern count, individual UTF-8 size and total bytes
+  without starting or replacing a task. Unrelated errors still propagate.
 
 <a id="bug-0428"></a>
 
