@@ -10,7 +10,7 @@ output remains subject to the authority rules below.
 | `tools/settlement/` | [Executor settlement oracle](#executor-settlement-oracle) and its retained baseline |
 | `tools/performance/` | Selected [performance drivers](#performance-drivers), run through `python -m tools performance` or their own collectors |
 | `tools/packaging/` | [Portable build preparation](#portable-build-preparation) |
-| `tools/repo/` | [Bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
+| `tools/repo/` | [Ordinary verification](TESTS.md#4-ordinary-repository), [bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
 | `tools/desktop/` | The [editable GUI launcher](#editable-gui-launcher) and the [background headed runner](#headed-gui-test-harness) |
 | `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, of the [v5/v9 pair](#v5v9-database-fixture) and of the [History v10 and v11 databases](#history-v10-and-v11-database-fixtures) |
 | `tools/pages/` | [Project pages](#project-pages): standalone HTML views of the history, the architecture and the M2 plan |

@@ -38,7 +38,9 @@ When a checkpoint calls for the ordinary suite, prefer the
 [12-worker run](../TESTS.md#4-ordinary-repository) unless a serial gate
 applies. Keep CI and segment close serial. Run only one suite at a time.
 
-Prefer a local volume with fast random I/O for temporary pytest fixtures.
+Use the [ordinary runner](../TESTS.md#4-ordinary-repository) for the
+parallel suite and review its combined result. For manual runs, prefer
+a local volume with fast random I/O for temporary pytest fixtures.
 Use a fresh directory owned by the run and keep overrides local to its
 processes. Include `-rfEs --no-fold-skipped` to review individual
 [skips](../TESTS.md#markers-and-skips) by test ID and reason. If the volume

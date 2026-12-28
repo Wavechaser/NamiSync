@@ -148,15 +148,30 @@ considering a non-headed phase complete.
 
 Plain pytest runs serially. Use serial evidence for CI, segment close
 and any explicitly serial gate. For [routine verification](procedures/CLOSEOUT.md#routine-verification)
-prefer the following 12-worker run (dev extra). It passed
-three consecutive runs at `9a8f78a0` with the serial population in
-104–114 s versus 521 s serial. Avoid overlapping suite runs. Keep the few
+prefer the following 12-worker run (dev extra). Avoid overlapping suite
+runs. Keep the few
 multi-second cases that need an actual row boundary, an installed build or
 genuine pool occupancy; a smaller population misses the failure they check.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -n 12 --dist worksteal
+.\.venv\Scripts\python.exe -m tools.repo.ordinary --fast-root D:\namisync-suite-temp
 ```
+
+Choose an existing fast local fixture directory. Omit `--fast-root`
+to use the ordinary temporary location. The runner also falls back there
+if it cannot create a private directory. Each child inherits only its
+pass's temporary location. The runner ignores `PYTEST_ADDOPTS` and
+`PYTEST_DEBUG_TEMPROOT` so local settings cannot narrow the suite or
+redirect its fixtures. It runs pytest with `-n 12 --dist worksteal`
+and shows each skip by ID and reason.
+
+The `short:` skip from `PlaceAliases` identifies missing 8.3 names. After
+the workers exit, only those IDs run again, serially on ordinary storage
+(which must support short names). Check the combined result and remaining
+skips. A failed pytest process fails the command. Missing, duplicate,
+unexpected or still-skipped retry results invalidate coverage. The runner
+then runs the whole suite on ordinary storage and exits nonzero so the
+discrepancy stays visible. Inspect both passes before using any evidence.
 
 The collision review checked worker-local temporary roots, app data,
 staged wheel builds and Node directories. Shared constraints remain:
