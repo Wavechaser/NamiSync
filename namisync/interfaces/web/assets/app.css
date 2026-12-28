@@ -2268,6 +2268,12 @@ body {
   position: relative;
 }
 
+.nami-setup__path-control--drop {
+  border-radius: var(--radius-small);
+  outline: 2px solid var(--color-accent-fill);
+  outline-offset: 1px;
+}
+
 .nami-setup__path-control > .nami-setup__path {
   inline-size: 100%;
   padding-inline-end: 4.5rem;

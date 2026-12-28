@@ -20,6 +20,7 @@ from namisync.interfaces.web.bridge import (
     BridgeProtocolError,
     ExactOrigin,
     NativeDocumentState,
+    NativeFolderDrops,
     WebView2Unavailable,
     configure_pywebview2_security,
     prepare_pywebview_host,
@@ -285,6 +286,72 @@ def _trusted_document(
     )
     window.events.before_load.emit()
     return document
+
+
+def test_native_folder_drop_filters_pywebview_and_consumes_once_per_document() -> None:
+    url = "https://app.invalid/index.html"
+    context = _OPEN_CONTEXT
+    document = _trusted_document(url)
+    drops = NativeFolderDrops(document, lambda: context)
+    forwarded = []
+    messages = EventHook()
+    browser = SimpleNamespace(
+        webview=SimpleNamespace(WebMessageReceived=messages),
+        on_script_notify=lambda sender, args: forwarded.append(args),
+    )
+    messages += browser.on_script_notify
+    drops.attach(SimpleNamespace(native=SimpleNamespace(browser=browser)), url)
+    rpc = SimpleNamespace(WebMessageAsJson='["dispatch", "[]", "id"]')
+    messages.emit(rpc)
+    path = r"C:\写真"
+    item = SimpleNamespace(
+        Path=path, GetType=lambda: SimpleNamespace(FullName="Microsoft.Web.WebView2.Core.CoreWebView2File"),
+    )
+
+    class Items(list):
+        Count = property(len)
+
+    def send(token=_REQUEST_ID, *, source=url, items=Items([item]), text=None):
+        messages.emit(SimpleNamespace(
+            Source=source, AdditionalObjects=items,
+            WebMessageAsJson=json.dumps({"drop_id": token}) if text is None else text,
+        ))
+
+    send()
+    assert drops.take("b" * 32) is None
+    assert drops.take(_REQUEST_ID) == path
+    assert drops.take(_REQUEST_ID) is None
+    send()
+    send("c" * 32)
+    assert drops.take(_REQUEST_ID) is None
+    assert drops.take("c" * 32) == path
+    for invalid in (
+        {"source": "https://other.invalid/"}, {"items": None}, {"items": Items()},
+        {"items": Items([item, item])}, {"items": Items([None])},
+        {"items": Items([SimpleNamespace(Path=path)])},
+        {"text": '{"drop_id":"' + _REQUEST_ID + '","path":"forged"}'},
+        {"text": '{"drop_id":"' + _REQUEST_ID + '","drop_id":"' + _REQUEST_ID + '"}'},
+        {"text": '{"drop_id":"' + _REQUEST_ID + '"' + " " * 130 + '}'},
+    ):
+        send()
+        send(**invalid)
+        assert drops.take(_REQUEST_ID) is None
+    for invalid_path in ("", "relative", path + "\0", path + "x" * 32767, path + "水" * 22000):
+        item.Path = invalid_path
+        send()
+        assert drops.take(_REQUEST_ID) is None
+    item.Path = path
+    send()
+    context = ReadinessContext(CommandPhase.OPEN, 1)
+    assert drops.take(_REQUEST_ID) is None
+    context = None
+    send()
+    context = _OPEN_CONTEXT
+    assert drops.take(_REQUEST_ID) is None
+    send()
+    document._record("https://other.invalid/")
+    assert drops.take(_REQUEST_ID) is None
+    assert forwarded == [rpc]
 
 
 def test_pending_document_binds_one_exact_origin_and_keeps_dispatch_closed() -> None:

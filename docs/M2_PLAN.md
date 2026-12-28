@@ -24,7 +24,7 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
-and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
+are accepted for GUI polish. Release remains proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1033,7 +1033,7 @@ Made existing desktop work easier to find and inspect.
   use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
 - **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
   selector and calendars in the gallery.
-- **M2-G25 Drag-and-drop Setup** (proposed, after D10, rides along).
+- **M2-G25 Drag-and-drop Setup** (accepted, after D10, rides along).
   Highlight the whole editable folder field under the pointer. Accept one
   folder for Sync Source or Target, Integrity Root, Compare A or B, or
   Storage. Apply the same rules as that field's picker, including Browse's
@@ -1043,7 +1043,12 @@ Made existing desktop work easier to find and inspect.
   the installed desktop, including Unicode, files, multiple items, empty
   drops and drops outside the fields. No drop may open an item or navigate
   the window. Preserve keyboard entry, folder picking and preset reordering.
-- **M2-G26 Live checksum visibility** (proposed, after G14 and G23).
+  One desktop commit covers the native bridge, picker command, Setup assets,
+  their direct tests and Bridge/Desktop docs. Challenge native path identity
+  and stale delivery with command and page probes plus installed WebView2
+  drops. Check Explorer separately since simulated long paths behave differently.
+  No new workflow, durable authorization or UNC guarantee.
+- **M2-G26 Live checksum visibility** (accepted, after G14 and G23).
   During Sync execution, Baseline, Verify and Rebaseline, update visible
   checksum cells and open details from committed ledger evidence without
   waiting for completion or manual Refresh. Target 30 seconds from commit
@@ -1052,6 +1057,12 @@ Made existing desktop work easier to find and inspect.
   replaced checksums on both pages during long runs, including a pause,
   scrolling and returning to a tab. Preserve selection and Follow. Never
   present a failed recording as a newly stored checksum.
+  One commit covers guarded ledger reads, workflow and desktop review
+  adapters, window and detail rendering, direct tests and owning docs.
+  Challenge identity, timing and failed writes with controlled commits and
+  installed review checks. No changes to write policy or session outcomes.
+  Both rows require independent diff and integrated review, affected
+  ordinary tests and import checks. Repository stop rules apply.
 - **M2-G27 Storage review** (complete, 2026-12-28, `cf65f379`).
   [Storage](DESKTOP_UI.md#storage-review) keeps Back inside folder history.
   The icicle shows focus and drive space using one theme accent. The

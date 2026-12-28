@@ -661,12 +661,13 @@ class _Cosmetics:
         return self.replace_result  # type: ignore[return-value]
 
 
-def _commands(*, picker=lambda: None):
+def _commands(*, picker=lambda: None, take_drop=None):
     slots = _Slots()
     service = _Service()
     return (
         production_command_specs(
             picker=picker,
+            take_drop=take_drop,
             slots=slots,
             registry=service,
             cosmetics=_Cosmetics(),
@@ -1444,6 +1445,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
         "readiness_echo",
         "appearance_acknowledged",
         "shell_action",
+        "take_drop",
     )
     assert all(
         parameter.kind is inspect.Parameter.KEYWORD_ONLY
@@ -2034,6 +2036,42 @@ def test_br_g_32_folder_picker_cancel_creates_no_slot() -> None:
 
     assert _invoke(commands["pick_folder"], {"purpose": "target"}) is None
     assert slots.stored == []
+
+
+def test_folder_drop_reuses_picker_admission_and_keeps_browse_text_only(tmp_path: Path) -> None:
+    folder = tmp_path / "写真"
+    folder.mkdir()
+    payload = {"purpose": "browse", "drop_id": "ab" * 16}
+    commands, slots, service = _commands(
+        picker=lambda: pytest.fail("drop opened the picker"),
+        take_drop={payload["drop_id"]: str(folder)}.get,
+    )
+    pick = commands["pick_folder"]
+    assert _invoke(pick, payload) == str(folder)
+    assert not service.calls and not slots.stored
+    picker, expected, _ = _commands(picker=lambda: (str(folder),))
+    assert _invoke(pick, payload | {"purpose": "source"}) == _invoke(
+        picker["pick_folder"], {"purpose": "source"},
+    )
+    assert slots.stored == expected.stored and len(slots.stored) == 1
+
+
+def test_folder_drop_refuses_files_missing_paths_and_bad_tokens(tmp_path: Path) -> None:
+    file = tmp_path / "file"
+    file.touch()
+    paths = {"a" * 32: str(file), "b" * 32: str(tmp_path / "gone")}
+    commands, slots, service = _commands(
+        picker=lambda: pytest.fail("drop opened the picker"), take_drop=paths.get,
+    )
+    pick = commands["pick_folder"]
+    for purpose in ("source", "target", "inventory", "browse"):
+        assert _invoke(pick, {"purpose": purpose, "drop_id": "a" * 32}) is False
+        assert _invoke(pick, {"purpose": purpose, "drop_id": "b" * 32}) is None
+        assert _invoke(pick, {"purpose": purpose, "drop_id": "c" * 32}) is None
+    for token in (None, True, 1, "", "a" * 31, "A" * 32, "g" * 32, "a" * 33):
+        with pytest.raises(CommandPayloadError):
+            _invoke(pick, {"purpose": "source", "drop_id": token})
+    assert not slots.stored and not service.calls
 
 
 def test_comparison_admits_two_paths_and_only_folder_view_gestures() -> None:

@@ -37,6 +37,14 @@ const themeOptions = document.querySelector("#theme-options");
 // The title strip's slot for the task function selector.
 const titleSelector = document.querySelector("#title-selector");
 
+// An unhandled Explorer drop can open the item outside the app.
+for (const type of ["dragover", "drop"]) {
+  document.addEventListener?.(type, event => {
+    event.preventDefault();
+    if (type === "dragover") event.dataTransfer.dropEffect = "none";
+  }, true);
+}
+
 if (
   !(app instanceof HTMLElement)
   || !(status instanceof HTMLElement)

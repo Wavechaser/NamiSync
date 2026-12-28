@@ -437,6 +437,8 @@ const CAUSES = Object.freeze({
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },
   folder_unconfirmed_review: { text: "Folder choice could not be confirmed. Review or choose this folder again." },
   folder_unconfirmed: { text: "Folder choice could not be confirmed. Choose it again." },
+  drop_folder: { text: "Drop one folder here, or use Browse to choose it." },
+  drop_file: { text: "That item is not a folder. Drop one folder here." },
   mount_pending: { text: "Mount choice is still pending. Wait, or choose another mount." },
   mount_unconfirmed: { text: "Folder choice could not be confirmed. Choose a mount again." },
   // Pause all stopped the batch between pairs: resume is whether Resume all is usable now.

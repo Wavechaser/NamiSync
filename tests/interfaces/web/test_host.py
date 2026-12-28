@@ -28,7 +28,7 @@ from namisync.interfaces.service import DesktopExit
 from namisync.interfaces.web.drain import TaskCloseRequestView, TaskSessionReleaseView
 from namisync.core.models import VolumeId
 from namisync.db.schema import HISTORY_SCHEMA_VERSION
-from namisync.interfaces.web.bridge import AdmissionRefused, BridgeDispatcher
+from namisync.interfaces.web.bridge import AdmissionRefused, BridgeDispatcher, NativeFolderDrops
 from namisync.interfaces.web.commands import (
     CommandAccess,
     CommandRetry,
@@ -829,6 +829,7 @@ def _patch_primary(
         or registry,
     )
     monkeypatch.setattr(host, "_NativeFolderPicker", Picker)
+    monkeypatch.setattr(NativeFolderDrops, "attach", lambda _self, _window, _url: None)
     monkeypatch.setattr(
         host,
         "_production_commands",

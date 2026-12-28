@@ -110,6 +110,7 @@ SETUP_APP_SCENARIOS = (
     "batch-ignores-live-blur-target",
     "gesture-and-retry-owner",
     "picker-cancel-preserves-choice",
+    "folder-drop",
     "plan-fixed-unknown",
     "stale-edit-reply",
     "frozen-inventory",

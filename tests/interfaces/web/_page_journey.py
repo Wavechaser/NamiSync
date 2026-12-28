@@ -198,6 +198,20 @@ def drive_page_steps(
                 if request in value:
                     click(value[request], count, lambda: run(index + 1), name)
                     return
+            if "drag" in value:
+                x, y = value["drag"]
+                data = {"items": [], "files": [paths[key] for key in value["files"]], "dragOperationsMask": 1}
+
+                def send(events: tuple[str, ...]) -> None:
+                    if not events:
+                        run(index + 1)
+                        return
+                    cdp.call("Input.dispatchDragEvent", {
+                        "type": events[0], "x": x, "y": y, "data": data,
+                    }, lambda _v: send(events[1:]), name + "-" + events[0])
+
+                send(("dragEnter", "dragOver", "drop"))
+                return
             if "resize" in value:
                 resize(value["resize"], value.get("owner_scale") is True)
                 run(index + 1)

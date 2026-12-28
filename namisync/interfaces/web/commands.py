@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
+import stat
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
@@ -616,6 +618,7 @@ class _ReadinessEchoPayload:
 @dataclass(frozen=True, slots=True)
 class _PickFolderPayload:
     purpose: str
+    drop_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1025,6 +1028,7 @@ def production_command_specs(
     readiness_echo: Callable[[int, str], bool],
     appearance_acknowledged: Callable[[int], None] | None = None,
     shell_action: Callable[[str, str], bool] | None = None,
+    take_drop: Callable[[str], str | None] | None = None,
 ) -> Mapping[str, CommandSpec]:
     """Bind the exact production rows to process-local dependencies."""
 
@@ -1068,12 +1072,25 @@ def production_command_specs(
     def pick_folder(payload: object) -> object:
         if not isinstance(payload, _PickFolderPayload):
             raise TypeError("pick_folder received an unvalidated payload")
-        try:
-            selected = picker()
-        except BaseException as error:
-            raise PickerUnavailableError(
-                "native folder picker could not open"
-            ) from error
+        if payload.drop_id is not None:
+            path = take_drop(payload.drop_id) if take_drop is not None else None
+            if path is None:
+                return None
+            # WebView2 reports files and folders alike. Check on the command
+            # worker, never in the UI thread's native message callback.
+            try:
+                if not stat.S_ISDIR(os.stat(path).st_mode):
+                    return False
+            except OSError:
+                return None
+            selected = (path,)
+        else:
+            try:
+                selected = picker()
+            except BaseException as error:
+                raise PickerUnavailableError(
+                    "native folder picker could not open"
+                ) from error
         if selected is None:
             return None
         if (
@@ -3313,7 +3330,7 @@ def _validate_read_volumes(value: object) -> bool:
 
 
 def _validate_pick_folder(value: object) -> _PickFolderPayload:
-    if not isinstance(value, dict) or set(value) != {"purpose"}:
+    if not isinstance(value, dict) or set(value) not in ({"purpose"}, {"purpose", "drop_id"}):
         raise CommandPayloadError("pick_folder payload is invalid")
     purpose = value["purpose"]
     if type(purpose) is not str or purpose not in {
@@ -3323,7 +3340,10 @@ def _validate_pick_folder(value: object) -> _PickFolderPayload:
         "inventory",
     }:
         raise CommandPayloadError("pick_folder payload is invalid")
-    return _PickFolderPayload(purpose)
+    drop_id = value.get("drop_id")
+    if "drop_id" in value and (type(drop_id) is not str or not _OPAQUE_ID.fullmatch(drop_id)):
+        raise CommandPayloadError("pick_folder payload is invalid")
+    return _PickFolderPayload(purpose, drop_id)
 
 
 def _validate_start_plan(value: object) -> _StartPlanPayload:

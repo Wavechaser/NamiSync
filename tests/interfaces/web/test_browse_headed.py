@@ -43,7 +43,14 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
     )
     for folder in (data, evidence, screenshots):
         folder.mkdir()
-    report = _browse_journey(headed_installed_wheel, "Browse", data, evidence, screenshots)
+    folder, file = tmp_path / "日本語 folder", tmp_path / "item.txt"
+    folder.mkdir()
+    file.touch()
+    report = _browse_journey(headed_installed_wheel, "Browse", data, evidence, screenshots, folder=folder, file=file)
+    assert report["source_choice"] == {"source": str(folder), "target": ""}
+    assert report["refused"] == {
+        "outside": True, "a": str(folder), "b": "", "highlight": "solid", "cleared": "none",
+    }
     assert all(a > b for a, b in zip(report["default"]["viewport"], report["minimum"]["viewport"])), report
     for size in ("default", "minimum"):
         row = report[size]

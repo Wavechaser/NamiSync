@@ -66,6 +66,21 @@ function createPathLine(purpose, title, handlers) {
     handlers.onEdit(purpose, input.value);
   });
   picker.addEventListener("click", () => handlers.onPick(purpose));
+  const acceptsDrop = target => !input.disabled && !handlers.pickerBusy?.()
+    && !target.closest(".nami-setup__recent-popup");
+  const clearDrop = () => pathControl.classList.remove("nami-setup__path-control--drop");
+  pathControl.addEventListener("dragover", event => {
+    if (!acceptsDrop(event.target)) return clearDrop();
+    event.dataTransfer.dropEffect = "copy";
+    pathControl.classList.add("nami-setup__path-control--drop");
+  });
+  pathControl.addEventListener("dragleave", event => {
+    if (!pathControl.contains(event.relatedTarget)) clearDrop();
+  });
+  pathControl.addEventListener("drop", event => {
+    clearDrop();
+    if (acceptsDrop(event.target)) handlers.onPick(purpose, event.dataTransfer.files);
+  });
   clear.addEventListener("pointerdown", (event) => event.preventDefault());
   clear.addEventListener("click", () => {
     input.value = "";
@@ -241,7 +256,7 @@ function createBrowse(callbacks) {
   const compare = document.createElement("section");
   const storage = document.createElement("section");
   const fields = [];
-  const handlers = { onEdit: callbacks.editBrowse, onPick: callbacks.pickBrowse };
+  const handlers = { onEdit: callbacks.editBrowse, onPick: callbacks.pickBrowse, pickerBusy: callbacks.pickerBusy };
   for (const [card, title] of [[compare, "Compare folders"], [storage, "Storage"]]) {
     card.classList.add("nami-card", "nami-setup__card", "nami-browse");
     const heading = document.createElement("h2");
@@ -306,7 +321,7 @@ function createBrowse(callbacks) {
 }
 
 export function createSetupPanel(callbacks) {
-  const handlers = {};
+  const handlers = { pickerBusy: callbacks?.pickerBusy };
   CALLBACKS.forEach((name) => {
     if (typeof callbacks?.[name] !== "function") throw new TypeError(`${name} must be callable`);
     handlers[name] = callbacks[name];
@@ -548,7 +563,7 @@ export function createSetupPanel(callbacks) {
   refreshRecents.addEventListener("click", () => handlers.onRefreshRecents());
 
   function renderLocation(row, value, recents, editable, text) {
-    if (document.activeElement !== row.input && row.input.value !== value.text) row.input.value = value.text;
+    if (row.input.value !== value.text) row.input.value = value.text;
     row.input.dataset.state = value.location?.state ?? "unresolved";
     const candidates = value.location?.state === "ambiguous" && (typeof value.continuationId === "string" || value.candidate !== null) ? value.location.candidates : [];
     const status = locationStatus(value.location, candidates.length > 0);

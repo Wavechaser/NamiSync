@@ -481,20 +481,22 @@ function listedRow(row, validate) {
   return validate(rest);
 }
 
-export async function pickFolder(purpose) {
-  if (purpose === "browse") {
-    return dispatchInteractive("pick_folder", { purpose },
-      (value) => value === null || (isBoundedPath(value) && !value.includes("\0")));
+export async function pickFolder(purpose, files) {
+  if (purpose !== "browse" && !isLocationPurpose(purpose)) {
+    throw new TypeError("unknown folder purpose");
   }
-  if (!isLocationPurpose(purpose)) {
-    throw new TypeError("purpose must be source, target, or inventory");
+  const payload = { purpose };
+  if (files !== undefined) {
+    if (files.length !== 1 || !documentMessages?.postMessageWithAdditionalObjects) return null;
+    payload.drop_id = mintId();
+    documentMessages.postMessageWithAdditionalObjects({ drop_id: payload.drop_id }, [files[0]]);
   }
   return dispatchInteractive(
     "pick_folder",
-    Object.freeze({ purpose }),
-    (value) => value === null || (
-      validateLocationChoice(value) && value.purpose === purpose
-    ),
+    Object.freeze(payload),
+    value => value === null || (files !== undefined && value === false)
+      || (purpose === "browse" ? isBoundedPath(value) && !value.includes("\0")
+        : validateLocationChoice(value) && value.purpose === purpose),
   );
 }
 

@@ -601,6 +601,14 @@ interactive wait and one live picker owner. Worker/exchange/ACK custody stays
 bounded independently of original-result retention. Valid direct response capture
 survives cleanup failure; ACK remains best effort after validated capture.
 
+For an Explorer drop, the page first posts one WebView2 File with
+`{drop_id}` (32 lowercase hex digits). The native handler accepts only the
+trusted open document, one native file and a bounded object (128 characters,
+65,536 UTF-8 bytes including the absolute path). One pending path can be
+consumed once by the matching picker request in that generation. The worker
+checks directory status before applying ordinary picker rules. No name or
+path from the page identifies the dropped item.
+
 View, highlight and theme recover through an authoritative current-state read
 after failure or explicit Refresh. That read does not prove the earlier command
 settled. A fresh action uses the displayed revision and new user intent; request
@@ -739,6 +747,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `readiness_echo` | `{challenge:HexId}` | `{acknowledged:boolean}` | BOOTSTRAP with exact post-open replay; 5 s; one identical-payload retry after false/uncertainty |
 | `pick_folder` | `{purpose:"source"\|"target"\|"inventory"}` | `null` or `LocationChoice` | interactive; no deadline or automatic retry |
 | `pick_folder` | `{purpose:"browse"}` | `null` or inert path text | interactive; no deadline or automatic retry |
+| `pick_folder` | either purpose shape above plus `drop_id` | same success shape, `false` for a file or `null` if unavailable | interactive, consumes drop without opening a dialog |
 | `shell_action` | `{row:ShellRow,action,side}` | [path actions](#path-actions) | interactive, no automatic retry |
 | `read_volumes` | `{refresh:boolean}` | array of up to 26 `VolumeRow` values | direct read, 5 s, no automatic retry |
 | `read_setup` | `{task_id:null\|TaskId}` | `{task_id:null\|TaskId,snapshot:SetupSnapshot,recents:null\|RecentLocations}` | 5 s; one identical-payload retry |

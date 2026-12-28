@@ -1402,7 +1402,10 @@ def run_desktop(
             if callable(acknowledge):
                 acknowledge(DocumentPostKind.REPLACEABLE, revision)
 
+        from .bridge import NativeFolderDrops
+
         document = _pending_document()
+        drops = NativeFolderDrops(document, startup_gate.command_context)
         slots = _folder_slots()
         picker = _NativeFolderPicker(webview_module)
 
@@ -1429,6 +1432,7 @@ def run_desktop(
         commands = _production_commands(
             shell_action=lambda action, path: perform_shell_action(window, action, path),
             picker=picker,
+            take_drop=drops.take,
             slots=slots,
             registry=registry,
             cosmetics=cosmetics,
@@ -1609,11 +1613,16 @@ def run_desktop(
                 )
                 if callable(set_replacement_handler):
                     set_replacement_handler(retire_replaced_document)
+
+                def bind_renderer(version: str) -> None:
+                    drops.attach(window, real_url)
+                    _log_startup_renderer(version)
+
                 _configure_window_security(
                     window,
                     real_url,
                     document,
-                    _log_startup_renderer,
+                    bind_renderer,
                 )
             except Exception as error:
                 state.refuse(error)
@@ -1964,6 +1973,7 @@ def _production_commands(
     registry: object,
     cosmetics: object,
     startup_gate: DesktopReadinessGate,
+    take_drop: Callable[[str], str | None] | None = None,
     readiness_echo: Callable[[int, str], bool] | None = None,
     appearance_acknowledged: Callable[[int], None] | None = None,
     task_settled: Callable[[], None] | None = None,
@@ -1974,6 +1984,7 @@ def _production_commands(
     commands = production_command_specs(
         shell_action=shell_action,
         picker=picker,
+        take_drop=take_drop,
         slots=slots,
         registry=registry,
         cosmetics=cosmetics,

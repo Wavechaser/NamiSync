@@ -2193,6 +2193,45 @@ cases.set("gesture-and-retry-owner", async () => {
   ]);
 });
 
+cases.set("folder-drop", async () => {
+  const harness = await loadScenario({ extra: [summary(TASK_B)] });
+  const { callbacks, model } = harness;
+  const files = [{}];
+  callbacks.onEdit("source", "C:\\source");
+  await callbacks.onValidate("source");
+  const prior = model.source.location;
+  for (const refusal of [null, false, { state: "missing" }]) {
+    harness.pickFolder = async () => refusal;
+    await callbacks.onPick("source", files);
+    assert.equal(model.source.location, prior);
+    assert.equal(model.actionMessage.code, refusal === false ? "drop_file" : "drop_folder");
+  }
+  const drop = deferred();
+  harness.pickFolder = () => drop.promise;
+  const waiting = callbacks.onPick("source", files);
+  assert.equal(callbacks.pickerBusy(), true);
+  harness.railCallbacks.onSelect(TASK_B);
+  await until(() => harness.model !== model, "other task");
+  harness.railCallbacks.onSelect(TASK_A);
+  drop.resolve(choice("source", "3"));
+  await waiting;
+  assert.equal(callbacks.pickerBusy(), false);
+  assert.equal(model.source.location, prior);
+  const edit = callbacks.onPick("target", files);
+  callbacks.onEdit("target", "typed");
+  await edit;
+  assert.equal(model.target.text, "typed");
+  callbacks.onMode("inventory");
+  harness.pickFolder = async (purpose, items) => {
+    assert.equal(items, files);
+    assert.equal(purpose, "inventory");
+    return choice(purpose, "5");
+  };
+  await callbacks.onPick("source", files);
+  assert.equal(model.source.location.purpose, "inventory");
+  assert.equal(model.source.candidate, null);
+});
+
 cases.set("picker-cancel-preserves-choice", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;

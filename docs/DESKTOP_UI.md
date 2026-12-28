@@ -629,6 +629,12 @@ Python, even if textbox focused. Recent dropdown supports arrows/Enter/Escape;
 pointer-open starts neutral, keyboard highlights, pointer movement restores hover.
 Disclosure uses pinned 16 px up/down chevrons.
 
+Drag one folder from Explorer onto the highlighted path field for Source,
+Target, Root, A, B or Storage. The field uses its Browse rules. A refused
+drop keeps the previous choice. If Explorer supplies no path (possible on
+long paths), use Browse. Dropping elsewhere has no effect. A drop never
+starts work, and Browse keeps the path as draft text.
+
 Verify execution then Additive sync occupy the left option row with 16 px gap;
 Additive maps on→additive, off→trash. More options sits right, changing only
 disclosure, not values. Expanded preservation/update/casing/filter controls have

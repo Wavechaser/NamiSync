@@ -9,6 +9,15 @@ from _page_journey import run_page_steps
 
 _STEPS = (
     ("default_size", "return {resize: [1280, 800], owner_scale: true};", None),
+    ("source_drop", """
+      await until(() => find("#setup-source-path:enabled")?.checkVisibility());
+      return drag("source", "folder");
+    """, None),
+    ("source_choice", """
+      const source = find("#setup-source-path");
+      await until(() => source.dataset.state === "resolved");
+      return {source: source.value, target: find("#setup-target-path").value};
+    """, None),
     ("select", """
       await until(() => find('[data-action="pane-inventory"]')?.checkVisibility());
       find('[data-action="pane-inventory"]').focus();
@@ -46,12 +55,39 @@ _STEPS = (
     ("cleared", """
       return {focus: document.activeElement.id, value: find("#setup-a-path").value};
     """, None),
+    ("folder_drop", 'return drag("a", "folder");', None),
+    ("file_drop", """
+      await until(() => find("#setup-a-path").value);
+      return drag("a", "file");
+    """, None),
+    ("multi_drop", """
+      await until(() => document.body.innerText.includes("not a folder"));
+      return drag("a", "folder", "file");
+    """, None),
+    ("refused", """
+      await until(() => document.body.innerText.includes("use Browse to choose"));
+      const send = (target, type) => !target.dispatchEvent(new DragEvent(type,
+        {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
+      const b = find("#setup-b-path");
+      send(b, "dragover");
+      const highlight = getComputedStyle(b.parentElement).outlineStyle;
+      send(b, "drop");
+      return {outside: ["dragover", "drop"].every(type => send(document.body, type)),
+        a: find("#setup-a-path").value, b: b.value, highlight,
+        cleared: getComputedStyle(b.parentElement).outlineStyle};
+    """, None),
 )
 
 
 def step_script(body: str, _paths: dict[str, object]) -> str:
     return r"""(async () => {
     const find = selector => document.querySelector(selector);
+    function drag(name, ...files) {
+      const field = find("#setup-" + name + "-path");
+      field.focus();
+      const box = field.getBoundingClientRect();
+      return {drag: [box.x + box.width / 2, box.y + box.height / 2], files};
+    }
     const findAllMeters = () => document.querySelectorAll('.nami-volumes [role="meter"]');
     async function until(check) {
       for (let i = 0; i < 400; ++i) {

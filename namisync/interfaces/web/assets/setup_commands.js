@@ -863,7 +863,11 @@ export function createSetupCommands({
     renderTasks();
   }
 
-  async function pickBrowse(name) {
+  function dropRefusal(result) {
+    return cause(result === false ? "drop_file" : "drop_folder");
+  }
+
+  async function pickBrowse(name, files) {
     const form = currentForm();
     if (pickerPending || !browseEditable(form)) return;
     const view = nav.view.token;
@@ -872,8 +876,13 @@ export function createSetupCommands({
       && browseEditable(form);
     pickerPending = true;
     try {
-      const path = await pickFolder("browse");
-      if (current() && path !== null) editBrowse(name, path);
+      const path = await pickFolder("browse", files);
+      if (!current()) return;
+      if (typeof path === "string") editBrowse(name, path);
+      else if (files) {
+        form.browse.actionMessage = dropRefusal(path);
+        renderTasks();
+      }
     } catch {
       if (current()) {
         form.browse.actionMessage = cause("folder_unconfirmed");
@@ -1020,13 +1029,14 @@ export function createSetupCommands({
     await admitRow(task, form, purpose, locationPurpose(form, purpose))?.catch(() => {});
   }
 
-  async function pickLocation(purpose) {
+  async function pickLocation(purpose, files) {
     const task = currentTask();
     const form = currentForm();
     if (task === null || !formIsEditable(form) || pickerPending) return;
     pickerPending = true;
     const row = form[purpose];
     const admissionPurpose = locationPurpose(form, purpose);
+    const view = nav.view.token;
     const prior = {
       location: row.location,
       candidate: row.candidate,
@@ -1036,22 +1046,29 @@ export function createSetupCommands({
     row.revision += 1;
     const formRevision = ++form.revision;
     const current = beginAdmission(task, form, row);
-    row.location = null;
-    row.candidate = null;
-    row.continuationId = null;
-    row.mountIndex = null;
+    if (!files) {
+      row.location = null;
+      row.candidate = null;
+      row.continuationId = null;
+      row.mountIndex = null;
+    }
+    const applicable = () => current() && form.revision === formRevision
+      && (!files || (nav.view.token === view && currentForm() === form && formIsEditable(form)));
     renderTasks();
     try {
-      const result = await pickFolder(admissionPurpose);
-      if (!current() || form.revision !== formRevision) return;
-      if (result === null) Object.assign(row, prior);
+      const result = await pickFolder(admissionPurpose, files);
+      if (!applicable()) return;
+      if (files && !["resolved", "ambiguous"].includes(result?.state)) {
+        form.actionMessage = dropRefusal(result);
+      } else if (result === null) Object.assign(row, prior);
       else {
+        row.candidate = null;
         acceptLocation(row, result);
         row.text = result.display ?? "";
         form.actionMessage = null;
       }
     } catch (_error) {
-      if (current()) {
+      if (current() && (!files || applicable())) {
         if (form.revision === formRevision) Object.assign(row, prior);
         form.actionMessage = cause("folder_unconfirmed");
       }
@@ -1706,6 +1723,7 @@ export function createSetupCommands({
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     resumeBrowseScan,
     setupCallbacks: {
+      pickerBusy: () => pickerPending,
       readVolumes, editBrowse, pickBrowse, swapBrowse, compare, scanStorage, browseHome, renderTasks,
       getStorageWindow, openStorageView, updateStorageView,
       commitAdoption, comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, reviewAdoption, updateComparisonView,

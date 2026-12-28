@@ -72,6 +72,7 @@ _SUCCESS_RESPONSE_FIXED_CANONICAL_BYTES = len(
 _MAX_ADMITTED_HANDLERS = 144
 _HANDLER_WAIT_TIMEOUT_SECONDS = 35.0
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
+_FOLDER_DROP = re.compile(r'\{\s*"drop_id"\s*:\s*"([0-9a-f]{32})"\s*\}')
 _NATIVE_RESPONSE_ACK = re.compile(r"ack:([0-9a-f]{32})")
 _NATIVE_COMMAND_OBSERVE = re.compile(
     r"observe:([0-9a-f]{32}):([a-z][a-z0-9]*(?:_[a-z0-9]+)*)"
@@ -427,6 +428,89 @@ class NativeDocumentState:
     def _record(self, current_url: str) -> None:
         with self._lock:
             self._current_url = current_url
+
+
+class NativeFolderDrops:
+    """Hold at most one WebView2 path until its matching picker command."""
+
+    def __init__(self, document: NativeDocumentState, command_context: Callable[[], object]) -> None:
+        self._document = document
+        self._command_context = command_context
+        self._lock = Lock()
+        self._pending: tuple[int, str, str] | None = None
+
+    def attach(self, window: object, trusted_url: str) -> None:
+        # pywebview unpacks every message as a three-element call and logs
+        # exceptions for objects. Keep its array protocol separate on the UI
+        # thread, before the page can submit the corresponding picker RPC.
+        origin = ExactOrigin.from_url(trusted_url)
+        browser = window.native.browser
+        control = browser.webview
+        original = browser.on_script_notify
+
+        def received(sender: object, args: object) -> None:
+            text = args.WebMessageAsJson
+            if text.startswith("["):
+                original(sender, args)
+                return
+            try:
+                pending = self._read(origin, text, args)
+            except Exception:
+                # Native object getters can fail. Never log dropped paths.
+                pending = None
+            with self._lock:
+                self._pending = pending
+
+        control.WebMessageReceived -= original
+        try:
+            control.WebMessageReceived += received
+        except Exception:
+            control.WebMessageReceived += original
+            raise
+
+    def _open_generation(self) -> int | None:
+        from .readiness import CommandPhase, ReadinessContext
+
+        context = self._command_context()
+        if not isinstance(context, ReadinessContext) or context.phase is not CommandPhase.OPEN:
+            return None
+        try:
+            self._document.require_trusted()
+        except BridgeOriginError:
+            return None
+        return context.generation
+
+    def _read(self, origin: ExactOrigin, text: str, args: object) -> tuple[int, str, str] | None:
+        generation = self._open_generation()
+        if generation is None:
+            return None
+        origin.require(args.Source)
+        if len(text) > 128:
+            return None
+        items = args.AdditionalObjects
+        if items is None or items.Count != 1:
+            return None
+        match = _FOLDER_DROP.fullmatch(text)
+        if match is None:
+            return None
+        item = items[0]
+        if item is None or item.GetType().FullName != "Microsoft.Web.WebView2.Core.CoreWebView2File":
+            return None
+        path = item.Path
+        if (type(path) is not str or len(path) > 32767 or "\0" in path
+                or len(path.encode("utf-16-le")) > 32767 * 2
+                or len(text.encode("utf-8")) + len(path.encode("utf-8")) > _MAX_COMMAND_BYTES
+                or not Path(path).is_absolute()):
+            return None
+        return generation, match[1], path
+
+    def take(self, drop_id: str) -> str | None:
+        with self._lock:
+            pending = self._pending
+            if pending is None or pending[1] != drop_id:
+                return None
+            self._pending = None
+        return pending[2] if self._open_generation() == pending[0] else None
 
 
 class _NativeNavigationGuard:

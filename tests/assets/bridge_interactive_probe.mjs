@@ -813,6 +813,10 @@ for (const invalid of [[volume, volume], [{ ...volume, letter: "CC" }], [{ ...vo
 }
 testWindow.queueResults("pick_folder", "C:\\Photos");
 assert.equal(await bridge.pickFolder("browse"), "C:\\Photos");
+const beforeDrop = testWindow.requests.length;
+assert.equal(await bridge.pickFolder("browse", []), null);
+assert.equal(await bridge.pickFolder("source", [{}, {}]), null);
+assert.equal(testWindow.requests.length, beforeDrop);
 await assert.rejects(bridge.pickFolder("browse"), bridge.BridgeTransportError);
 
 const recentPairProbe = { ledger_instance: "a".repeat(32), pairs: [{

@@ -349,6 +349,11 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Setup folder drops (2026-12-28)
+
+Drop a folder from Explorer onto an editable path in Sync, Integrity or
+Browse. Refused drops preserve the previous selection.
+
 #### Browse and Storage polish (2026-12-28)
 
 Storage keeps Back inside folder history. The icicle starts with the focused
