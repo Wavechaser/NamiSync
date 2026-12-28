@@ -221,6 +221,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0533"></a>
+
+- MINOR - FIXED (2026-12-28). Setup scenario order mismatch. The folder
+  drop and picker cancellation probes passed individually, but the ordinary
+  suite rejected their registration order. The pytest list put the drop
+  after cancellation while the page probe registered it first. The list
+  now follows the probe. Both Setup scenario lists pass the exact comparison
+  with all cases retained.
+
 <a id="bug-0530"></a>
 
 - MINOR - FIXED (2026-12-28). Recovery pause hook retention. A refused
