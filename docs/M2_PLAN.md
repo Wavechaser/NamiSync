@@ -20,7 +20,7 @@ full record.
 [database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
 The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks.
-The [closeout fixes](#closeout-fixes) cover three findings from the segment review.
+The three [closeout fixes](#closeout-fixes) are complete.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -1070,7 +1070,8 @@ Made existing desktop work easier to find and inspect.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
   and O5 closed on decisions. O8 remains proposed. O9–O13 are the
-  [first bugfix pass](#first-bugfix-pass).
+  [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
+  [closeout fixes](#closeout-fixes).
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1185,26 +1186,26 @@ transport tests timed out.
 
 #### Closeout fixes
 
-User assignment, 2026-12-28, from `3328234f`. Review and commit each
-correction with its tests, subject docs and [bug entry](BUGS.md). Check
-the integrated commands, ordinary suite and import contracts. Preserve
-O9's desktop checks, O3 and the [S41–S42 proposals](#fifth-pass--database-paths).
-No change to path policy, claims, effect order or confirmation.
+User assignment, 2026-12-28, from `3328234f`. Each fix had independent
+review. The integrated command checks covered both text and JSON.
+All 13 import contracts held. The [ordinary suite](TESTS.md#4-ordinary-repository)
+passed 12,202 cases including 12 recovered short-name cases. Five link
+privilege cases and one admin-share case skipped. All 30 private desktop
+journeys passed. O9 still awaits its interactive checks.
 
-- **M2-O14 Recovery test isolation** (active, accepted 2026-12-28).
-  Scope the recovery child's first-item pause hook through start or
-  resume and its wait. Check missing results, a failed wait and a fresh
-  operation on the same worker, then run the recovery consumers.
-  Keep the deadlines and existing pause assertions.
-- **M2-O15 Settings decode failures** (active, accepted 2026-12-28).
-  [BUG-0526](BUGS.md#bug-0526). Classify excessive nesting at the settings
-  decoder. Check file preservation and text and JSON errors through
-  settings show and set, planning and prune review. Keep access errors distinct.
-- **M2-O16 Claim access guidance** (active, accepted 2026-12-28).
-  [BUG-0528](BUGS.md#bug-0528). Trace backup and prune review against
-  check. Exercise claim paths, actual contention, parent access and
-  failures after admission. Verify text, JSON and effects, including
-  partial backup. No general CLI redesign.
+- **M2-O14 Recovery test isolation** (complete, 2026-12-28, `69ddd459`).
+  [BUG-0530](BUGS.md#bug-0530). A failed start or wait releases the
+  first-item pause hook. A fresh operation on the same worker can
+  pause and resume. The deadlines are unchanged.
+- **M2-O15 Settings decode failures** (complete, 2026-12-28, `0eb34f57`).
+  [BUG-0526](BUGS.md#bug-0526). Settings show and set, planning and
+  prune review report excessive JSON nesting as a configuration error
+  and preserve the file.
+- **M2-O16 Claim access guidance** (complete, 2026-12-28, `7b8eaf62`, `b34659fd`).
+  [BUG-0528](BUGS.md#bug-0528). Backup shares check's claim guidance.
+  Prune review distinguishes an obstructed claim from parent access.
+  Checks covered a junction to the parent, real contention and failures
+  before and after publication of the ledger backup.
 
 ### Segment S — Simplify The Desktop
 

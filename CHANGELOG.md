@@ -36,6 +36,11 @@ pause test uses one deadline across admission and pause. Regression tests
 cover the status after a delayed New task opens and confirm that CLI
 verification follows `--verify-after-copy` even when desktop settings change.
 
+The [closeout fixes](docs/M2_PLAN.md#closeout-fixes) preserve deeply nested
+settings files and report why they cannot be read. Backup and prune review
+distinguish an inaccessible claim file from active maintenance. Recovery
+tests now remove their pause hook even if no result arrives.
+
 #### Reassess large saved Syncs after S38 (2026-12-28)
 
 The [90,000-copy comparison](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-28)
