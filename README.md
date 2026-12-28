@@ -422,7 +422,7 @@ pairs. Staying open leaves tasks paused until you resume them.
 ### M2 Segment S
 
 Segment S has reopened for [consolidation below the desktop](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop).
-The proposed fourth pass covers scan evidence, execution and recovery,
+The fourth pass covers scan evidence, execution and recovery,
 database maintenance, the CLI and test setup.
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
