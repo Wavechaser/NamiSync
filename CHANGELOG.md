@@ -40,6 +40,8 @@ The [closeout fixes](docs/M2_PLAN.md#closeout-fixes) preserve deeply nested
 settings files and report why they cannot be read. Backup and prune review
 distinguish an inaccessible claim file from active maintenance. Recovery
 tests now remove their pause hook even if no result arrives.
+The standalone native host and transport fixtures now report zero
+unsubmitted pairs at exit. All 74 headed checks passed across runs.
 
 #### Reassess large saved Syncs after S38 (2026-12-28)
 

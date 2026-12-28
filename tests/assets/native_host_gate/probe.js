@@ -4,6 +4,9 @@ import {
 } from "./bootstrap_test_bridge.js";
 import { installAppearanceReceiver } from "./appearance.js";
 
+// This standalone page has no unsubmitted pairs.
+globalThis.namiCloseBatch = () => 0;
+
 (function () {
   "use strict";
 

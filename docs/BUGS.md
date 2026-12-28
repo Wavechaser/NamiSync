@@ -157,6 +157,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Headed transport
 
+<a id="bug-0531"></a>
+
+- MINOR - FIXED (2026-12-28). Fixture exit contract drift. Two native
+  host probes and two transport probes needed confirmation to close.
+  Without it, the transport probes timed out and six checks failed.
+  As in [BUG-0523](#bug-0523), the standalone pages omitted the pair
+  count at exit. The host correctly warned about an unknown list.
+  Each page now reports zero because it has no queue. The off-origin
+  destination skips the shared bootstrap. All nine installed checks
+  passed unattended with unchanged host warnings and timeouts.
+
 <a id="bug-0425"></a>
 
 - MINOR - FIXED (2026-12-17). Picker failure masking. The transport

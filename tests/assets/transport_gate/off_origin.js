@@ -6,6 +6,9 @@ import {
 } from "./bridge.js";
 import { renderText } from "./render.js";
 
+// This destination has no pair queue and never runs the test bootstrap.
+globalThis.namiCloseBatch = () => 0;
+
 const REPORT_COMMAND = "test_report";
 const REFUSAL_MESSAGE =
   "NamiSync is closing or this desktop page is no longer trusted.";

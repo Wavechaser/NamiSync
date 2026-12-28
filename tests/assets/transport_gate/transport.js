@@ -1,3 +1,5 @@
+// Plans start directly on this page without a pair queue.
+globalThis.namiCloseBatch = () => 0;
 const nativeAddEventListener = window.addEventListener.bind(window);
 const nativeRemoveEventListener = window.removeEventListener.bind(window);
 const readyListeners = new Set();

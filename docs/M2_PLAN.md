@@ -19,7 +19,7 @@ full record.
 **Work order (2026-12-28).** Segment S has reopened for
 [database paths](#fifth-pass--database-paths). S41 and S42 are proposed.
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
-The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks.
+The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
@@ -1093,6 +1093,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-28 | O9 | Standalone pages omitted the pair count at exit | Native host and transport fixtures | [BUG-0523](BUGS.md#bug-0523) and [BUG-0531](BUGS.md#bug-0531) | Met. Nine installed checks passed unattended. |
 
 - **M2-O1 Faster review indexes** (complete, 2026-12-28, `602271c4`).
   Bulk packing and iteration preserve [compact view indexes](PRESENTATION.md#current-plan-projection-implementation).
@@ -1150,13 +1151,13 @@ refusals before execution on `f35c17c0`, then verified CLI selection,
 commit and readback on the O13 merge `2b149816`. All 13 import contracts
 held on the combined tree. The [ordinary suite](TESTS.md#4-ordinary-repository)
 passed 12,177 cases including 12 recovered short-name cases. Five
-link-privilege cases and one admin-share case skipped. All 30 private
-desktop journeys passed before the O13 test changes. The remaining
-desktop gate is open after screen capture failed and native host and
-transport tests timed out.
+link-privilege cases and one admin-share case skipped. After O16 the
+[headed checks](TESTS.md#5-complete-and-headed-release) passed across
+runs. The 30 private desktop journeys and 35 unaffected interactive
+checks stand. All nine native host and transport checks passed without
+intervention after the user-approved fixture correction ([BUG-0531](BUGS.md#bug-0531)).
 
-- **M2-O9 Database recovery directions** (active, accepted 2026-12-28).
-  `394941c9` awaits the remaining [headed checks](TESTS.md#5-complete-and-headed-release).
+- **M2-O9 Database recovery directions** (complete, 2026-12-28, `394941c9`).
   [Recovery directions](INTERFACES.md#database-guidance) keep moved
   backups with their sidecars, identify missing run evidence and
   distinguish claim access failures from an active lock. A standalone
@@ -1191,7 +1192,7 @@ review. The integrated command checks covered both text and JSON.
 All 13 import contracts held. The [ordinary suite](TESTS.md#4-ordinary-repository)
 passed 12,202 cases including 12 recovered short-name cases. Five link
 privilege cases and one admin-share case skipped. All 30 private desktop
-journeys passed. O9 still awaits its interactive checks.
+journeys passed.
 
 - **M2-O14 Recovery test isolation** (complete, 2026-12-28, `69ddd459`).
   [BUG-0530](BUGS.md#bug-0530). A failed start or wait releases the
@@ -1637,8 +1638,7 @@ moves to a row or to Unowned. Items that no longer held were removed on
 
 Kept outside Git until the user decides or the named closeout releases them:
 
-- [First bugfix pass](#first-bugfix-pass). Keep `build/o9-headed-failures.txt`
-  until the desktop rerun. The temporary worktrees are gone. The local
+- [First bugfix pass](#first-bugfix-pass). The temporary worktrees are gone. The local
   branches `codex/o10-paths`, `codex/o11-settings` and `codex/o13-probes`
   remain. Their changes are on `milestone2`.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed

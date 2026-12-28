@@ -4,6 +4,8 @@ import {
 } from "./bootstrap_test_bridge.js";
 import { installAppearanceReceiver } from "./appearance.js";
 
+// Neither document owns a pair queue, including after replacement.
+globalThis.namiCloseBatch = () => 0;
 installTestBridgeReadiness();
 installAppearanceReceiver(window.chrome.webview, document.documentElement);
 
