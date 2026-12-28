@@ -31,7 +31,10 @@ would turn another database file into a folder are refused before creation.
 CLI planning distinguishes malformed settings from access failures.
 Unreadable confirmation input stops the command with exit 2. Review and
 follow-up instructions now explain saved work, ledger copies and how to
-list the relevant missing rows on the selected pair.
+list the relevant missing rows on the selected pair. The copied Verify
+pause test uses one deadline across admission and pause. Regression tests
+cover the status after a delayed New task opens and confirm that CLI
+verification follows `--verify-after-copy` even when desktop settings change.
 
 #### Reassess large saved Syncs after S38 (2026-12-28)
 

@@ -5,30 +5,29 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## First M2 bugfix pass — 2026-12-28, against `f35c17c0`
+## M2 O13 integration — 2026-12-28, against `2b149816`
 
-**Current state** — [O9–O12](M2_PLAN.md#first-bugfix-pass) are on
-`milestone2`. O10–O12 are complete. O9 awaits desktop verification.
-[BUG-0524](BUGS.md#bug-0524) records a pre-existing empty argument
-selecting defaults. Use nonempty database options.
+**Current state** — [O10–O13](M2_PLAN.md#first-bugfix-pass) are complete.
+The O13 merge into `milestone2` preserved the reviewed patch. O9 is
+implemented and awaits the interactive desktop. The [bug log](BUGS.md)
+has 35 open entries, including [empty database options](BUGS.md#bug-0524).
 
-**Verified** — Independent command review, 13 import contracts, 12,173
-ordinary passes with six environment skips, and 30 private desktop passes.
-The other headed run had 17 passes, 20 setup errors and seven failures.
+**Verified** — Independent integration review, 12,177 ordinary passes
+with six environment skips and all 13 import contracts. The earlier
+30 private desktop passes cover unchanged desktop inputs.
 
-**Next** — With an interactive desktop, rerun the remaining
-[headed gate](TESTS.md#5-complete-and-headed-release) using
-`-m "headed and not background_headed"`. Automatic approval review
-rejected cherry-picking O13 from `codex/o13-probes` onto `milestone2`
-without explicit integration approval. After approval, integrate `ea60d72a`
-and repeat the checks named in the register. O8, [G25–G26](M2_PLAN.md#segment-g--gui-polish)
+**Next** — Once the user is logged on with the desktop active, rerun
+the remaining [headed gate](TESTS.md#5-complete-and-headed-release)
+with `-m "headed and not background_headed"`. O8, [G25–G26](M2_PLAN.md#segment-g--gui-polish)
 and release remain proposed. Browse observations stay [unowned](M2_PLAN.md#unowned).
 D1 hardware stays with its originating thread. Prior clipboard permission was used.
 
-**In flight** — [Workspace holds](M2_PLAN.md#workspace-holds) lists the
-clean O13 worktree, remaining local branches and O9 diagnostics. O13 was
-reviewed separately. No active writers.
+**In flight** — No active writers or temporary worktrees.
+[Workspace holds](M2_PLAN.md#workspace-holds) lists retained local branches
+and the earlier O9 failure summary.
 
-**Not verified** — The input desktop reported `Screen-saver` and no foreground
-window. Frame capture failed with an invalid handle. The cause of the host
-and transport timeouts remains unconfirmed. No combined O13 or release gate.
+**Not verified** — Computer Use could not clear the screen saver.
+Windows denied cursor access, and the input desktop still reported
+`Screen-saver` with no foreground window. The interactive run was not
+repeated. One screen-capture failure affected 18 cases and host or
+transport timeouts affected nine. No release gate ran.

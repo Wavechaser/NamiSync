@@ -19,8 +19,7 @@ full record.
 **Work order (2026-12-28).** Segment S closed its
 [fourth pass](#fourth-pass--consolidation-below-the-desktop).
 [O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
-The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks
-and local integration of O13.
+The first [bugfix pass](#first-bugfix-pass) awaits the O9 desktop checks.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
 and release remain proposed. The [shared switch](BUGS.md#bug-0513) and
@@ -312,7 +311,7 @@ Checkpoints:
   to `43e037be`). One owner of page and task navigation, the function selector in
   the title strip, reviews that reopen where they were left, and the development
   badge. [DESKTOP_UI](DESKTOP_UI.md#navigation) owns the behavior. Evidence EV-0057.
-  Open: [BUG-0363](BUGS.md#bug-0363), [BUG-0364](BUGS.md#bug-0364).
+  Open: [BUG-0364](BUGS.md#bug-0364).
 - **M2-B5 Table keyboard and focus** (complete, 2026-12-15; `da882651` to
   `590d5af1`). Settled the shared table's keyboard, focus, row menu and stripe
   rules before History added a table; B15 finished the active row.
@@ -384,7 +383,7 @@ Checkpoints:
 - **M2-B12 CLI parity** (complete, 2026-12-15; `ef35014c` to `d4d67df6`). The
   command line gains the desktop's commit, selection, verify and ledger actions,
   and machine output. [COMMANDLINE](COMMANDLINE.md) owns it. Open:
-  [BUG-0372](BUGS.md#bug-0372) and [BUG-0375](BUGS.md#bug-0375).
+  [BUG-0372](BUGS.md#bug-0372).
 - **M2-B12a Commit tokens** (complete, 2026-12-14; `ef35014c`). A reviewed plan
   is committed by a token that matches only that plan, selection and ledger
   ([COMMANDLINE](COMMANDLINE.md#commit-tokens)).
@@ -1144,15 +1143,15 @@ Database formats, claims, confirmation and effect ordering stay unchanged.
 Each row has a separate review and commit. The [bug log](BUGS.md)
 holds the individual dispositions. O8 and GUI polish remain separate.
 
-The independent command review covered O9–O12 on `f35c17c0`, including
-recovery, actual Windows pipes and refusals before execution. All 13
-import contracts held. The [ordinary suite](TESTS.md#4-ordinary-repository)
-passed 12,173 cases including 12 recovered short-name cases. Five
+The independent command reviews covered recovery, Windows pipes and
+refusals before execution on `f35c17c0`, then verified CLI selection,
+commit and readback on the O13 merge `2b149816`. All 13 import contracts
+held on the combined tree. The [ordinary suite](TESTS.md#4-ordinary-repository)
+passed 12,177 cases including 12 recovered short-name cases. Five
 link-privilege cases and one admin-share case skipped. All 30 private
-desktop journeys passed. The remaining desktop gate is open after
-screen capture failed and native host and transport tests timed out.
-After O13 integration, review the combined changes and renew the
-ordinary and import checks. Retain the desktop results for unchanged inputs.
+desktop journeys passed before the O13 test changes. The remaining
+desktop gate is open after screen capture failed and native host and
+transport tests timed out.
 
 - **M2-O9 Database recovery directions** (active, accepted 2026-12-28).
   `394941c9` awaits the remaining [headed checks](TESTS.md#5-complete-and-headed-release).
@@ -1175,11 +1174,11 @@ ordinary and import checks. Retain the desktop results for unchanged inputs.
   unreadable input from a decline. Missing row hints identify the pair
   and row set. Reviews describe saved work and the limits of ledger
   identity. No token change. BUG-0439, 0469, 0506 and 0374.
-- **M2-O13 Test reliability and disputed reports** (active, accepted 2026-12-28).
-  Local commit `ea60d72a` on `codex/o13-probes` covers the copied Verify
-  pause deadline, delayed Create status and saved verification changes
-  through CLI sync. BUG-0473, 0363 and 0375 await integration and
-  [ordinary verification](TESTS.md#4-ordinary-repository) on the combined tree.
+- **M2-O13 Test reliability and disputed reports** (complete, 2026-12-28, `2b149816`).
+  Merged `ea60d72a` unchanged. Copied Verify now uses one test deadline
+  through pause (BUG-0473). The shell clears the delayed Create message
+  when the task opens (BUG-0363). CLI verification follows the executing
+  command's flag even after saved settings change (BUG-0375).
   [BUG-0491](BUGS.md#bug-0491) and [BUG-0398](BUGS.md#bug-0398)
   remain open. Neither intermittent failure has a demonstrated cause.
 
@@ -1568,12 +1567,10 @@ moves to a row or to Unowned. Items that no longer held were removed on
 
 Kept outside Git until the user decides or the named closeout releases them:
 
-- [First bugfix pass](#first-bugfix-pass). Keep `build/o13-probes`
-  on `codex/o13-probes` at `ea60d72a` until local integration is authorized
-  and verified. Keep `build/o9-headed-failures.txt` until the desktop rerun.
-  The O10 and O11 worktrees are gone. The local branches
-  `codex/o10-paths` and `codex/o11-settings` remain after approval review
-  declined their deletion. Their patches are on `milestone2`.
+- [First bugfix pass](#first-bugfix-pass). Keep `build/o9-headed-failures.txt`
+  until the desktop rerun. The temporary worktrees are gone. The local
+  branches `codex/o10-paths`, `codex/o11-settings` and `codex/o13-probes`
+  remain. Their changes are on `milestone2`.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
   20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
 - In `build/`, awaiting the user: `venv-cp313-old` (the old 3.13 venv),
