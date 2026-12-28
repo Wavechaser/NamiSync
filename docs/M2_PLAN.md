@@ -1612,6 +1612,18 @@ reconsidered on its own if the user brings it back.
   for about 0.35 s before the page extends into it. Accepted, though the user
   would rather it were gone; it means landing the material, or showing the
   window, in a different order.
+- **Transient screenshot bars** (user, 2026-12-28, unclassified). On a
+  Surface Pro 11 at 2880×1920, 200%, HDR, white horizontal and vertical
+  bars appeared across capture methods, pages and window states shortly
+  after launch. They were invisible during use and cleared without an
+  app change. On the Mica path the host opens opaque, enables transparent WebView2 and
+  Mica, then extends the client into the caption and recomputes its region.
+  An [earlier trace](../evidence/EV-0056/startup-timeline.json) shows a
+  top offset change from 52 px to zero at 175% and does not track horizontal
+  motion during startup. Stale native composition remains a hypothesis.
+  On recurrence compare raw WebView2 captures including alpha with desktop
+  captures before and after extension and after clearing. Check both axes
+  against the old client bounds and compare an opaque launch.
 - **Title selector position and styling** (user, 2026-12-14). `844e970a` aligned the
   selectors with the work cards on 2026-12-22; the user has not said whether
   that covers the wish.
