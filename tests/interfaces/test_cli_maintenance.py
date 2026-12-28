@@ -1537,7 +1537,7 @@ def test_nested_databases_are_refused_before_creating_the_parent(
     ["settings", "show"], ["settings", "set", "deletion-policy", "additive"],
     ["history"], ["recent"], ["inventory", "root"], ["sync", "root", "target", "--plan-only"],
 ))
-@pytest.mark.parametrize("name", ("settings.json.", "settings.json ", "h\a.db"))
+@pytest.mark.parametrize("name", ("settings.json.", "settings.json ", "h\a.db", r"bad \..\h.db"))
 def test_invalid_history_spelling_is_refused_before_settings_or_pair_creation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str], name: str,
 ) -> None:

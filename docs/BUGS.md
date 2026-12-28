@@ -5613,7 +5613,8 @@ entries to fit a batch; use explicit record offsets/limits.
   directory before startup failed. `AppPaths` checked locality alone.
   Desktop and CLI now share the core spelling check before resolution.
   Desktop still requires an absolute local path. Lease tests cover both
-  suffixes, a parent component and an extended drive path.
+  suffixes, a parent component and an extended drive path. CLI and
+  desktop also check components that a later `..` would remove.
 
 <a id="bug-0269"></a>
 

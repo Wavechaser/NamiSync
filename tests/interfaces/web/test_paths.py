@@ -155,7 +155,7 @@ def test_sh_g_2_nonlocal_or_relative_root_is_refused_without_creation(
         AppPaths.from_root(value)
 
 
-@pytest.mark.parametrize("name", ("shortened.", "shortened ", r"shortened.\child"))
+@pytest.mark.parametrize("name", ("shortened.", "shortened ", r"shortened.\child", r"bad.\..\child"))
 def test_data_root_refuses_ambiguous_spelling_before_directory_creation(
     tmp_path: Path, name: str,
 ) -> None:

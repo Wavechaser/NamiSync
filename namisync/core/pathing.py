@@ -163,7 +163,7 @@ def join_under_root(root: str, relative_path: str) -> str:
     return candidate
 
 
-def _validate_absolute_path_spelling(path: str) -> None:
+def _validate_absolute_path_spelling(path: str, *, allow_parent: bool = False) -> None:
     """Require an absolute drive/UNC path with stable ordinary components."""
 
     canonical = path.replace("/", "\\")
@@ -193,6 +193,8 @@ def _validate_absolute_path_spelling(path: str) -> None:
     except (TypeError, ValueError):
         whole_text_valid = False
     for component in components:
+        if allow_parent and component == "..":
+            continue
         if not component:
             raise PathValidationError("absolute path has an empty component")
         if not _INVALID_ABSOLUTE_COMPONENT_CHARACTERS.isdisjoint(component):
@@ -274,6 +276,16 @@ def from_extended_length_path(path: str) -> str:
         except ValueError as error:
             raise PathValidationError(str(error)) from error
     return raw
+
+
+def application_path(path: str) -> str:
+    """Check every supplied component before collapsing ordinary navigation."""
+
+    if any(ord(char) < 32 for char in path):
+        raise PathValidationError("path contains a control character")
+    absolute = Path(from_extended_length_path(path)).absolute()
+    _validate_absolute_path_spelling(str(absolute), allow_parent=True)
+    return os.path.normpath(absolute)
 
 
 def lexical_absolute_path(path: str | os.PathLike[str]) -> str:

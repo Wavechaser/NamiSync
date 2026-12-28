@@ -45,6 +45,7 @@ from .shell_paths import ShellPath
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS
 from namisync.core.pathing import (
     PathValidationError,
+    application_path,
     fold_validated_path,
     from_extended_length_path,
     lexical_absolute_path,
@@ -563,11 +564,7 @@ def build_plan_node_tree(request_id: str, plan_value: Plan) -> NodeTree:
 def validate_database_spelling(path: str) -> Path:
     """Check an app path before resolution and return its logical spelling."""
 
-    if any(ord(char) < 32 for char in path):
-        raise PathValidationError("path contains a control character")
-    # Check native prefixes first. Preserve ordinary relative navigation.
-    logical = from_extended_length_path(path)
-    return validate_database_path(os.path.normpath(Path(logical).absolute()))
+    return validate_database_path(application_path(path))
 
 
 def default_database_paths() -> tuple[Path, Path]:
