@@ -217,12 +217,6 @@ class SessionObserver:
         finally:
             del active, subscriptions
 
-    def _release_subscription(self, subscription: SessionSubscription) -> None:
-        try:
-            self._release_subscriptions((subscription,))
-        finally:
-            del subscription
-
     def _release_subscriptions(
         self,
         subscriptions: tuple[SessionSubscription, ...],

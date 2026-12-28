@@ -1890,11 +1890,12 @@ def test_stale_subscription_release_cannot_remove_replacement() -> None:
     assert second_stream.entered.wait(0.5)
     replacement = observer._subscriptions["same-session"]
 
-    observer._release_subscription(retired)
+    observer._release_subscriptions((retired,))
 
     assert observer._subscriptions["same-session"] is replacement
     assert not second_stream.closed
     observer.release("same-session")
+    assert second_stream.closed
     assert observer._subscriptions == {}
     observer.close()
 

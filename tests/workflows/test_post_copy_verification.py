@@ -35,6 +35,7 @@ from namisync.core.models import VolumeEvidence, VolumeId
 from namisync.core.planning import (
     OpId,
     PlanFingerprint,
+    PlanOperation,
     plan_fingerprint,
     selection_digest,
 )
@@ -79,6 +80,77 @@ from tests.workflows._post_execution_fixtures import (
     _verify_all,
     _verify_continuation_fixture,
 )
+
+
+def _reject_repeated_execution(*_args) -> None:
+    pytest.fail("execution phase repeated")
+
+
+def _successful_executor(*operations: PlanOperation):
+    total = sum(operation.content_bytes for operation in operations)
+
+    def executor(execution_set, context, recorder, policies, fs):
+        del recorder, policies, fs
+        items = tuple(
+            _settle(
+                execution_set,
+                context,
+                operation,
+                evidence=_evidence(operation),
+            )
+            for operation in operations
+        )
+        return OperationResult(
+            SessionState.COMPLETED,
+            items=items,
+            bytes_done=total,
+            bytes_total=total,
+        )
+
+    return executor
+
+
+def _executor_with_missing_evidence(candidate: PlanOperation, missing: PlanOperation):
+    total = candidate.content_bytes + missing.content_bytes
+
+    def executor(execution_set, context, recorder, policies, fs):
+        del recorder, policies, fs
+        published = _settle(
+            execution_set,
+            context,
+            candidate,
+            evidence=_evidence(candidate),
+        )
+        unverified = _settle(execution_set, context, missing)
+        return OperationResult(
+            SessionState.COMPLETED,
+            items=(published, unverified),
+            bytes_done=total,
+            bytes_total=total,
+        )
+
+    return executor
+
+
+def _executor_with_recording_failure(operation: PlanOperation):
+    def executor(execution_set, context, recorder, policies, fs):
+        del recorder, policies, fs
+        item = _settle(
+            execution_set,
+            context,
+            operation,
+            evidence=_evidence(operation, recorded=False),
+            recording_reason=ItemRecordingReason.RECORD_WRITE_FAILED,
+        )
+        return OperationResult(
+            SessionState.COMPLETED,
+            recording=RecordingStatus.DEGRADED,
+            items=(item,),
+            bytes_done=operation.content_bytes,
+            bytes_total=operation.content_bytes,
+        )
+
+    return executor
 
 
 def _post_copy_verifier_with(reader, verifier_recorder=None):
@@ -161,7 +233,7 @@ def test_verifier_rejects_aggregate_outcome_missing_from_reliable_emission() -> 
 
     recordings: list[_Recording] = []
     dependencies = _deps(
-        executor=lambda *args: pytest.fail("execution phase repeated"),
+        executor=_reject_repeated_execution,
         verifier=verifier,
         recordings=recordings,
     )
@@ -229,7 +301,7 @@ def test_verifier_aggregate_cannot_erase_emitted_recording_degradation() -> None
         continuation,
         RunContext(lambda _body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=recordings,
         ),
@@ -271,7 +343,7 @@ def test_verifier_success_requires_exact_emitted_completion(
         continuation,
         RunContext(lambda _body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -301,7 +373,7 @@ def test_verifier_pause_cannot_silently_complete_an_unemitted_candidate() -> Non
         continuation,
         RunContext(lambda _body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -320,21 +392,6 @@ def test_verify_handoff_rejects_candidate_replacement_before_verifier_entry() ->
     operation = _operation(104, 5)
     xset = _execution_set(operation)
     verifier_calls = 0
-
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=operation.content_bytes,
-            bytes_total=operation.content_bytes,
-        )
 
     def replace_handoff(value):
         if not isinstance(value, VerifyContinuation):
@@ -363,7 +420,11 @@ def test_verify_handoff_rejects_candidate_replacement_before_verifier_entry() ->
     result = run_execution(
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda _body: None, lambda: None),
-        _deps(executor=executor, verifier=verifier, recordings=[]),
+        _deps(
+            executor=_successful_executor(operation),
+            verifier=verifier,
+            recordings=[],
+        ),
         continuation_sink=replace_handoff,
     )
 
@@ -412,7 +473,7 @@ def test_verifier_duplicate_refuses_before_reading_hostile_detail() -> None:
         continuation,
         RunContext(lambda _body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -451,7 +512,7 @@ def test_verifier_rejects_an_outcome_outside_its_candidates() -> None:
             lambda: None,
         ),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -490,7 +551,7 @@ def test_verifier_reliable_outcome_sink_failure_does_not_accept_or_complete(
         continuation,
         RunContext(fail_reliable_outcome, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -541,7 +602,7 @@ def test_verifier_requires_prior_accepted_completion_before_next_outcome(
             lambda: None,
         ),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -580,7 +641,7 @@ def test_verifier_checkpoint_allows_an_accepted_pending_completion() -> None:
         continuation,
         RunContext(lambda _body: None, checkpoint),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verifier,
             recordings=[],
         ),
@@ -625,7 +686,7 @@ def test_post_copy_reconciles_items_before_one_terminal_full_revalidation(
                 assert_incremental_boundary,
             ),
             _deps(
-                executor=lambda *args: pytest.fail("execution phase repeated"),
+                executor=_reject_repeated_execution,
                 verifier=_verify_all,
                 recordings=[],
             ),
@@ -652,7 +713,7 @@ def test_verifier_cannot_launder_unselected_status_into_incomplete_result() -> N
             continuation,
             RunContext(lambda _body: None, lambda: None),
             _deps(
-                executor=lambda *args: pytest.fail("execution phase repeated"),
+                executor=_reject_repeated_execution,
                 verifier=verifier,
                 recordings=[],
             ),
@@ -687,7 +748,7 @@ def test_run_execution_revalidates_direct_verify_continuations(
             continuation,
             RunContext(lambda _body: None, lambda: None),
             _deps(
-                executor=lambda *args: pytest.fail("execution phase repeated"),
+                executor=_reject_repeated_execution,
                 verifier=_verify_all,
                 recordings=[],
             ),
@@ -842,22 +903,6 @@ def test_verify_progress_admits_candidates_and_missing_evidence_together() -> No
     recordings: list[_Recording] = []
     events: list[object] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        candidate = _settle(
-            execution_set,
-            context,
-            candidate_operation,
-            evidence=_evidence(candidate_operation),
-        )
-        missing = _settle(execution_set, context, missing_operation)
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(candidate, missing),
-            bytes_done=11,
-            bytes_total=11,
-        )
-
     reader = _FakeReader(
         {
             candidate_operation.target_rel_path: _StreamSpec(
@@ -871,7 +916,9 @@ def test_verify_progress_admits_candidates_and_missing_evidence_together() -> No
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(events.append, lambda: None),
         _deps(
-            executor=executor,
+            executor=_executor_with_missing_evidence(
+                candidate_operation, missing_operation
+            ),
             verifier=_post_copy_verifier_with(reader),
             recordings=recordings,
         ),
@@ -900,22 +947,6 @@ def test_verify_progress_retains_missing_evidence_budget_across_pause_resume() -
     captured: list[VerifyContinuation] = []
     first_events: list[object] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        candidate = _settle(
-            execution_set,
-            context,
-            candidate_operation,
-            evidence=_evidence(candidate_operation),
-        )
-        missing = _settle(execution_set, context, missing_operation)
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(candidate, missing),
-            bytes_done=11,
-            bytes_total=11,
-        )
-
     class PausingStream:
         strategy = ReadStrategy.WINDOWS_UNBUFFERED
 
@@ -939,7 +970,9 @@ def test_verify_progress_retains_missing_evidence_budget_across_pause_resume() -
             ExecuteContinuation(xset, verify_after_execute=True),
             RunContext(first_events.append, lambda: None),
             _deps(
-                executor=executor,
+                executor=_executor_with_missing_evidence(
+                    candidate_operation, missing_operation
+                ),
                 verifier=_post_copy_verifier_with(PausingReader()),
                 recordings=[],
             ),
@@ -977,7 +1010,7 @@ def test_verify_progress_retains_missing_evidence_budget_across_pause_resume() -
         restored,
         RunContext(resumed_events.append, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=_post_copy_verifier_with(reader),
             recordings=[],
         ),
@@ -1056,29 +1089,11 @@ def test_rowless_matching_readback_keeps_filesystem_success_and_degrades_recordi
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        evidence = _evidence(operation, recorded=False)
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=evidence,
-            recording_reason=ItemRecordingReason.RECORD_WRITE_FAILED,
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            recording=RecordingStatus.DEGRADED,
-            items=(item,),
-            bytes_done=4,
-            bytes_total=4,
-        )
-
     result = run_execution(
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=executor,
+            executor=_executor_with_recording_failure(operation),
             verifier=_verify_all,
             recordings=recordings,
         ),
@@ -1103,28 +1118,11 @@ def test_executor_result_degradation_is_frozen_before_verify_handoff() -> None:
     recordings: list[_Recording] = []
     captured: list[VerifyContinuation] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation, recorded=False),
-            recording_reason=ItemRecordingReason.RECORD_WRITE_FAILED,
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            recording=RecordingStatus.DEGRADED,
-            items=(item,),
-            bytes_done=4,
-            bytes_total=4,
-        )
-
     result = run_execution(
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=executor,
+            executor=_executor_with_recording_failure(operation),
             verifier=_verify_all,
             recordings=recordings,
         ),
@@ -1145,21 +1143,6 @@ def test_verify_exception_is_phase_visible_without_rewriting_filesystem() -> Non
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=8,
-            bytes_total=8,
-        )
-
     def explode(selection, context, recorder):
         del selection, context, recorder
         raise RuntimeError("readback exploded")
@@ -1168,7 +1151,7 @@ def test_verify_exception_is_phase_visible_without_rewriting_filesystem() -> Non
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=executor,
+            executor=_successful_executor(operation),
             verifier=explode,
             recordings=recordings,
         ),
@@ -1189,21 +1172,6 @@ def test_verify_phase_counts_reliable_outcome_before_continuation_failure() -> N
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=8,
-            bytes_total=8,
-        )
-
     def emit_then_fail_completion(selection, context, recorder):
         del recorder
         candidate = selection.pending[0]
@@ -1214,7 +1182,7 @@ def test_verify_phase_counts_reliable_outcome_before_continuation_failure() -> N
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=executor,
+            executor=_successful_executor(operation),
             verifier=emit_then_fail_completion,
             recordings=recordings,
         ),
@@ -1236,22 +1204,6 @@ def test_degraded_outcome_snapshot_failure_keeps_progress_and_phase_aligned() ->
     xset = _execution_set(candidate_operation, missing_operation)
     events: list[object] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        candidate = _settle(
-            execution_set,
-            context,
-            candidate_operation,
-            evidence=_evidence(candidate_operation),
-        )
-        missing = _settle(execution_set, context, missing_operation)
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(candidate, missing),
-            bytes_done=11,
-            bytes_total=11,
-        )
-
     def reject_degraded_snapshot(value) -> None:
         if (
             isinstance(value, VerifyContinuation)
@@ -1271,7 +1223,9 @@ def test_degraded_outcome_snapshot_failure_keeps_progress_and_phase_aligned() ->
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(events.append, lambda: None),
         _deps(
-            executor=executor,
+            executor=_executor_with_missing_evidence(
+                candidate_operation, missing_operation
+            ),
             verifier=_post_copy_verifier_with(
                 reader,
                 _VerifierRecorder(RecordDisposition.STALE),
@@ -1322,23 +1276,8 @@ def test_verify_setup_and_result_errors_finish_once_with_visible_phase(
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=8,
-            bytes_total=8,
-        )
-
     deps = _deps(
-        executor=executor,
+        executor=_successful_executor(operation),
         verifier=(
             (lambda *args: object())
             if fault == "result"
@@ -1373,28 +1312,17 @@ def test_verify_cancellation_preserves_execute_truth() -> None:
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=8,
-            bytes_total=8,
-        )
-
     def verifier(*_args) -> None:
         raise Canceled()
 
     result = run_execution(
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
-        _deps(executor=executor, verifier=verifier, recordings=recordings),
+        _deps(
+            executor=_successful_executor(operation),
+            verifier=verifier,
+            recordings=recordings,
+        ),
     )
 
     assert result.status is SessionState.COMPLETED
@@ -1483,21 +1411,6 @@ def test_verify_base_exception_escapes_and_does_not_finish() -> None:
     xset = _execution_set(operation)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=3,
-            bytes_total=3,
-        )
-
     def interrupt(selection, context, recorder):
         del selection, context, recorder
         raise KeyboardInterrupt()
@@ -1507,7 +1420,7 @@ def test_verify_base_exception_escapes_and_does_not_finish() -> None:
             ExecuteContinuation(xset, verify_after_execute=True),
             RunContext(lambda body: None, lambda: None),
             _deps(
-                executor=executor,
+                executor=_successful_executor(operation),
                 verifier=interrupt,
                 recordings=recordings,
             ),
@@ -1524,24 +1437,6 @@ def test_xv_4_verify_pause_resumes_remaining_without_duplicates() -> None:
     first_recordings: list[_Recording] = []
     captured: list[VerifyContinuation] = []
     events: list[object] = []
-
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        items = tuple(
-            _settle(
-                execution_set,
-                context,
-                operation,
-                evidence=_evidence(operation),
-            )
-            for operation in (first, second)
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=items,
-            bytes_done=10,
-            bytes_total=10,
-        )
 
     def pause_after_one(selection, context, recorder):
         del recorder
@@ -1561,7 +1456,7 @@ def test_xv_4_verify_pause_resumes_remaining_without_duplicates() -> None:
             ExecuteContinuation(xset, verify_after_execute=True),
             RunContext(events.append, lambda: None),
             _deps(
-                executor=executor,
+                executor=_successful_executor(first, second),
                 verifier=pause_after_one,
                 recordings=first_recordings,
             ),
@@ -1589,7 +1484,7 @@ def test_xv_4_verify_pause_resumes_remaining_without_duplicates() -> None:
         resumed_request.continuation,
         RunContext(events.append, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verify_remaining,
             recordings=resumed_recordings,
         ),
@@ -1622,24 +1517,6 @@ def test_verify_phase_total_counts_completed_physical_read_overrun() -> None:
     xset = _execution_set(first, second)
     recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        items = tuple(
-            _settle(
-                execution_set,
-                context,
-                operation,
-                evidence=_evidence(operation),
-            )
-            for operation in (first, second)
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=items,
-            bytes_done=7,
-            bytes_total=7,
-        )
-
     def verify_with_physical_reads(selection, context, recorder):
         del recorder
         outcomes: list[IntegrityOutcome] = []
@@ -1659,7 +1536,7 @@ def test_verify_phase_total_counts_completed_physical_read_overrun() -> None:
         ExecuteContinuation(xset, verify_after_execute=True),
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=executor,
+            executor=_successful_executor(first, second),
             verifier=verify_with_physical_reads,
             recordings=recordings,
         ),
@@ -1675,24 +1552,6 @@ def test_verify_phase_total_retains_abandoned_attempt_work_across_resume() -> No
     xset = _execution_set(first, second)
     captured: list[VerifyContinuation] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        items = tuple(
-            _settle(
-                execution_set,
-                context,
-                operation,
-                evidence=_evidence(operation),
-            )
-            for operation in (first, second)
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=items,
-            bytes_done=7,
-            bytes_total=7,
-        )
-
     def pause_after_abandoned_read(selection, context, recorder):
         del context, recorder
         selection.note_bytes_processed(1)
@@ -1703,7 +1562,7 @@ def test_verify_phase_total_retains_abandoned_attempt_work_across_resume() -> No
             ExecuteContinuation(xset, verify_after_execute=True),
             RunContext(lambda body: None, lambda: None),
             _deps(
-                executor=executor,
+                executor=_successful_executor(first, second),
                 verifier=pause_after_abandoned_read,
                 recordings=[],
             ),
@@ -1735,7 +1594,7 @@ def test_verify_phase_total_retains_abandoned_attempt_work_across_resume() -> No
         restored,
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=verify_with_physical_reads,
             recordings=[],
         ),
@@ -1852,21 +1711,6 @@ def test_resumed_verify_preflight_refusal_finishes_as_incomplete() -> None:
     captured: list[VerifyContinuation] = []
     first_recordings: list[_Recording] = []
 
-    def executor(execution_set, context, recorder, policies, fs):
-        del recorder, policies, fs
-        item = _settle(
-            execution_set,
-            context,
-            operation,
-            evidence=_evidence(operation),
-        )
-        return OperationResult(
-            SessionState.COMPLETED,
-            items=(item,),
-            bytes_done=6,
-            bytes_total=6,
-        )
-
     def pause_before_item(selection, context, recorder):
         del selection, context, recorder
         raise PauseRequested()
@@ -1876,7 +1720,7 @@ def test_resumed_verify_preflight_refusal_finishes_as_incomplete() -> None:
             ExecuteContinuation(xset, verify_after_execute=True),
             RunContext(lambda body: None, lambda: None),
             _deps(
-                executor=executor,
+                executor=_successful_executor(operation),
                 verifier=pause_before_item,
                 recordings=first_recordings,
             ),
@@ -1899,7 +1743,7 @@ def test_resumed_verify_preflight_refusal_finishes_as_incomplete() -> None:
         captured[-1],
         RunContext(lambda body: None, lambda: None),
         _deps(
-            executor=lambda *args: pytest.fail("execution phase repeated"),
+            executor=_reject_repeated_execution,
             verifier=lambda *args: pytest.fail("verification should not start"),
             recordings=resumed_recordings,
             verdict=refused,
