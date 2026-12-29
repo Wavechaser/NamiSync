@@ -684,7 +684,8 @@ join allowance.
 
 ## Session Store
 
-`SessionStore` accepts exact `StoredSessionRecord` values: a separate frozen,
+By default the dispatcher retains only its live session table. An explicitly
+injected `SessionStore` accepts exact `StoredSessionRecord` values: a separate frozen,
 slotted core metadata/result contract with neither a checkpoint field nor a
 live-record backreference. Its exact shape lives in `core/session.py`.
 Live `SessionRecord` composes that exact stored value with its opaque checkpoint.
@@ -703,7 +704,7 @@ valid during state-before-result settlement.
 The protocol's `load_all()` returns stored metadata, not live records.
 Implementations must reject live records, lookalikes, and subclasses with extra
 state; `InMemorySessionStore.put()` enforces the exact concrete type before
-changing its table. The active M0/M1 store is process-local and exposes its
+changing its table. This optional process-local store exposes its
 accepted metadata through diagnostic `snapshot()`, while `load_all()` returns
 `()`. Dispatcher `get()`/`list()`, queued work, resume, and paused cancellation
 use the authoritative live table, never a stored row. A later failed write can
@@ -778,8 +779,8 @@ observed through live dispatcher result roots. The former BR-G-45 aggregate
 terminal-artifact model is retired and supplies no active bound. SH-G-15 scoped resource
 and leak/growth acceptance is owned by INTERFACES; this change claims neither a
 replacement aggregate bound nor whole-runtime containment.
-Contained store-write and custody-release failures retain only separate sticky
-Boolean failure markers. The dispatcher does not retain the exception, its
+After admission, a failed store write leaves the live record authoritative.
+Custody-release failure sets a sticky Boolean marker. Neither path retains the exception, its
 arguments, attributes, cause, context, or traceback: any of those can keep an
 earlier live record or full workflow graph reachable after session close.
 Failed-admission cleanup follows the same rule with one sticky Boolean marker;
@@ -876,8 +877,8 @@ until its owning worker acknowledges control and retires.
 ## Expectations
 
 - Core owns states, events, context, store protocol, and generic records.
-- Composition root provides registry, lock provider, clock, store, and event
-  capacity policy.
+- Composition root supplies the registry and may inject the lock provider,
+  clock, session store and event capacity policy.
 - Workflows declare resources and materialize their own opaque checkpoint.
 - Interfaces only call this public contract and subscribe. Their task registry
   may serialize sessions and retain presentation artifacts, but it does not

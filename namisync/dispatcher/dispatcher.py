@@ -70,7 +70,6 @@ from namisync.dispatcher.event_bus import (
     EventStream,
     UtcClock,
 )
-from namisync.dispatcher.store import InMemorySessionStore
 
 
 _AdmissionRollback = Callable[[], None]
@@ -289,7 +288,7 @@ class Dispatcher:
         audit_flush_interval: float = 1.0,
     ) -> None:
         self._registry = dict(registry)
-        self._store = store if store is not None else InMemorySessionStore()
+        self._store = store
         self._lock_provider = (
             lock_provider if lock_provider is not None else default_lock_provider()
         )
@@ -338,7 +337,6 @@ class Dispatcher:
         self._admission_liability_claimed = False
         self._admission_cleanups: dict[SessionId, _AdmissionCleanup] = {}
         self._admission_cleanup_attempt: _AdmissionCleanupAttempt | None = None
-        self._store_failed = False
         self._custody_failed = False
         self._scheduler = Thread(
             target=self._schedule,
@@ -381,7 +379,8 @@ class Dispatcher:
                     or not self._registry[record.kind].supports_pause or self._save_queue is None):
                 raise ValueError("expected a saved hold")
             hub = self._open_hub(record, last_sequence, degraded)
-            self._store.put(record.stored)
+            if self._store is not None:
+                self._store.put(record.stored)
             self._admission_order = max(self._admission_order, record.admission_order + 1)
             self._records[key] = record
             self._controls[key] = _Control()
@@ -616,12 +615,11 @@ class Dispatcher:
         stream: EventStream | None = None
         rollback: _AdmissionRollback | None = None
         attachment_started = False
-        store_touched = False
         publication_lock = Lock()
         committed = queued = False
         try:
-            store_touched = True
-            self._store.put(stored)
+            if self._store is not None:
+                self._store.put(stored)
             if attach is not None:
                 stream = hub.subscribe()
                 attachment_started = True
@@ -664,7 +662,7 @@ class Dispatcher:
                 hub=hub,
                 stream=stream,
                 rollback=rollback,
-                store_pending=store_touched,
+                store_pending=self._store is not None,
             )
             with self._condition:
                 assert self._admission_liability_claimed
@@ -792,7 +790,7 @@ class Dispatcher:
                     cleanup.hub = None
                 else:
                     cleanup.failure_seen = True
-        if cleanup.store_pending:
+        if cleanup.store_pending and self._store is not None:
             try:
                 self._store.drop(cleanup.session_id)
             except BaseException as error:
@@ -1532,7 +1530,8 @@ class Dispatcher:
             with self._condition:
                 self._cleanup_irreversible.add(session_id)
                 self._condition.notify_all()
-            self._store.drop(session_id)
+            if self._store is not None:
+                self._store.drop(session_id)
             with self._condition:
                 self._hubs.pop(session_id)
                 self._queued.discard(session_id)
@@ -2451,10 +2450,11 @@ class Dispatcher:
         return updated, self._hubs[session_id]
 
     def _persist_locked(self, record: SessionRecord) -> None:
+        if self._store is None:
+            return
         try:
             self._store.put(record.stored)
         except BaseException as error:
-            self._store_failed = True
             retire_exception_graph(error)
 
     def _release_custody(

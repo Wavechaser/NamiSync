@@ -2438,8 +2438,9 @@ def test_failed_terminal_store_write_does_not_retain_workflow_checkpoint() -> No
 
 @pytest.mark.parametrize("final_action", ["resume", "cancel"])
 @pytest.mark.parametrize("filesystem_status", [SessionState.COMPLETED, SessionState.FAILED])
-def test_store_failures_keep_latest_successive_pause_for_resume_or_cancel(
-    final_action: str, filesystem_status: SessionState
+@pytest.mark.parametrize("stale_store", [False, True])
+def test_latest_successive_pause_drives_resume_or_cancel(
+    final_action: str, filesystem_status: SessionState, stale_store: bool,
 ) -> None:
     class FailingStore(RecordingSessionStore):
         def put(self, record):
@@ -2448,7 +2449,7 @@ def test_store_failures_keep_latest_successive_pause_for_resume_or_cancel(
                 raise OSError("store unavailable")
             super().put(record)
 
-    store = FailingStore()
+    store = FailingStore() if stale_store else None
     entered = (Event(), Event())
     opened: list[bytes] = []
     settled: list[tuple[bytes, Disposition]] = []
@@ -2519,7 +2520,8 @@ def test_store_failures_keep_latest_successive_pause_for_resume_or_cancel(
             assert paused.checkpoint == snapshot
             assert dispatcher._leases == {}
             assert dispatcher._reserved == {}
-            assert store.snapshot()[0].state is SessionState.PENDING
+            if store is not None:
+                assert store.snapshot()[0].state is SessionState.PENDING
             if attempt == 0:
                 assert dispatcher.resume(session_id).accepted
 
@@ -2559,12 +2561,18 @@ def test_store_failures_keep_latest_successive_pause_for_resume_or_cancel(
     assert terminal.result.phases == result.phases
     assert terminal.result.phases is not result.phases
     assert terminal.result.bytes_done == terminal.result.bytes_total == 7
-    assert sum(row.state is SessionState.PAUSED for row in store.attempted) == 2
-    assert all(type(row) is StoredSessionRecord for row in store.attempted)
-    assert all(not hasattr(row, "checkpoint") for row in store.attempted)
-    assert store.snapshot() == (store.attempted[0],)
-    assert store.snapshot()[0].result is None
-    assert_stored_record_matches(store.attempted[-1], terminal)
+    if store is not None:
+        assert sum(row.state is SessionState.PAUSED for row in store.attempted) == 2
+        assert all(type(row) is StoredSessionRecord for row in store.attempted)
+        assert all(not hasattr(row, "checkpoint") for row in store.attempted)
+        assert store.snapshot() == (store.attempted[0],)
+        assert store.snapshot()[0].result is None
+        assert_stored_record_matches(store.attempted[-1], terminal)
+    assert dispatcher.list() == (terminal,)
+    dispatcher.close(session_id)
+    assert dispatcher.list() == ()
+    if store is not None:
+        assert store.snapshot() == ()
 
 
 @pytest.mark.parametrize("filesystem_status", [SessionState.COMPLETED, SessionState.FAILED])
