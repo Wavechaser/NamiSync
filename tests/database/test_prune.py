@@ -225,6 +225,32 @@ def test_one_snapshot_two_cuts_and_population_bound_confirmation(tmp_path):
             _review(path, cutoff)
 
 
+def test_dated_confirmation_requires_both_dates_and_exact_receipts_before_commit(tmp_path):
+    path = tmp_path / "history.db"
+    other = tmp_path / "other.db"
+    _record(path, [NOOP])
+    _record(other, [replace(NOOP, path="another")])
+    review = _review(path)
+    token = prune.dated_prune_token(review.token, LATER, NOW)
+    notified = []
+    with closing(DatabaseConnectionOwner(path, history=True)) as db:
+        with acquire_database_claim(path, exclusive=True) as claim:
+            def commit(a, b, supplied):
+                return commit_history_prune(
+                    path, database=db, claim=claim, cutoff_a=a, cutoff_b=b,
+                    token=supplied, bind_dates=True, committing=notified.append,
+                )
+
+            assert commit(LATER, NOW, review.token).check == PruneCheck.CHANGED
+            assert commit(LATER + timedelta(days=1), NOW, token).check == PruneCheck.CHANGED
+            assert commit(LATER, NOW - timedelta(days=1), token).check == PruneCheck.CHANGED
+            changed = prune.dated_prune_token(_review(other).token, LATER, NOW)
+            assert commit(LATER, NOW, changed).check == PruneCheck.CHANGED
+            assert not notified
+            assert commit(LATER, NOW, token).stage_one == review.stage_one
+            assert notified == [review]
+
+
 def test_marks_counts_and_held_items_are_guarded_and_checked(tmp_path):
     path = tmp_path / "history.db"
     _record(path, [NOOP, COPY, replace(NOOP, item_id="c" * 32)])

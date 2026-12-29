@@ -1,6 +1,7 @@
 """Desktop automatic pruning across admissions, maintenance and process boundaries."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
@@ -42,6 +43,37 @@ def _finished(service):
     running, error, last = service.prune_status()
     assert not running and not error
     return last[1] if last else 0
+
+
+@pytest.mark.parametrize("enable", [None, (30, 365)])
+def test_commit_rechecks_once_and_only_manual_pruning_compacts_free_pages(
+    tmp_path, monkeypatch, enable,
+):
+    from namisync.workflows import runtime
+
+    history = initialize_history(tmp_path / "history.db")
+    with closing(sqlite3.connect(history)) as db:
+        db.execute("CREATE TABLE disposable AS SELECT zeroblob(65536)")
+        db.execute("DROP TABLE disposable")
+    reviews = []
+    read = prune.review_history_prune
+
+    def observe(*args):
+        reviews.append(read(*args))
+        return reviews[-1]
+
+    monkeypatch.setattr(runtime, "review_history_prune", observe)
+    monkeypatch.setattr(prune, "review_history_prune", observe)
+    with NamiSyncService(tmp_path / "ledger.db", history) as service:
+        review = service.review_prune()
+        assert review.reclaimable_bytes > 0 and len(reviews) == 1
+        with pytest.raises(PruneRefused, match="differ"):
+            service.commit_prune(reviews[0].token, enable=enable)
+        assert len(reviews) == 2 and not service.read_settings().auto_prune
+        result = service.commit_prune(review.token, enable=enable)
+        assert reviews == [reviews[0]] * 3
+        assert result.compacted is (enable is None)
+        assert result.enabled is (enable is not None)
 
 
 def test_waiting_inventory_wins_before_another_batch(tmp_path, monkeypatch):

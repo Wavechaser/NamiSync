@@ -214,8 +214,12 @@ receipts is skipped. Each stage reports runs, items, receipts and the range
 of end times. The review also reports `reclaimable_bytes` (free pages times
 page size), even with both stages empty. One framed digest binds the runs,
 stages and exact receipts, independent of the cutoffs and free space. The token
-a user confirms also binds the two reviewed dates (`_prune_review` in
-`workflows/runtime.py`).
+a user confirms also binds the two reviewed dates. Under the exclusive
+claim, the writer reviews once and compares that dated token before any
+removal or compaction. Direct database callers can still confirm the exact
+receipt digest. The commit notification carries the checked totals for
+History's record of a partial prune. Enabling automatic pruning never
+compacts free pages alone.
 
 Stage one removes successful no-ops and folder creations, skipped, canceled
 and deferred operations, and verified, baselined and canceled integrity

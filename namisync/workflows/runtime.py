@@ -111,8 +111,9 @@ from namisync.db.adoption import LedgerChanged, commit_adoption
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
 from namisync.db.maintenance import database_exists
 from namisync.db.prune import (
-    PRUNE_TOKEN_LENGTH, HistoryPruneResult, HistoryPruneReview, PruneCheck,
-    auto_prune_batch, commit_history_prune, is_prune_token, last_pruned, review_history_prune,
+    HistoryPruneResult, HistoryPruneReview, PruneCheck,
+    auto_prune_batch, commit_history_prune, dated_prune_token, is_prune_token,
+    last_pruned, review_history_prune,
 )
 from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
@@ -1353,17 +1354,6 @@ class LocalWorkflowRuntime:
             raise PruneRefused("disabled", "Automatic pruning is off.")
         return settings
 
-    def _prune_review(self, a: datetime, b: datetime) -> tuple[PruneReview, str]:
-        with closing(self._database(history=True).open_reader(self.history_path)) as connection:
-            review = review_history_prune(connection, a, b)
-        # The database digest binds the receipts. Also bind the two reviewed
-        # dates, even on a day when no run crosses either boundary.
-        material = f"prune-history:{a.isoformat()}:{b.isoformat()}:{review.token}"
-        token = sha256(material.encode("ascii")).hexdigest()[:PRUNE_TOKEN_LENGTH]
-        return PruneReview(
-            review.stage_one, review.stage_two, token, review.reclaimable_bytes, a, b,
-        ), review.token
-
     def _require_prunable_history(self) -> None:
         problem = self._history_recording_problem()
         if problem is not None:
@@ -1372,10 +1362,14 @@ class LocalWorkflowRuntime:
     def review_prune(
         self, *, all_details_days: int | None = None, changes_days: int | None = None,
     ) -> PruneReview:
-        cutoffs = self._prune_cutoffs(all_details_days, changes_days)
+        a, b = self._prune_cutoffs(all_details_days, changes_days)
         self._require_prunable_history()
-        review, _ = self._prune_review(*cutoffs)
-        return review
+        with closing(self._database(history=True).open_reader(self.history_path)) as connection:
+            review = review_history_prune(connection, a, b)
+        return PruneReview(
+            review.stage_one, review.stage_two, dated_prune_token(review.token, a, b),
+            review.reclaimable_bytes, a, b,
+        )
 
     def commit_prune(
         self, token: str, *, all_details_days: int | None = None, changes_days: int | None = None,
@@ -1387,11 +1381,11 @@ class LocalWorkflowRuntime:
             raise ValueError("a prune token is 32 lowercase hex digits")
         if not self._maintenance_lock.acquire(blocking=False):
             raise PruneRefused("history-in-use", "Other maintenance is running. Try again later.")
-        commit_began = False
+        review: HistoryPruneReview | None = None
 
-        def committing() -> None:
-            nonlocal commit_began
-            commit_began = True
+        def committing(confirmed: HistoryPruneReview) -> None:
+            nonlocal review
+            review = confirmed
 
         try:
             a, b = self._prune_cutoffs(all_details_days, changes_days, confirmed=enable)
@@ -1403,19 +1397,13 @@ class LocalWorkflowRuntime:
                     "history-in-use", "Other NamiSync work is using History. Let it finish first."
                 ) from None
             with claim:
-                review, digest = self._prune_review(a, b)
-                if review.token != token:
-                    raise PruneRefused("changed", "The dates or file details differ from this review.")
-                if enable is not None and not (review.stage_one.runs or review.stage_two.runs):
-                    # No removals to confirm. Free pages alone do not authorize compaction.
-                    result = HistoryPruneResult(PruneCheck.PRUNED)
-                else:
-                    result = commit_history_prune(
-                        self.history_path, database=self._database(history=True), claim=claim,
-                        cutoff_a=a, cutoff_b=b, token=digest, committing=committing,
-                    )
+                result = commit_history_prune(
+                    self.history_path, database=self._database(history=True), claim=claim,
+                    cutoff_a=a, cutoff_b=b, token=token, bind_dates=True,
+                    compact_empty=enable is None, committing=committing,
+                )
                 if result.check is PruneCheck.CHANGED:
-                    raise PruneRefused("changed", "History changed during the review.")
+                    raise PruneRefused("changed", "The dates or file details differ from this review.")
                 enabled = settings_failed = False
                 if enable is not None and result.check is PruneCheck.PRUNED:
                     try:
@@ -1427,6 +1415,7 @@ class LocalWorkflowRuntime:
             one, two = result.stage_one, result.stage_two
             record = None
             if one.runs or two.runs:
+                assert review is not None
                 try:
                     record = self._record_prune(review, result)
                 except KeyboardInterrupt:
@@ -1436,13 +1425,13 @@ class LocalWorkflowRuntime:
                     return PruneResult(PruneCheck.INTERRUPTED, one, two, result.compacted, message)
             return PruneResult(result.check, one, two, result.compacted, result.error, record, enabled, settings_failed)
         except (Exception, KeyboardInterrupt) as error:
-            if commit_began or isinstance(error, PruneRefused):
+            if review is not None or isinstance(error, PruneRefused):
                 raise
             raise PruneRefused("preparation", str(error)) from error
         finally:
             self._maintenance_lock.release()
 
-    def _record_prune(self, review: PruneReview, result: HistoryPruneResult) -> MaintenanceRecord:
+    def _record_prune(self, review: HistoryPruneReview, result: HistoryPruneResult) -> MaintenanceRecord:
         one, two = result.stage_one, result.stage_two
         failed = result.check in (PruneCheck.FAILED, PruneCheck.INTERRUPTED)
         counts = prune_removals(result)

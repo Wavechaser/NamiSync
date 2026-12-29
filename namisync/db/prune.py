@@ -77,6 +77,12 @@ class HistoryPruneReview:
     reclaimable_bytes: int
 
 
+def dated_prune_token(digest: str, cutoff_a: datetime, cutoff_b: datetime) -> str:
+    """Bind the user's two dates even when no run crosses a cutoff."""
+    material = f"prune-history:{cutoff_a.isoformat()}:{cutoff_b.isoformat()}:{digest}"
+    return hashlib.sha256(material.encode("ascii")).hexdigest()[:PRUNE_TOKEN_LENGTH]
+
+
 class PruneCheck(StrEnum):
     CHANGED = "changed"
     PRUNED = "pruned"
@@ -317,7 +323,8 @@ def _finish_prune(
 def commit_history_prune(
     path: str | Path, *, database: DatabaseConnectionOwner, claim: DatabaseClaim,
     cutoff_a: datetime, cutoff_b: datetime, token: str,
-    committing: Callable[[], None] | None = None,
+    bind_dates: bool = False, compact_empty: bool = True,
+    committing: Callable[[HistoryPruneReview], None] | None = None,
 ) -> HistoryPruneResult:
     """The exclusive claim excludes writers across review, commits and compaction."""
 
@@ -328,12 +335,13 @@ def commit_history_prune(
     database.require_role(resolved, history=True)
     with closing(database.open_writer(resolved)) as connection:
         review = review_history_prune(connection, cutoff_a, cutoff_b)
-        if review.token != token:
+        expected = dated_prune_token(review.token, cutoff_a, cutoff_b) if bind_dates else review.token
+        if expected != token:
             return HistoryPruneResult(PruneCheck.CHANGED)
         if not (review.stage_one.runs or review.stage_two.runs):
-            if review.reclaimable_bytes:
+            if compact_empty and review.reclaimable_bytes:
                 if committing is not None:
-                    committing()
+                    committing(review)
                 return _finish_prune(connection, review.stage_one, review.stage_two)
             return HistoryPruneResult(PruneCheck.PRUNED)
         totals = [PruneStage(), PruneStage()]
@@ -343,7 +351,7 @@ def commit_history_prune(
                 connection.execute("BEGIN IMMEDIATE")
                 pending = _remove_batch(connection, batch, totals)
                 if committing is not None:
-                    committing()
+                    committing(review)
                 try:
                     connection.commit()
                     totals = pending
