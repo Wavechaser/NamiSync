@@ -11,7 +11,6 @@ import pytest
 import namisync.db.repositories as repository_module
 from namisync.core.evidence import Provenance
 from namisync.core.integrity import (
-    INTEGRITY_CANDIDATE_ROW_LIMIT,
     IntegrityCandidateLimitError,
     IntegrityCandidateLimitExceeded,
     IntegrityMode,
@@ -524,6 +523,7 @@ def test_integrity_candidate_reader_enforces_complete_population_row_wall(
                 repository.get_inventory(setup.source_location_id)
             for kwargs in (
                 {},
+                {"stale_before": NOW},
                 {"path_keys": excess_paths},
                 {
                     "saved_row_ids": tuple(
@@ -550,6 +550,18 @@ def test_integrity_candidate_reader_enforces_complete_population_row_wall(
                     IntegrityMode.REBASELINE,
                     path_keys=excess_paths,
                 )
+
+        # A missing row must not consume a slot in the age-based selection.
+        writer = connect_ledger_writer(setup.recorder.path)
+        try:
+            writer.execute("UPDATE inventory SET presence = 'missing' WHERE id = 1")
+        finally:
+            writer.close()
+        with LedgerRepository(setup.recorder.path) as repository:
+            stale = repository.get_integrity_candidates(
+                setup.source_location_id, IntegrityMode.VERIFY, stale_before=NOW,
+            )
+            assert stale == tuple(str(value) for value in range(2, limit + 2))
     finally:
         setup.recorder.close()
 
@@ -728,54 +740,6 @@ def test_mapping_request_preprocessing_refuses_first_raw_excess(
         setup.recorder.close()
 
 
-def test_stale_integrity_candidate_union_deduplicates_before_row_limit(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    setup = setup_recorder(tmp_path / "ledger.db", plan(()))
-    limit = INTEGRITY_CANDIDATE_ROW_LIMIT
-    _insert_minimal_inventory_rows(
-        setup.recorder.path,
-        setup.source_location_id,
-        start=0,
-        count=limit + 1,
-    )
-    writer = connect_ledger_writer(setup.recorder.path)
-    try:
-        writer.execute(
-            """UPDATE inventory SET presence = 'missing'
-                 WHERE location_id = ? AND id IN (?, ?)""",
-            (setup.source_location_id, limit, limit + 1),
-        )
-    finally:
-        writer.close()
-    monkeypatch.setattr(
-        repository_module,
-        "_inventory_snapshot",
-        lambda row: str(row["id"]),
-    )
-    try:
-        with LedgerRepository(setup.recorder.path) as repository:
-            exact = repository.get_integrity_candidates(
-                setup.source_location_id,
-                IntegrityMode.VERIFY,
-                stale_before=NOW,
-                completed_row_ids=(str(limit),),
-            )
-            assert len(exact) == limit
-            assert str(limit) in exact
-
-            with pytest.raises(IntegrityCandidateLimitError):
-                repository.get_integrity_candidates(
-                    setup.source_location_id,
-                    IntegrityMode.VERIFY,
-                    stale_before=NOW,
-                    completed_row_ids=(str(limit), str(limit + 1)),
-                )
-    finally:
-        setup.recorder.close()
-
-
 @pytest.mark.parametrize(
     ("count", "batch_size"),
     _SUBJECT_BATCH_CASES,
@@ -842,7 +806,6 @@ def test_chunked_integrity_candidate_read_uses_one_snapshot_and_saved_order(
                 setup.source_location_id,
                 IntegrityMode.VERIFY,
                 stale_before=NOW,
-                completed_row_ids=tuple(reversed(row_ids)),
             )
             if row_ids:
                 survivors = repository.get_integrity_candidates(

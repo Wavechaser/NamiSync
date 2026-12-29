@@ -646,25 +646,6 @@ def _append_integrity_candidates(
         candidates.append(_inventory_snapshot(row))
 
 
-def _append_integrity_candidate_by_id(
-    candidates: dict[str, tuple[tuple[str, int], InventorySnapshot]],
-    row: sqlite3.Row,
-) -> None:
-    row_id = str(row["id"])
-    if row_id in candidates:
-        return
-    if exceeds_population_wall(
-        len(candidates) + 1,
-        limit=INTEGRITY_CANDIDATE_ROW_LIMIT,
-        field_name="integrity unique returned rows",
-    ):
-        raise _integrity_row_limit_error()
-    candidates[row_id] = (
-        (str(row["rel_path_key"]), int(row["id"])),
-        _inventory_snapshot(row),
-    )
-
-
 class LedgerRepository:
     """Read-only ledger queries with bounded path selection batches."""
 
@@ -980,7 +961,6 @@ class LedgerRepository:
         path_keys: Iterable[str] = (),
         stale_before: datetime | None = None,
         saved_row_ids: Iterable[str] | None = None,
-        completed_row_ids: Iterable[str] = (),
     ) -> tuple[InventorySnapshot, ...]:
         """Read one complete, bounded integrity population from one snapshot."""
 
@@ -988,25 +968,17 @@ class LedgerRepository:
             raise TypeError("integrity candidate mode has the wrong type")
         paths = _bounded_integrity_path_keys(path_keys)
         saved = None if saved_row_ids is None else _bounded_integrity_row_ids(saved_row_ids)
-        completed = _bounded_integrity_row_ids(completed_row_ids)
-        if saved is not None and (paths or stale_before is not None or completed):
+        if saved is not None and (paths or stale_before is not None):
             raise ValueError("saved integrity selection cannot combine query scopes")
         if paths and stale_before is not None:
             raise ValueError("integrity path and stale scopes are mutually exclusive")
-        if completed and stale_before is None:
-            raise ValueError("completed integrity rows require a stale scope")
 
         self._connection.execute("BEGIN")
         try:
             if saved is not None:
                 return self._saved_integrity_candidates(location_id, saved)
             if stale_before is not None:
-                return self._stale_integrity_candidates(
-                    location_id,
-                    mode,
-                    stale_before,
-                    completed,
-                )
+                return self._stale_integrity_candidates(location_id, mode, stale_before)
             return self._fresh_integrity_candidates(location_id, mode, paths)
         finally:
             self._connection.rollback()
@@ -1080,36 +1052,7 @@ class LedgerRepository:
         location_id: int,
         mode: IntegrityMode,
         stale_before: datetime,
-        completed_row_ids: tuple[str, ...],
     ) -> tuple[InventorySnapshot, ...]:
-        candidates: dict[
-            str,
-            tuple[tuple[str, int], InventorySnapshot],
-        ] = {}
-        found_completed: set[str] = set()
-        for start in range(0, len(completed_row_ids), QUERY_SUBJECT_BATCH_SIZE):
-            chunk = completed_row_ids[start : start + QUERY_SUBJECT_BATCH_SIZE]
-            placeholders = ",".join("?" for _ in chunk)
-            cursor = self._connection.execute(
-                f"""SELECT * FROM inventory
-                      WHERE location_id = ? AND id IN ({placeholders})
-                      LIMIT ?""",
-                (
-                    location_id,
-                    *chunk,
-                    INTEGRITY_CANDIDATE_ROW_LIMIT + 1,
-                ),
-            )
-            for row in cursor:
-                row_id = str(row["id"])
-                found_completed.add(row_id)
-                _append_integrity_candidate_by_id(candidates, row)
-        if any(row_id not in found_completed for row_id in completed_row_ids):
-            raise RuntimeError(
-                "saved integrity progress references missing inventory rows"
-            )
-        del found_completed
-
         predicate = _integrity_eligibility_sql(mode)
         cursor = self._connection.execute(
             f"""SELECT * FROM inventory
@@ -1143,12 +1086,9 @@ class LedgerRepository:
                 INTEGRITY_CANDIDATE_ROW_LIMIT + 1,
             ),
         )
-        for row in cursor:
-            _append_integrity_candidate_by_id(candidates, row)
-        return tuple(
-            snapshot
-            for _, snapshot in sorted(candidates.values(), key=lambda item: item[0])
-        )
+        candidates: list[InventorySnapshot] = []
+        _append_integrity_candidates(candidates, cursor)
+        return tuple(candidates)
 
     def get_location(self, location_id: int) -> LocationSnapshot:
         row = self._connection.execute(

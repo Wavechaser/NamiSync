@@ -4,7 +4,7 @@ import os
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
@@ -1020,7 +1020,10 @@ def test_native_integrity_resume_settles_drift_once_across_two_pauses(
         runtime.close()
 
 
-def test_frozen_empty_baseline_does_not_select_new_files(tmp_path: Path) -> None:
+@pytest.mark.parametrize("stale_before", (None, NOW), ids=("full", "stale"))
+def test_frozen_empty_baseline_does_not_select_new_files(
+    tmp_path: Path, stale_before: datetime | None,
+) -> None:
     mount = tmp_path / "mount"
     (mount / "managed").mkdir(parents=True)
     scanner = _Scanner(mount, ())
@@ -1037,7 +1040,10 @@ def test_frozen_empty_baseline_does_not_select_new_files(tmp_path: Path) -> None
     context = RunContext(lambda _event: None, lambda: None)
     try:
         prepared = runtime.prepare_baseline(
-            IntegrityRequest("empty", IntegrityMode.BASELINE, location_id=location_id)
+            IntegrityRequest(
+                "empty", IntegrityMode.BASELINE, location_id=location_id,
+                stale_before=stale_before,
+            )
         )
         assert prepared.checkpoint.selection_paths is None
         first = runtime.open_baseline(prepared.checkpoint)
@@ -1045,6 +1051,7 @@ def test_frozen_empty_baseline_does_not_select_new_files(tmp_path: Path) -> None
             first.run(context)
         frozen = first.snapshot()
         assert frozen.selection_paths == ()
+        assert frozen.stale_before == stale_before
         scanner.records = (_file("new", 1),)
         result = runtime.open_baseline(frozen).run(context)
         assert result.status is SessionState.COMPLETED
@@ -1054,8 +1061,9 @@ def test_frozen_empty_baseline_does_not_select_new_files(tmp_path: Path) -> None
         runtime.close()
 
 
+@pytest.mark.parametrize("stale_before", (None, NOW), ids=("full", "stale"))
 def test_resumed_baseline_keeps_frozen_order_after_evidence_changes(
-    tmp_path: Path,
+    tmp_path: Path, stale_before: datetime | None,
 ) -> None:
     selections: list[tuple[tuple[str, ...], dict[str, int], int]] = []
 
@@ -1092,6 +1100,7 @@ def test_resumed_baseline_keeps_frozen_order_after_evidence_changes(
             request_id="resume-baseline",
             binding=prepared.checkpoint.binding,
             mode=IntegrityMode.BASELINE,
+            stale_before=stale_before,
             selection_item_ids=frozen,
             selection_paths=("b.txt", "a.txt"),
             ledger_instance_id=stored_ledger_instance(runtime.ledger_path),

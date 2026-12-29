@@ -894,7 +894,6 @@ class _IntegrityRepositorySpy:
         path_keys=(),
         stale_before=None,
         saved_row_ids=None,
-        completed_row_ids=(),
     ):
         if saved_row_ids is not None:
             requested = tuple(saved_row_ids)
@@ -904,26 +903,7 @@ class _IntegrityRepositorySpy:
             )
         if stale_before is not None:
             self.stale_calls.append((location_id, stale_before))
-            rows = {row.row_id: row for row in self.stale}
-            if completed_row_ids:
-                requested = tuple(completed_row_ids)
-                self.row_id_calls.append((location_id, requested))
-                completed = tuple(
-                    self.rows[row_id]
-                    for row_id in requested
-                    if row_id in self.rows
-                )
-                if len(completed) != len(requested):
-                    raise RuntimeError(
-                        "saved integrity progress references missing inventory rows"
-                    )
-                rows.update((row.row_id, row) for row in completed)
-            candidates = tuple(
-                sorted(
-                    rows.values(),
-                    key=lambda row: (row.rel_path_key, int(row.row_id)),
-                )
-            )
+            candidates = self.stale
         else:
             candidates = tuple(
                 row
@@ -2502,6 +2482,7 @@ def test_resumed_incomplete_integrity_refresh_retains_continuation_authority(
 def test_incomplete_unbounded_integrity_refresh_runs_no_hash(
     tmp_path: Path,
     stale_before: datetime | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mount = tmp_path / "mount"
     root = mount / "managed"
@@ -2527,6 +2508,11 @@ def test_incomplete_unbounded_integrity_refresh_runs_no_hash(
         ),
     )
     runner_calls = 0
+
+    def reject_selection(*_args, **_kwargs):
+        pytest.fail("incomplete refresh must not select candidates")
+
+    monkeypatch.setattr(LedgerRepository, "get_integrity_candidates", reject_selection)
 
     def runner(*_args):
         nonlocal runner_calls
@@ -4390,7 +4376,6 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
                     (),
                     None,
                     (f"{location_id}:{row_id}",),
-                    frozenset(),
                 )
     frozen = (
         f"{location_id}:{by_path['b.txt'].row_id}",
@@ -4403,12 +4388,12 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
         location_id,
         IntegrityMode.VERIFY,
         (),
-        None,
+        datetime(2027, 1, 1, tzinfo=timezone.utc),
         frozen,
-        frozenset(),
     )
 
     assert tuple(row.rel_path for row in selected) == ("b.txt", "a.txt")
+    assert repository.stale_calls == []
     assert repository.row_id_calls == [
         (
             location_id,
@@ -4437,7 +4422,6 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
         (),
         None,
         (f"{location_id}:999999",),
-        frozenset(),
     ) == ()
     with pytest.raises(RuntimeError, match="another inventory location"):
         inventory_workflow._integrity_rows(
@@ -4447,7 +4431,6 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
             (),
             None,
             (f"{location_id + 1}:{by_path['a.txt'].row_id}",),
-            frozenset(),
         )
 
 
@@ -4481,8 +4464,6 @@ def test_stale_integrity_selection_never_materializes_full_inventory(
         rows,
         stale=(by_path["a.txt"], by_path["c.txt"]),
     )
-    completed_id = f"{location_id}:{by_path['b.txt'].row_id}"
-
     selected = inventory_workflow._integrity_rows(
         repository,
         location_id,
@@ -4490,18 +4471,16 @@ def test_stale_integrity_selection_never_materializes_full_inventory(
         (),
         stale_before,
         None,
-        frozenset((completed_id,)),
     )
 
-    assert tuple(row.rel_path for row in selected) == (
-        "a.txt",
-        "b.txt",
-        "c.txt",
-    )
+    assert tuple(row.rel_path for row in selected) == ("a.txt", "c.txt")
+    assert repository.row_id_calls == []
+
+    assert inventory_workflow._integrity_rows(
+        repository, location_id, IntegrityMode.VERIFY, (), stale_before, (),
+    ) == ()
     assert repository.stale_calls == [(location_id, stale_before)]
-    assert repository.row_id_calls == [
-        (location_id, (by_path["b.txt"].row_id,))
-    ]
+    assert repository.row_id_calls == [(location_id, ())]
 
 
 @pytest.mark.parametrize(
@@ -4551,7 +4530,6 @@ def test_stale_integrity_selection_preserves_mode_filtering(
         (),
         datetime(2027, 1, 1, tzinfo=timezone.utc),
         None,
-        frozenset(),
     )
 
     assert tuple(row.rel_path for row in selected) == expected_path

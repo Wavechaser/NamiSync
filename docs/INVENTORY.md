@@ -104,8 +104,7 @@ SQL and admit at most 150,000 unique rows. The reconstruction queries only
 saved ids in 400-id chunks under one read snapshot. A malformed or foreign id
 refuses resume. A missing or out-of-scope pending row gets a “Not checked”
 error at the saved path. Completed ids retain their earlier outcomes.
-Stale-before integrity unions exact completed rows with eligible stale rows by
-identity before enforcing the count, so an overlap is charged once. An excess
+The age cutoff applies only when freezing a new stale selection. An excess
 after successful refresh is `FAILED+RAN`, publishes no partial selection, and
 starts no verifier work; a recorder finalization failure retains error
 precedence. Accepted rows share one root `Path` owner rather than copying it per

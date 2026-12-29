@@ -1087,9 +1087,10 @@ and accounts for all completed ids in progress. A later pause retains these
 errors like any other result.
 
 Standalone integrity enforces the independent 150,000-row candidate wall
-while freezing that selection. Repository SQL applies fresh mode eligibility
-before the limit; stale and completed rows form one deduplicated population;
-saved resume validates every exact id and order. The first post-refresh excess
+while freezing that selection. Repository SQL applies mode eligibility and
+any age cutoff before the limit. Completed ids require a frozen selection.
+Resume reads those saved ids in order without reapplying the cutoff.
+The first post-refresh excess
 returns `FAILED+RAN` with the core-owned candidate fact's type and message,
 without invoking the selection sink, verifier context, runner, hashing, or
 outcome collection. Recorder open/close failure remains authoritative over a

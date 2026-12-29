@@ -1964,7 +1964,6 @@ def run_integrity(
                     request.selected_paths,
                     request.stale_before,
                     request.selection_item_ids if request.selection_paths is not None else None,
-                    frozenset(item_id for item_id, _ in request.completed_bytes),
                 )
             del repository
             _require_integrity_candidate_rows(rows)
@@ -3058,7 +3057,6 @@ def _integrity_rows(
     selected_paths: tuple[str, ...],
     stale_before: datetime | None,
     selection_item_ids: tuple[str, ...] | None,
-    completed_item_ids: frozenset[str],
 ) -> tuple[InventorySnapshot, ...]:
     if selection_item_ids is not None:
         row_ids = _saved_inventory_row_ids(location_id, selection_item_ids)
@@ -3074,15 +3072,10 @@ def _integrity_rows(
             path_keys=selected_paths,
         )
     if stale_before is not None:
-        completed_row_ids = _saved_inventory_row_ids(
-            location_id,
-            tuple(completed_item_ids),
-        )
         return repository.get_integrity_candidates(
             location_id,
             mode,
             stale_before=stale_before,
-            completed_row_ids=completed_row_ids,
         )
     return repository.get_integrity_candidates(location_id, mode)
 

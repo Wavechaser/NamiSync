@@ -348,7 +348,8 @@ cleanup latency, or a maximum database size.
 Standalone-integrity candidate reads are a distinct bounded repository path
 ([INVENTORY](INVENTORY.md#implemented-inventory-slice) owns selection and
 resume). Fresh full and exact-path reads apply directory and mode eligibility in
-SQL. Stale scope unions exact completed rows by row identity. A saved selection,
+SQL. Fresh stale reads select present files by mode and
+[evidence staleness](INVENTORY.md#evidence-staleness). A saved selection,
 even an empty one, reads only its exact row ids. Return surviving rows in
 their original order and reject rows from another location. The workflow
 [accounts for absent ids](WORKFLOWS.md#selection-and-resume) using the

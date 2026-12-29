@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 import sqlite3
 
@@ -972,6 +973,13 @@ def test_verification_invalidation_is_sticky_until_guarded_positive_evidence(
             assert repository.get_stale_inventory(
                 setup.source_location_id, NOW
             ) == ()
+            assert repository.get_integrity_candidates(
+                setup.source_location_id, IntegrityMode.VERIFY, stale_before=NOW,
+            ) == ()
+            assert repository.get_integrity_candidates(
+                setup.source_location_id, IntegrityMode.VERIFY,
+                stale_before=NOW + timedelta(microseconds=1),
+            ) == (current,)
         assert current.verification_state is InventoryVerificationState.VERIFIED
         assert current.invalidation is None
 
