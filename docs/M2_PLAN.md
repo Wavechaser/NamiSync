@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-29).** Segment S has reopened for a
 [sixth pass](#sixth-pass--removing-redundant-work). S43–S53 are proposed.
-[O1–O7](#segment-o--optimization) are complete. O8 remains proposed.
+[O1–O7](#segment-o--optimization) are complete. O8 and O27 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
@@ -1126,7 +1126,7 @@ against any intervening S43 and S45 changes before building.
   work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
-  and O5 closed on decisions. O8 remains proposed. O9–O13 are the
+  and O5 closed on decisions. O8 and O27 are proposed. O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass).
@@ -1197,6 +1197,17 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   commit, sustained contention, a pause already in progress and multiple
   tasks. Preserve ordinary Pause and window-close retries, exact reopened
   results, no replay and the [uncontended exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
+- **M2-O27 One transaction per visibility action** (proposed).
+  User decision, 2026-12-29. Acknowledge and Restore should commit each
+  action in one ledger transaction, even though that changes how a failure
+  reads. Today every row opens its own claim and transaction. First
+  consumers are the desktop action and `namisync missing`. A definite
+  failure or a replaced ledger then changes nothing. Settle the reply and
+  the CLI JSON at acceptance, including a commit whose outcome is unknown.
+  - **Gate.** Compare the same missing rows before and after, on both routes.
+    Rows that reappeared or were removed stay unchanged and are counted. Check
+    a failure part way, a ledger replaced before the write, an unconfirmed
+    commit, a repeated command id and a rerun that changes nothing.
 
 #### First bugfix pass
 
@@ -1775,14 +1786,15 @@ entries in [BUGS](BUGS.md) instead.
 **Separate product decisions** (user, 2026-12-29, unowned). No checkpoint
 owns these choices. Current behavior stays in force.
 
-- **Stale-scope API.** Decide whether to retire age selection in the workflow
+- **Stale-scope API.** Open, with no full retirement in M2 (user, 2026-12-29).
+  The question is whether to retire age selection in the workflow
   and the stale listing. Selecting paths before refresh can change eligibility
   and the handling of incomplete scans. S47 only removes an unreachable
   combination.
-- **Bulk visibility transactions.** Acknowledge and Restore currently report
-  confirmed rows, an unresolved remainder and ledger replacement. Decide
-  whether a gesture or page may instead commit or fail as a unit.
-- **Command receipt retention.** The [existing ride-along](#specified-ride-alongs)
+- **Command receipt retention.** Open, with no cut in M2 (user, 2026-12-29).
+  That covers both removing command replay and a smaller retention design:
+  the gain does not yet justify the refactoring around it. The
+  [existing ride-along](#specified-ride-alongs)
   remains unassigned. The shared 48-entry Inventory limit can still fill.
   Any retirement policy must preserve original-result recovery and prevent
   a retired id from applying again, including after a stale or no-op result.
@@ -1799,9 +1811,11 @@ with evidence that the remaining path preserves the relevant guarantee.
   partial item-order index. Check replay identity, restored and paused work,
   stricter observer policies, corruption detection and sparse paging before
   changing storage. Keep migration coverage.
-- **Wholesale plan adoption removal.** Preserve checks against admitted scans,
+- **Wholesale plan adoption removal.** To be cut eventually, unowned for now
+  (user, 2026-12-29). Preserve checks against admitted scans,
   endpoints, options, coverage and limits. A plan can have a valid fingerprint
-  while describing the wrong inputs.
+  while describing the wrong inputs. The narrowest cut is the second
+  fingerprint and operation-id derivation, which repeats the planner's own.
 - **Workflow callback audits.** Keep execution and integrity reconciliation
   across callbacks and checkpoint capture. S49 removes the second verifier
   report only. An emitted item can still be awaiting completion.
