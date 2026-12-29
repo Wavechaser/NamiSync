@@ -5,25 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 sibling review — 2026-12-29, against `7463f610`
+## Sixth consolidation pass planning — 2026-12-29, against `84a668ff`
 
-**Current state** — The [sibling review](M2_PLAN.md#m2-sibling-review)
-on local `milestone2` reached the recurrence pause. BUG-0534–0538 are
-open. No fixes were requested or applied. The [15 prior decisions](M2_PLAN.md#remaining-bug-review)
-stand.
+**Current state** — Segment S reopened for
+[S43–S53](M2_PLAN.md#sixth-pass--removing-redundant-work). All eleven
+rows are proposed. [Unowned](M2_PLAN.md#unowned) holds the separate
+product decisions and deferred consolidation. S1–S42 remain complete.
 
-**Verified** — Triaged 213 entries. Focused CLI, JavaScript, cold recovery
-and NTFS probes reproduced five cases. The bug log validates with 20 open
-entries and the plan renders with 180 checkpoints.
+**Verified** — The plan renders with 191 checkpoints. Checked the row
+states, new links and diff. Only documentation changed.
 
-**Next** — Await the user's choice of follow-ups. Keep root overlap
-conservative pending a separate identity decision. [O8](M2_PLAN.md#segment-o--optimization)
-and [release](M2_PLAN.md#release) remain proposed. D1 hardware stays
-with its originating thread. Prior clipboard permission was used.
+**Next** — Await row acceptance. The [sibling review](M2_PLAN.md#m2-sibling-review)
+remains paused with BUG-0534–0538 open. Keep root overlap conservative.
+O8 and release remain proposed. D1 hardware stays with its originating
+thread. The earlier clipboard permission was used.
 
-**In flight** — None. [Workspace holds](M2_PLAN.md#workspace-holds)
-lists retained branches.
+**Outside S** — A saved-work refusal from `_saved_tasks()` reaches the
+Restore command with reason `tasks` but no task references. In a probe with
+a stubbed restore, the real browser wrapper rejected the projected reply
+for both roles. Check the saved queue through the desktop before assigning
+a fix. The working comparison is in `build/consolidation-reconciliation-20261229.md`.
 
-**Not verified** — The trace sampled current paths. No suite, native GUI,
-deletion or Sync execution was run. The recovery probe used a reduced
-Inventory limit. Growth past the production limit was not exercised.
+**In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
+
+**Not verified** — No implementation, product suite, live restore, headed
+journey or performance measurement in this planning session.

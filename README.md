@@ -429,6 +429,10 @@ pairs. Staying open leaves tasks paused until you resume them.
 
 ### M2 Segment S
 
+A [sixth pass](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) is
+proposed to remove redundant command handling, workflow steps, retained
+state and overlapping tests.
+
 The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) unified
 database path handling and prevents database folders from taking the
 place of settings, Presets or recovery files, even on first use.

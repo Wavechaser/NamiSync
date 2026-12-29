@@ -129,6 +129,14 @@ beyond M2. Product behavior is unchanged.
 
 ### M2 Segment S
 
+#### Plan a sixth consolidation pass (2026-12-29)
+
+[S43–S53](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) propose
+removing redundant adapters, repeated selection and maintenance work,
+duplicate verifier results, session state and overlapping tests. The
+[unowned list](docs/M2_PLAN.md#unowned) records the separate product
+decisions and deferred changes. Product behavior is unchanged.
+
 #### Unify database paths and protect companion files (2026-12-28 – 2026-12-29)
 
 The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) checks Windows
