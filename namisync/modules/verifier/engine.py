@@ -196,7 +196,7 @@ def verify_post_copy(
                 processed = _process_post_copy_candidate(
                     candidate, ctx, recorder, actual_reader, reporter, root_invocation
                 )
-                _emit_and_complete_post_copy(
+                _emit_and_complete(
                     selection, ctx, reporter, processed, emitted
                 )
         except PauseRequested:
@@ -217,7 +217,7 @@ def verify_post_copy(
                             ),
                         )
                     )
-                    _emit_and_complete_post_copy(
+                    _emit_and_complete(
                         selection,
                         ctx,
                         reporter,
@@ -577,7 +577,7 @@ def _run(
 
 
 def _emit_and_complete(
-    selection: IntegritySelection,
+    selection: IntegritySelection | PostCopySelection,
     ctx: VerifierContext,
     reporter: _ProgressReporter,
     processed: _ProcessedItem,
@@ -587,28 +587,6 @@ def _emit_and_complete(
 ) -> None:
     # Outcome first, continuation second: after a pause, completed status can
     # never exist without the reliable result that justifies skipping the row.
-    ctx.run.emit(processed.outcome)
-    reporter.item_outcome_emitted(processed.outcome.item_id)
-    selection.mark_completed(processed.outcome.item_id, processed.bytes_read)
-    reporter.item_settlement_recorded(
-        processed.outcome.item_id, processed.bytes_read
-    )
-    emitted.append(processed.outcome)
-    if emit_progress:
-        reporter.item_completed(processed.outcome.item_id)
-
-
-def _emit_and_complete_post_copy(
-    selection: PostCopySelection,
-    ctx: VerifierContext,
-    reporter: _ProgressReporter,
-    processed: _ProcessedItem,
-    emitted: list[IntegrityOutcome],
-    *,
-    emit_progress: bool = True,
-) -> None:
-    # Preserve the same reliable-event-before-continuation ordering as
-    # standalone integrity selections.
     ctx.run.emit(processed.outcome)
     reporter.item_outcome_emitted(processed.outcome.item_id)
     selection.mark_completed(processed.outcome.item_id, processed.bytes_read)
