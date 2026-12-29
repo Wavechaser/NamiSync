@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment O
 
+#### Trace sibling defects (2026-12-29)
+
+The [M2 sibling review](docs/M2_PLAN.md#m2-sibling-review) found five
+more cases across CLI selection, Comparison search, Baseline recovery
+and root overlap. It records reproductions and proposed checks.
+Product behavior is unchanged.
+
 #### Service database, CLI and desktop errors (2026-12-28)
 
 The [second bugfix pass](docs/M2_PLAN.md#second-bugfix-pass) stops

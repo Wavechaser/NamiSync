@@ -1486,6 +1486,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0536"></a>
+
+- MODERATE - OPEN (2026-12-29). Comparison search draft overwrite race.
+  After a window read failed, pressing Retry and submitting `photo`
+  during reopening left matching rows under a blank field with Clear
+  hidden. Reproduced with the Comparison JavaScript fixture. Cause:
+  Comparison queues the new query but restores the field and Clear from
+  the earlier open reply. Sending the queue then changes the view without
+  restoring its visible search. Compare Inventory [BUG-0346](#bug-0346).
+
 <a id="bug-0532"></a>
 
 - MINOR - FIXED (2026-12-28). Storage coverage conflation. A readable
@@ -2807,6 +2817,20 @@ entries to fit a batch; use explicit record offsets/limits.
   not retained (reproducer working copy: `build/gui-tuning/halo-10bit/`).
 
 ### Application task lifecycle
+
+<a id="bug-0538"></a>
+
+- MODERATE - OPEN (2026-12-29). Baseline opening mark retention.
+  When the current location exceeded the Inventory review limit,
+  opening a valid paused Baseline called the saved input invalid and
+  advised stopping the task. The review reads the whole location,
+  including retained missing rows, even for a smaller saved selection.
+  After a clean exit, Resume all skipped it. With the limit lifted,
+  Open anyway allowed the same attempt to finish. Reproduced with three
+  live ledger rows and a temporary read limit of two. Cause: the adapter translates
+  the current Inventory refusal only after it escapes the recovery
+  boundary that clears the opening mark on handled refusals
+  ([BUG-0502](#bug-0502)).
 
 <a id="bug-0521"></a>
 
@@ -5031,6 +5055,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Sync preflight
 
+<a id="bug-0537"></a>
+
+- MODERATE - OPEN (2026-12-29). Root spelling conflation. Distinct NTFS
+  sibling folders named U+10400 and U+10428 resolved separately but
+  Setup and Sync validation rejected the pair as nested or identical.
+  Preflight's overlap predicate agreed. Cause: the root checks fold
+  these names together with `normcase` even though their file identities
+  and relative keys differ ([BUG-0353](#bug-0353)). This safe refusal
+  occurs at a [retained spelling check](DEFENSE.md#253-guard-family-dispositions).
+
 <a id="bug-0505"></a>
 
 - MINOR - FIXED (2026-12-26). Moved drive guidance ambiguity. A paused
@@ -5098,6 +5132,16 @@ entries to fit a batch; use explicit record offsets/limits.
   M2-B12 (user decision, 2026-12-14).
 
 ### CLI error ownership
+
+<a id="bug-0534"></a>
+
+- MINOR - OPEN (2026-12-29). History run argument conflation.
+  With a recorded run, `history "" --json` returned the run list and
+  exit 0. Adding `--limit 1` also succeeded. An empty run supplied by a
+  script can therefore select a different operation silently. Cause:
+  the CLI History handler tests the run's truth value and loses the
+  distinction between an omitted argument and a supplied empty string.
+  Compare [BUG-0524](#bug-0524) and `verify --run ""`, which exits 2.
 
 <a id="bug-0524"></a>
 
@@ -5265,6 +5309,18 @@ entries to fit a batch; use explicit record offsets/limits.
   tokens.
 
 ### CLI commit tokens
+
+<a id="bug-0535"></a>
+
+- MODERATE - OPEN (2026-12-29). Location review option omission.
+  On a custom database pair, Forget and Purge suggested reviewing the
+  same location id without its database options when a JSON request
+  omitted both `--review-only` and `--commit`, or supplied a malformed
+  or mismatched token. Running the suggested review with `--json`
+  reviewed a different folder with id 1 on the default pair.
+  It issued a different token. Deletion still needs a separate commit.
+  Cause: the CLI builds both input and changed-review guidance from the
+  verb and id alone, losing the selection as in [BUG-0469](#bug-0469).
 
 <a id="bug-0375"></a>
 

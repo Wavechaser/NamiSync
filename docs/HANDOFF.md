@@ -5,26 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Database paths — 2026-12-29, against `97eec5ff`
+## M2 sibling review — 2026-12-29, against `7463f610`
 
-**Current state** — [S41 and S42](M2_PLAN.md#fifth-pass--database-paths)
-closed Segment S on local `milestone2`. Ordinary and extended drive paths
-open the same databases. Live UNC pairs and folders that would block
-companion files are refused before creation.
+**Current state** — The [sibling review](M2_PLAN.md#m2-sibling-review)
+on local `milestone2` reached the recurrence pause. BUG-0534–0538 are
+open. No fixes were requested or applied. The [15 prior decisions](M2_PLAN.md#remaining-bug-review)
+stand.
 
-**Verified** — At `43ddaee3`, 12,371 serial tests passed with six skips,
-all 13 import contracts held and all 35 installed desktop journeys passed
-on a private Windows desktop. Independent review covered 68 CLI invocations.
-Only documentation changed afterward.
+**Verified** — Triaged 213 entries. Focused CLI, JavaScript, cold recovery
+and NTFS probes reproduced five cases. The bug log validates with 20 open
+entries and the plan renders with 180 checkpoints.
 
-**Next** — The [remaining bug review](M2_PLAN.md#remaining-bug-review)
-lists 15 open entries. [O8](M2_PLAN.md#segment-o--optimization) and
-[release](M2_PLAN.md#release) remain proposed. D1 hardware stays with
-its originating thread. Prior clipboard permission was used.
+**Next** — Await the user's choice of follow-ups. Keep root overlap
+conservative pending a separate identity decision. [O8](M2_PLAN.md#segment-o--optimization)
+and [release](M2_PLAN.md#release) remain proposed. D1 hardware stays
+with its originating thread. Prior clipboard permission was used.
 
 **In flight** — None. [Workspace holds](M2_PLAN.md#workspace-holds)
 lists retained branches.
 
-**Not verified** — Windows denied symlink creation in five tests and
-the local `O$` share was unreachable in one. Other local share tests
-passed. Foreground desktop and clipboard tests were outside this pass.
+**Not verified** — The trace sampled current paths. No suite, native GUI,
+deletion or Sync execution was run. The recovery probe used a reduced
+Inventory limit. Growth past the production limit was not exercised.

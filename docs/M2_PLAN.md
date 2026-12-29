@@ -1096,6 +1096,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-28 | O9 | Standalone pages omitted the pair count at exit | Native host and transport fixtures | [BUG-0523](BUGS.md#bug-0523) and [BUG-0531](BUGS.md#bug-0531) | Met. Nine installed checks passed unattended. |
+| 2026-12-29 | [Sibling review](#m2-sibling-review) | Retry instructions lose the selected databases (B3b). Spelling conflates places (B12b/B12c). Separate failures lose an explicit argument, a newer draft and settlement of a handled refusal. | CLI, root admission, Comparison and recovery | [BUG-0534](BUGS.md#bug-0534)–[0538](BUGS.md#bug-0538) | Not applied. Paused at the third substantive finding. Proposals only. |
 
 - **M2-O1 Faster review indexes** (complete, 2026-12-28, `602271c4`).
   Bulk packing and iteration preserve [compact view indexes](PRESENTATION.md#current-plan-projection-implementation).
@@ -1300,6 +1301,35 @@ causes reach both surfaces without parsing diagnostic text.
 | Execute cleanup | 0365 | The attempted run reports failure truthfully. A new review gives access guidance. Preserve the previous exclusion unless repeated reports justify a typed cleanup error. |
 | Validation remnants and integrity checks | 0457, 0470 | A scratch folder's name proves neither ownership nor abandonment. Do not sweep it. Read-only SQLite again missed a deliberately bypassed CHECK in isolation. Keep source checks read-only. Qualify backup advice if touched and revisit deeper checks on a supported example. |
 | Intermittent test failures | 0491, 0398 | The Node crash and the gallery failure have different unknown causes. Keep the memory limit and clean-exit check. On recurrence capture exit and peak memory, or the exact icon, size and failed operation. No retries or relaxed assertions. |
+
+#### M2 sibling review
+
+At `7463f610`, 213 BUGS entries had been added since `63f40d7c`
+(0320–0533 except 0379). Triage by owner and cause covered 3 severe,
+84 moderate and 126 minor entries. Of these, 195 were fixed, three
+closed and 15 left to the [existing review](#remaining-bug-review).
+The comparisons below sampled current paths from the other 198,
+including all three severe cases. They do not certify every route.
+
+| Compared BUG ids | Boundary and result |
+| --- | --- |
+| 0322–0323, 0327, 0405–0406, 0479, 0481, 0502–0503, 0508 | Traced shutdown, resumed pre-run settlement and lost Execute replies to existing guards. Restoring Baseline also reads live Inventory during recovery. That read exposed 0538. |
+| 0332, 0336–0339, 0346, 0408–0414, 0421, 0426–0427, 0431, 0482, 0486, 0512, 0515, 0517–0518 | Compared browser review reads, retries, drafts and task ownership. Reproduced 0536 in the Comparison fixture. Native keyboard and host behavior were outside the probe. |
+| 0325, 0353–0359, 0366, 0490, 0517, 0519–0520, 0522, 0532 | Compared root admission with relative keys and aliases. Real NTFS siblings exposed 0537. Identical and nested controls failed safely. No execution or root swaps. |
+| 0320, 0366, 0376, 0436–0438, 0440, 0442–0444, 0454–0456, 0460–0464, 0466, 0469, 0492, 0503, 0511, 0524–0526 | Checked selection, recovery instructions and omitted inputs. Inventory pages and History attribution use their respective snapshots. Separate invocations reusing copied ids were excluded. Real CLI children exposed 0534 and 0535. |
+| 0378, 0526 | Compared nested input decoding in settings, presets, UI state and recovery. No supported producer established for artificially nested History records. |
+
+**Proposed work after the pause** (unaccepted). B3b's guidance problem
+recurs in a different command family. B16 explicitly retained root
+spelling checks. The other three failures have different owners.
+
+| Finding and consequence | Proposed owner and decisive check |
+| --- | --- |
+| [0535](BUGS.md#bug-0535) · Wrong folder reviewed | Give CLI Forget and Purge one way to render a review retry with the supplied database options, or ask for re-entry when unsafe to quote. Cover missing mode, malformed and changed tokens in applicable text and JSON paths. Check the separately qualified unknown-outcome advice too. Follow each instruction with competing id 1 folders, partial and full overrides. Preserve validation order and token checks. |
+| [0538](BUGS.md#bug-0538) · Resume all skips valid work | Translate the typed live review limit inside the task recovery boundary so ordinary refusal settlement runs. Check clean restart, the same saved attempt and unaffected neighbors. Preserve the mark after unexpected failure or process death. The three-row probe lowered the limit to two. Growth beyond the production limit across scans with retained missing rows is inferred. |
+| [0536](BUGS.md#bug-0536) · Hidden filter | Let Comparison restore the prior query only while the field still belongs to that open. Check Retry with a submitted search, newer unsent typing, Clear and a fresh visit. Match the visible query and returned rows after submission. |
+| [0534](BUGS.md#bug-0534) · Wrong History operation | Dispatch by presence in the CLI. Reject an empty run with exit 2 before reading. Check omitted, empty, filtered and valid runs in text and JSON. |
+| [0537](BUGS.md#bug-0537) · Distinct roots refused | Keep the conservative check pending a separate identity decision. The shared place comparison also keeps spelling as a floor. Any relaxation needs the same result across Setup, Sync and preflight with alias, missing-target, identical and nested controls. |
 
 ### Segment S — Simplify The Desktop
 
