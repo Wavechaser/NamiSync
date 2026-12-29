@@ -85,6 +85,7 @@ from namisync.modules.scanner import (
     FILE_ATTRIBUTE_REPARSE_POINT,
     VolumeSnapshot,
 )
+from namisync.workflows import queued
 from namisync.workflows.inventory import (
     IntegrityDependencies,
     IntegrityRequest,
@@ -1014,8 +1015,10 @@ def test_rebaseline_request_requires_explicit_scope() -> None:
 
 
 @pytest.mark.parametrize("kind", ("inventory", "integrity"))
+@pytest.mark.parametrize("field", ("request_id", "selected_paths"))
 def test_inventory_direct_entries_revalidate_before_resolver_or_ledger_work(
     kind: str,
+    field: str,
     tmp_path: Path,
 ) -> None:
     binding = LocationBinding(VOLUME_ID, "managed", "M:\\", ("M:\\",), False, 7)
@@ -1037,24 +1040,26 @@ def test_inventory_direct_entries_revalidate_before_resolver_or_ledger_work(
         )
         bind = bind_integrity_request
         run = run_integrity
-    object.__setattr__(outer, "request_id", "r" * 65_537)
-    object.__setattr__(workflow_request, "request_id", "r" * 65_537)
+    invalid = "r" * 65_537 if field == "request_id" else ("..",)
+    message = "UTF-8 text bound" if field == "request_id" else "unsafe component"
+    object.__setattr__(outer, field, invalid)
+    object.__setattr__(workflow_request, field, invalid)
 
     inaccessible = SimpleNamespace()
-    with pytest.raises(ValueError, match="UTF-8 text bound"):
+    with pytest.raises(ValueError, match=message):
         bind(
             outer,
             ledger_path=tmp_path / "ledger.db",
             backend=inaccessible,
             resolver=inaccessible,
         )
-    with pytest.raises(ValueError, match="UTF-8 text bound"):
+    with pytest.raises(ValueError, match=message):
         run(workflow_request, _context(), inaccessible)
 
 
 @pytest.mark.parametrize(
     "mutation",
-    ("shape", "root", "scope"),
+    ("shape", "root", "scope", "changed-input-scope"),
 )
 def test_inventory_scan_result_is_adopted_before_any_ledger_setup(
     mutation: str,
@@ -1082,6 +1087,8 @@ def test_inventory_scan_result_is_adopted_before_any_ledger_setup(
         assert trusted_anchor == "M:\\"
         if mutation == "shape":
             return SimpleNamespace(root=root, scope=scope)
+        if mutation == "changed-input-scope":
+            object.__setattr__(scope, "selected_paths", ("other",))
         return ScanResult(
             Root(root.path, "other") if mutation == "root" else root,
             VOLUME_ID,
@@ -1118,8 +1125,7 @@ def test_inventory_scan_result_is_adopted_before_any_ledger_setup(
             "request",
             binding,
             resolution,
-            (),
-            (),
+            ScanScope.selected(("file",)),
             _context(),
             deps,
             ForbiddenRecorder(),
@@ -1336,6 +1342,32 @@ def test_integrity_continuation_rejects_untrusted_selection(changes) -> None:
     )
     with pytest.raises(ValueError):
         replace(request, **changes)
+
+
+def test_saved_verify_readmits_decoded_paths_and_frozen_subjects() -> None:
+    request = IntegrityWorkflowRequest(
+        "saved", LocationBinding(VOLUME_ID, "managed", "M:\\", ("M:\\",), False, 7),
+        IntegrityMode.VERIFY, ("A", "b"), selection_item_ids=("7:11",),
+        selection_paths=("a",), ledger_instance_id="1" * 32, refresh_generation=1,
+    )
+    task = SimpleNamespace(
+        execution=None, folders=(SimpleNamespace(volume_id=VOLUME_ID, relative_path="managed"),),
+        queue=SimpleNamespace(location_id=7, started_at=NOW), request_id=request.request_id,
+        ledger_instance_id=request.ledger_instance_id, kind="verify",
+    )
+    frames = tuple(queued.encode_input(request, None))
+    assert queued.decode_input(iter(frames), task, None) == (request, None, ())
+    swapped = {b'"A"': b'"b"', b'"b"': b'"A"'}
+    with pytest.raises(ValueError, match="saved integrity scope changed"):
+        queued.decode_input((swapped.get(f, f) for f in frames), task, None)
+    for original, invalid in (
+        (b'"A"', b'".."'),
+        (b'"b"', b'"a"'),
+        (b'["7:11","a",null]', b'["7:11","other",null]'),
+    ):
+        assert original in frames
+        with pytest.raises(ValueError):
+            queued.decode_input((invalid if f == original else f for f in frames), task, None)
 
 
 def test_integrity_continuation_requires_completed_selection_order() -> None:

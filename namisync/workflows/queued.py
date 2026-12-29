@@ -21,7 +21,7 @@ from namisync.core.models import (
     CapabilityProfile, EntryKind, FileIdentity, FileStat, MetadataSnapshot, Root,
     VolumeEvidence, VolumeId,
 )
-from namisync.core.pathing import normalize_relative_path, validate_relative_path
+from namisync.core.pathing import fold_validated_path, normalize_relative_path, validate_relative_path
 from namisync.core.planning import (
     Assignment, BlockedReason, DeletionPolicy, DestinationAssignment, FilterSet,
     OperationKind, OperationReason, Plan, PlanOperation, PreservationPolicy,
@@ -258,7 +258,7 @@ def _resume_integrity(frames, request):
         raise ValueError("invalid paused integrity generation")
     # Results retain their emission order, which can differ from candidate order.
     remaining = {key for key, _ in completed}
-    scope = {normalize_relative_path(path) for path in request.selected_paths}
+    scope = {fold_validated_path(path) for path in request.selected_paths}
     items = []
     for _ in completed:
         item = result_item_from_dict(_read(frames))

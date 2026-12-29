@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
@@ -61,6 +62,7 @@ from namisync.core.models import (
     VolumeId,
     snapshot_file_stat,
     snapshot_ignore_set,
+    validate_scan_scope,
 )
 from namisync.core.pathing import (
     PathValidationError,
@@ -625,6 +627,20 @@ class RememberedLocationGone(ValueError):
     """The ledger holds no location with the id a request names."""
 
 
+def _request_scope(
+    admitted: ScanScope | None,
+    paths: tuple[str, ...],
+    roots: tuple[str, ...] = (),
+) -> ScanScope:
+    # Binding and dataclasses.replace carry the exact immutable tuples.
+    # Replacing either input requires admitting the entire mixed scope again.
+    if admitted is not None:
+        validate_scan_scope(admitted)
+        if paths is admitted.selected_paths and roots is admitted.subtree_roots:
+            return admitted
+    return ScanScope.scoped(selected_paths=paths, subtree_roots=roots)
+
+
 @dataclass(frozen=True, slots=True)
 class InventoryRequest:
     request_id: str
@@ -635,6 +651,7 @@ class InventoryRequest:
     subtree_roots: tuple[str, ...] = ()
     # The ledger the location id was read from (LocationCandidate.ledger_instance).
     ledger_instance: str | None = None
+    _scope: ScanScope | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _validate_location_request(
@@ -642,10 +659,8 @@ class InventoryRequest:
         )
         if self.selected_mount is not None:
             require_utf16_path(self.selected_mount, "selected volume mount")
-        scope = ScanScope.scoped(
-            selected_paths=self.selected_paths,
-            subtree_roots=self.subtree_roots,
-        )
+        scope = _request_scope(self._scope, self.selected_paths, self.subtree_roots)
+        object.__setattr__(self, "_scope", scope)
         object.__setattr__(self, "selected_paths", scope.selected_paths)
         object.__setattr__(self, "subtree_roots", scope.subtree_roots)
 
@@ -662,6 +677,7 @@ class IntegrityRequest:
     accept_current_evidence: bool = False
     # The ledger the location id was read from (LocationCandidate.ledger_instance).
     ledger_instance: str | None = None
+    _scope: ScanScope | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _validate_location_request(
@@ -675,7 +691,8 @@ class IntegrityRequest:
             require_utf16_path(self.selected_mount, "selected volume mount")
         if type(self.selected_paths) is not tuple:
             raise TypeError("integrity selected_paths must be a tuple")
-        scope = ScanScope.scoped(selected_paths=self.selected_paths)
+        scope = _request_scope(self._scope, self.selected_paths)
+        object.__setattr__(self, "_scope", scope)
         object.__setattr__(self, "selected_paths", scope.selected_paths)
         if self.mode is IntegrityMode.REBASELINE:
             if not self.selected_paths:
@@ -714,15 +731,14 @@ class InventoryWorkflowRequest:
     subtree_roots: tuple[str, ...] = ()
     # The ledger the bound location id was read from, when its request named one.
     ledger_instance_id: str | None = None
+    _scope: ScanScope | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _require_workflow_request(self.request_id, self.binding)
         if self.ledger_instance_id is not None:
             _require_ledger_instance(self.ledger_instance_id)
-        scope = ScanScope.scoped(
-            selected_paths=self.selected_paths,
-            subtree_roots=self.subtree_roots,
-        )
+        scope = _request_scope(self._scope, self.selected_paths, self.subtree_roots)
+        object.__setattr__(self, "_scope", scope)
         object.__setattr__(self, "selected_paths", scope.selected_paths)
         object.__setattr__(self, "subtree_roots", scope.subtree_roots)
 
@@ -748,6 +764,7 @@ class IntegrityWorkflowRequest:
     # Original display paths aligned with selection_item_ids. None before
     # selection, () for an empty frozen selection.
     selection_paths: tuple[str, ...] | None = None
+    _scope: ScanScope | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _require_workflow_request(self.request_id, self.binding)
@@ -765,12 +782,9 @@ class IntegrityWorkflowRequest:
             raise IntegrityCandidateLimitError(
                 IntegrityCandidateLimitExceeded.rows()
             )
-        if self.selected_paths:
-            object.__setattr__(
-                self,
-                "selected_paths",
-                ScanScope.selected(self.selected_paths).selected_paths,
-            )
+        scope = _request_scope(self._scope, self.selected_paths)
+        object.__setattr__(self, "_scope", scope)
+        object.__setattr__(self, "selected_paths", scope.selected_paths)
         if self.stale_before is not None:
             _require_utc(self.stale_before, "stale_before")
         if type(self.selection_item_ids) is not tuple:
@@ -894,7 +908,7 @@ class IntegrityWorkflowRequest:
             raise ValueError("saved integrity paths must match the selection")
         if self.ledger_instance_id is None:
             raise ValueError("saved integrity selection requires a ledger instance")
-        selected = {normalize_relative_path(path) for path in self.selected_paths}
+        selected = {fold_validated_path(path) for path in self.selected_paths}
         seen: set[str] = set()
         for path in self.selection_paths:
             if validate_relative_path(path) != path:
@@ -911,74 +925,6 @@ def _require_integrity_item_id(value: object, context: str) -> str:
         context,
         minimum_bytes=1,
         maximum_bytes=_INTEGRITY_ITEM_ID_UTF8_LIMIT,
-    )
-
-
-def _exact_inventory_request(value: object) -> InventoryRequest:
-    if type(value) is not InventoryRequest:
-        raise TypeError("inventory binding requires InventoryRequest")
-    return InventoryRequest(
-        request_id=value.request_id,
-        root_path=value.root_path,
-        location_id=value.location_id,
-        selected_paths=value.selected_paths,
-        selected_mount=value.selected_mount,
-        subtree_roots=value.subtree_roots,
-        ledger_instance=value.ledger_instance,
-    )
-
-
-def _exact_integrity_request(value: object) -> IntegrityRequest:
-    if type(value) is not IntegrityRequest:
-        raise TypeError("integrity binding requires IntegrityRequest")
-    return IntegrityRequest(
-        request_id=value.request_id,
-        mode=value.mode,
-        root_path=value.root_path,
-        location_id=value.location_id,
-        selected_paths=value.selected_paths,
-        selected_mount=value.selected_mount,
-        stale_before=value.stale_before,
-        accept_current_evidence=value.accept_current_evidence,
-        ledger_instance=value.ledger_instance,
-    )
-
-
-def _exact_inventory_workflow_request(
-    value: object,
-) -> InventoryWorkflowRequest:
-    if type(value) is not InventoryWorkflowRequest:
-        raise TypeError("inventory workflow requires InventoryWorkflowRequest")
-    return InventoryWorkflowRequest(
-        value.request_id,
-        value.binding,
-        value.selected_paths,
-        value.subtree_roots,
-        value.ledger_instance_id,
-    )
-
-
-def _exact_integrity_workflow_request(
-    value: object,
-) -> IntegrityWorkflowRequest:
-    if type(value) is not IntegrityWorkflowRequest:
-        raise TypeError("integrity workflow requires IntegrityWorkflowRequest")
-    return IntegrityWorkflowRequest(
-        request_id=value.request_id,
-        binding=value.binding,
-        mode=value.mode,
-        selected_paths=value.selected_paths,
-        stale_before=value.stale_before,
-        selection_item_ids=value.selection_item_ids,
-        selection_paths=value.selection_paths,
-        completed_bytes=value.completed_bytes,
-        processed_bytes=value.processed_bytes,
-        refresh_generation=value.refresh_generation,
-        bytes_total_high_water=value.bytes_total_high_water,
-        recording=value.recording,
-        recording_issues=value.recording_issues,
-        omitted_detail_count=value.omitted_detail_count,
-        ledger_instance_id=value.ledger_instance_id,
     )
 
 
@@ -1592,7 +1538,9 @@ def bind_inventory_request(
     resolver: MountedVolumeResolver,
     database: Callable[[], DatabaseConnectionOwner] | None = None,
 ) -> InventoryWorkflowRequest:
-    request = _exact_inventory_request(request)
+    if type(request) is not InventoryRequest:
+        raise TypeError("inventory binding requires InventoryRequest")
+    request = replace(request)
     binding, ledger_instance = _bind_request_location(
         request.root_path,
         request.location_id,
@@ -1609,6 +1557,7 @@ def bind_inventory_request(
         request.selected_paths,
         request.subtree_roots,
         ledger_instance,
+        _scope=request._scope,
     )
 
 
@@ -1620,7 +1569,9 @@ def bind_integrity_request(
     resolver: MountedVolumeResolver,
     database: Callable[[], DatabaseConnectionOwner] | None = None,
 ) -> IntegrityWorkflowRequest:
-    request = _exact_integrity_request(request)
+    if type(request) is not IntegrityRequest:
+        raise TypeError("integrity binding requires IntegrityRequest")
+    request = replace(request)
     binding, ledger_instance = _bind_request_location(
         request.root_path,
         request.location_id,
@@ -1638,6 +1589,7 @@ def bind_integrity_request(
         request.selected_paths,
         request.stale_before,
         ledger_instance_id=ledger_instance,
+        _scope=request._scope,
     )
 
 
@@ -1782,7 +1734,9 @@ def run_inventory(
     ctx: RunContext,
     deps: InventoryDependencies,
 ) -> OperationResult:
-    request = _exact_inventory_workflow_request(request)
+    if type(request) is not InventoryWorkflowRequest:
+        raise TypeError("inventory workflow requires InventoryWorkflowRequest")
+    request = replace(request)
     resolution = resolve_binding(request.binding, deps.resolver)
     if resolution.state != VolumeResolutionState.RESOLVED:
         deps.save_details(
@@ -1819,8 +1773,7 @@ def run_inventory(
                 scope_token,
                 resolution.binding,
                 resolution,
-                request.selected_paths,
-                request.subtree_roots,
+                validate_scan_scope(request._scope),
                 ctx,
                 deps,
                 recorder,
@@ -1898,7 +1851,9 @@ def run_integrity(
     ) = None,
     ledger_instance_sink: Callable[[str], None] | None = None,
 ) -> OperationResult:
-    request = _exact_integrity_workflow_request(request)
+    if type(request) is not IntegrityWorkflowRequest:
+        raise TypeError("integrity workflow requires IntegrityWorkflowRequest")
+    request = replace(request)
     try:
         resolution = resolve_binding(request.binding, deps.resolver)
         if resolution.state != VolumeResolutionState.RESOLVED:
@@ -1959,8 +1914,7 @@ def run_integrity(
                 scope_token,
                 resolution.binding,
                 resolution,
-                request.selected_paths,
-                (),
+                validate_scan_scope(request._scope),
                 ctx,
                 deps,
                 recorder,
@@ -2980,8 +2934,7 @@ def _register_and_scan(
     scope_token: str,
     binding: LocationBinding,
     resolution: VolumeResolution,
-    selected_paths: tuple[str, ...],
-    subtree_roots: tuple[str, ...],
+    expected_scope: ScanScope,
     ctx: RunContext,
     deps: InventoryDependencies,
     recorder: LedgerRecorder,
@@ -3033,17 +2986,9 @@ def _register_and_scan(
     host_name = deps.host_name
     scanner = deps.scanner
     clock = deps.clock
-    expected_scope = ScanScope.scoped(
-        selected_paths=selected_paths,
-        subtree_roots=subtree_roots,
-    )
     expected_root = Root(root_path, f"inventory:{scope_token}")
     scanner_root = Root(expected_root.path, expected_root.root_id)
-    scanner_scope = ScanScope(
-        expected_scope.kind,
-        expected_scope.selected_paths,
-        expected_scope.subtree_roots,
-    )
+    scanner_scope = copy(expected_scope)
     scanner_ignores = snapshot_ignore_set(deps.ignores)
     if phase is not None:
         ctx.emit(PhaseChanged(phase))
@@ -3203,7 +3148,7 @@ def _integrity_selection(
     if request.selection_paths is None:
         items = tuple(owned_item(row) for row in rows)
     else:
-        selected = {normalize_relative_path(path) for path in request.selected_paths}
+        selected = {fold_validated_path(path) for path in request.selected_paths}
         by_id = {f"{row.location_id}:{row.row_id}": row for row in rows}
 
         def restored_item(item_id: str, path: str) -> IntegritySelectionItem:
@@ -3331,7 +3276,7 @@ def scan_left_unread(scan: ScanResult, *, at_volume_root: bool = False) -> bool:
     if scan.complete:
         return False
     requested = {
-        normalize_relative_path(path)
+        fold_validated_path(path)
         for path in (*scan.scope.selected_paths, *scan.scope.subtree_roots)
     }
     directories = {record.rel_path_key for record in scan.directories}
@@ -3365,7 +3310,7 @@ def _subject_local_incompleteness(scan: ScanResult) -> bool:
     if scan.scope.kind is not ScanScopeKind.PATHS or not scan.unsupported:
         return False
     selected_keys = {
-        normalize_relative_path(path)
+        fold_validated_path(path)
         for path in scan.scope.selected_paths
     }
     observed_keys = {

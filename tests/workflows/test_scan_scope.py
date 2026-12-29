@@ -10,7 +10,8 @@ import pytest
 
 import namisync.core.models as models_module
 import namisync.modules.scanner as scanner_module
-from namisync.core.integrity import IntegrityMode
+from namisync.core.evidence import RecordingStatus
+from namisync.core.integrity import IntegrityMode, IntegrityRunResult
 from namisync.core.models import (
     CapabilityProfile,
     DirRecord,
@@ -32,7 +33,7 @@ from namisync.core.models import (
 )
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.recording import InventoryCommand
-from namisync.core.session import RunContext
+from namisync.core.session import RunContext, SessionState
 from namisync.db.connections import connect_ledger_reader
 from namisync.db.recorder import (
     _SUBTREE_DESCENDANT_PREDICATE,
@@ -734,20 +735,28 @@ def test_br_g_25_scope_normalization_preserves_mixed_union_meaning() -> None:
             ScanScopeKind.SUBTREES,
             subtree_roots=("", "A"),
         )
+    with pytest.raises(ValueError, match="covered exact paths"):
+        ScanScope(ScanScopeKind.SUBTREES, ("a/file",), ("A",))
+    with pytest.raises(ValueError, match="unsafe component"):
+        ScanScope.scoped(selected_paths=("../unsafe",), subtree_roots=("",))
 
 
 def test_br_g_25_scope_normalization_calls_stay_linear_in_declared_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    normalize = models_module.normalize_relative_path
+    validate = models_module.validate_relative_path
     calls = 0
 
     def counted(value: str, *, allow_root: bool = False) -> str:
         nonlocal calls
         calls += 1
-        return normalize(value, allow_root=allow_root)
+        return validate(value, allow_root=allow_root)
 
-    monkeypatch.setattr(models_module, "normalize_relative_path", counted)
+    monkeypatch.setattr(models_module, "validate_relative_path", counted)
+    monkeypatch.setattr(
+        models_module, "normalize_relative_path",
+        lambda *_args, **_kwargs: pytest.fail("scope repeated path normalization"),
+    )
     roots = tuple(f"Root-{index:04d}" for index in range(400))
     exact = tuple(
         f"Root-{index:04d}\\child.bin" for index in range(400)
@@ -760,7 +769,63 @@ def test_br_g_25_scope_normalization_calls_stay_linear_in_declared_paths(
 
     assert len(scope.subtree_roots) == 400
     assert len(scope.selected_paths) == 400
-    assert calls < 10_000
+    assert calls == len(roots) + len(exact)
+
+
+def test_refresh_and_verify_reuse_admitted_scope_through_scan_and_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mount = tmp_path / "mount"
+    (mount / "managed").mkdir(parents=True)
+    scanner = _InventoryScanner(mount, ())
+    runtime, location_id = _inventory_runtime(
+        tmp_path, _InventoryResolver(mount), scanner,
+        {IntegrityMode.VERIFY: lambda *_: IntegrityRunResult((), RecordingStatus.OK)},
+    )
+    validate = models_module.validate_relative_path
+    calls = []
+
+    def counted(value, *, allow_root=False):
+        calls.append(value)
+        return validate(value, allow_root=allow_root)
+
+    try:
+        monkeypatch.setattr(models_module, "validate_relative_path", counted)
+        paths = ("Exact/File", r"exact\file", "Folder/child")
+        roots = ["Folder", "folder/nested"]
+        refresh = InventoryRequest(
+            "refresh", location_id=location_id, selected_paths=paths, subtree_roots=roots,
+        )
+        assert calls == [*paths, *roots]
+        roots.clear()
+        calls.clear()
+        prepared = runtime.prepare_inventory(refresh).checkpoint
+        assert runtime.open_inventory(prepared).run(_context()).status is SessionState.COMPLETED
+        assert scanner.calls[0].selected_paths is refresh.selected_paths
+        assert scanner.calls[0].subtree_roots is refresh.subtree_roots
+        assert refresh.selected_paths == (r"Exact\File",)
+        assert refresh.subtree_roots == ("Folder",)
+        assert not calls
+
+        verify = IntegrityRequest(
+            "verify", IntegrityMode.VERIFY, location_id=location_id, selected_paths=paths,
+        )
+        assert calls == list(paths)
+        calls.clear()
+        invocation = runtime.open_verify(runtime.prepare_verify(verify).checkpoint)
+        assert invocation.run(_context()).status is SessionState.COMPLETED
+        assert scanner.calls[1].selected_paths is verify.selected_paths
+        assert verify.selected_paths == (r"Exact\File", r"Folder\child")
+        snapshot = invocation.snapshot()
+        assert snapshot.selected_paths is verify.selected_paths
+        assert snapshot.selection_paths == ()
+        assert not calls
+        with pytest.raises(ValueError, match="unsafe component"):
+            replace(snapshot, selected_paths=("..",))
+        with pytest.raises(ValueError, match="unsafe component"):
+            replace(prepared, subtree_roots=("..",))
+    finally:
+        runtime.close()
 
 
 def test_br_g_26_subtree_reconciliation_handles_every_presence_branch(

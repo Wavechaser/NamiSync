@@ -14,7 +14,7 @@ from namisync.core.exception_graph import retire_exception_graph, retired_failur
 from namisync.core.execution import TaskRecordingIssue, TaskRecordingIssueReason
 from namisync.core.integrity import RecordDisposition, matches_expected_stat
 from namisync.core.models import (
-    DirRecord, EntryKind, FileRecord, FileStat, IgnoreSet, Root, ScanResult, ScanWarningCode,
+    DirRecord, EntryKind, FileRecord, FileStat, IgnoreSet, Root, ScanResult, ScanScope, ScanWarningCode,
     UnsupportedRecord, VolumeId, unenumerated_directory_keys,
 )
 from namisync.core.pathing import lexical_absolute_path, normalize_relative_path
@@ -516,7 +516,7 @@ class ComparisonInvocation:
                         raise ValueError(f"Folder {side.upper()} is unavailable or changed.")
                     token = f"{request.request_id}:{side}"
                     command = _register_and_scan(
-                        token, binding, resolution, (), (), ctx, deps, recorder, admission,
+                        token, binding, resolution, ScanScope.full(), ctx, deps, recorder, admission,
                         phase=None if prior_large or admission.large else f"compare-{side}",
                     )
                     scan = command.scan

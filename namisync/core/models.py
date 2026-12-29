@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
 from pathlib import PureWindowsPath
 
 from .pathing import (
     fold_validated_path,
     normalize_relative_path,
-    relative_path_parent,
+    relative_key_ancestors,
     validate_relative_path,
 )
 from .scalars import (
@@ -413,6 +412,7 @@ class ScanScope:
     kind: ScanScopeKind
     selected_paths: tuple[str, ...] = ()
     subtree_roots: tuple[str, ...] = ()
+    _minimize: InitVar[bool] = field(default=False, kw_only=True)
 
     @classmethod
     def full(cls) -> ScanScope:
@@ -448,33 +448,18 @@ class ScanScope:
             subtree_roots,
             "scoped scan",
         )
-        paths = _canonical_scope_paths(selected_paths)
-        roots = _canonical_scope_paths(subtree_roots, allow_root=True)
-        if "" in roots:
-            return cls.full()
-        retained_roots = _minimal_subtree_roots(roots)
-        retained_root_keys = frozenset(
-            normalize_relative_path(root) for root in retained_roots
-        )
-        retained_paths = tuple(
-            path
-            for path in paths
-            if not _key_is_at_or_below(
-                normalize_relative_path(path),
-                retained_root_keys,
-            )
-        )
-        if retained_roots:
+        if subtree_roots:
             return cls(
                 ScanScopeKind.SUBTREES,
-                retained_paths,
-                retained_roots,
+                tuple(selected_paths),
+                tuple(subtree_roots),
+                _minimize=True,
             )
-        if retained_paths:
-            return cls(ScanScopeKind.PATHS, retained_paths)
+        if selected_paths:
+            return cls(ScanScopeKind.PATHS, tuple(selected_paths))
         return cls.full()
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, _minimize: bool) -> None:
         if type(self.kind) is not ScanScopeKind:
             raise TypeError("scan scope kind has the wrong type")
         if type(self.selected_paths) is not tuple:
@@ -486,53 +471,35 @@ class ScanScope:
             self.subtree_roots,
             "scan scope",
         )
-        selected_paths = _canonical_scope_paths(self.selected_paths)
-        subtree_roots = _minimal_subtree_roots(
-            _canonical_scope_paths(self.subtree_roots, allow_root=True)
+        paths = _canonical_scope_paths(self.selected_paths)
+        roots = _canonical_scope_paths(self.subtree_roots, allow_root=True)
+        if _minimize and self.kind is ScanScopeKind.SUBTREES and "" in roots:
+            object.__setattr__(self, "kind", ScanScopeKind.FULL)
+            paths.clear()
+            roots.clear()
+        subtree_roots = tuple(
+            roots[key] for key in sorted(roots)
+            if not any(parent in roots for parent in relative_key_ancestors(key))
+        )
+        selected_paths = tuple(
+            paths[key] for key in sorted(paths)
+            if not roots or (
+                key not in roots
+                and not any(parent in roots for parent in relative_key_ancestors(key))
+            )
         )
         object.__setattr__(self, "selected_paths", selected_paths)
         object.__setattr__(self, "subtree_roots", subtree_roots)
-        if self.kind is ScanScopeKind.FULL:
-            if selected_paths or subtree_roots:
-                raise ValueError("full scan cannot carry scoped paths")
-            return
-        if self.kind is ScanScopeKind.PATHS:
-            if not selected_paths or subtree_roots:
-                raise ValueError(
-                    "selected scan requires paths and cannot carry subtree roots"
-                )
-            return
-        if self.kind is ScanScopeKind.SUBTREES:
-            if not subtree_roots or "" in subtree_roots:
-                raise ValueError(
-                    "subtree scan requires at least one non-root subtree"
-                )
-            root_keys = frozenset(
-                normalize_relative_path(root) for root in subtree_roots
-            )
-            if any(
-                _key_is_at_or_below(
-                    normalize_relative_path(path),
-                    root_keys,
-                )
-                for path in selected_paths
-            ):
-                raise ValueError(
-                    "subtree scan cannot carry covered exact paths"
-                )
-            return
-        raise ValueError(f"unsupported scan scope: {self.kind}")
+        validate_scan_scope(self)
+        if not _minimize and len(selected_paths) != len(paths):
+            raise ValueError("subtree scan cannot carry covered exact paths")
 
 
 def _canonical_scope_paths(
-    paths: tuple[str, ...] | list[str],
+    paths: tuple[str, ...],
     *,
     allow_root: bool = False,
-) -> tuple[str, ...]:
-    if type(paths) not in {tuple, list}:
-        raise TypeError("scan scope paths must be a tuple or list")
-    if len(paths) > SCAN_SCOPE_ENTRY_LIMIT:
-        raise ValueError(f"scan scope exceeds the {SCAN_SCOPE_ENTRY_LIMIT}-entry limit")
+) -> dict[str, str]:
     by_key: dict[str, str] = {}
     for path in paths:
         canonical = validate_relative_path(path, allow_root=allow_root)
@@ -540,7 +507,7 @@ def _canonical_scope_paths(
         retained = by_key.get(key)
         if retained is None or canonical < retained:
             by_key[key] = canonical
-    return tuple(by_key[key] for key in sorted(by_key))
+    return by_key
 
 
 def _require_scope_population(
@@ -554,44 +521,6 @@ def _require_scope_population(
         raise TypeError(f"{context} subtree roots must be a tuple or list")
     if len(selected_paths) > SCAN_SCOPE_ENTRY_LIMIT - len(subtree_roots):
         raise ValueError(f"scan scope exceeds the {SCAN_SCOPE_ENTRY_LIMIT}-entry limit")
-
-
-def _minimal_subtree_roots(roots: tuple[str, ...]) -> tuple[str, ...]:
-    keyed = tuple(
-        (
-            root,
-            normalize_relative_path(root, allow_root=True),
-        )
-        for root in roots
-    )
-    retained: dict[str, str] = {}
-    for root, root_key in sorted(
-        keyed,
-        key=lambda item: (
-            len(PureWindowsPath(item[1]).parts),
-            item[1],
-            item[0],
-        ),
-    ):
-        if _key_is_at_or_below(root_key, retained.keys()):
-            continue
-        retained[root_key] = root
-    return tuple(
-        retained[key]
-        for key in sorted(retained)
-    )
-
-
-def _key_is_at_or_below(
-    path_key: str,
-    ancestor_keys: Collection[str],
-) -> bool:
-    current: str | None = path_key
-    while current is not None:
-        if current in ancestor_keys:
-            return True
-        current = relative_path_parent(current)
-    return False
 
 
 _TEMP_NAME = re.compile(

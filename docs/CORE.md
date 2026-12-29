@@ -147,8 +147,8 @@ remove descendant roots by path-segment ancestry, remove exact paths already
 covered by a root, and promote root `""` to `FULL`. Direct construction
 enforces the same shape invariants, so scanner and recorder branches cannot
 silently reinterpret malformed scope. Root minimization and exact-path coverage
-walk canonical parent keys rather than comparing every declared path with every
-root, so normalization work scales with total path depth.
+reuse the keys computed during path admission and walk their ancestor prefixes.
+The number of ancestor checks scales with total path depth.
 
 Every `Root.root_id` is nonempty valid Unicode and is capped by the derived
 `MAX_ROOT_ID_UTF8_BYTES`: the admitted request-id byte ceiling plus the UTF-8

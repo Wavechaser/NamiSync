@@ -158,6 +158,13 @@ Inventory scan scopes independently charge the combined raw selected-path and
 subtree-root population against 150,000 before canonical path dictionaries,
 sets, sorting, or codec tuple copies. Duplicate and covered paths still
 canonicalize with their established semantics after that raw-shape charge.
+Refresh and integrity requests carry the admitted `ScanScope` through binding
+and workflow construction while both path tuples retain their identity.
+Replacing either tuple admits the whole scope again. The scanner receives
+a separate scope object so its result can be checked against the original
+request. Saved work is decoded from raw paths and must pass admission again,
+including the order and membership checks for frozen subjects.
+
 Resolution detail follows complete-value omission at 1,024 UTF-8 bytes; it is
 never truncated into misleading recovery guidance.
 

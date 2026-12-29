@@ -1053,6 +1053,7 @@ def test_scan_scope_combined_source_population_has_exact_preallocation_wall(
         "normalize_relative_path",
         forbidden_normalize,
     )
+    monkeypatch.setattr(model_contracts, "validate_relative_path", forbidden_normalize)
     with pytest.raises(ValueError, match="150000-entry limit"):
         model_contracts.ScanScope.scoped(
             selected_paths=("a",) * 75_000,
