@@ -5,30 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Background task feedback planning — 2026-12-29, against `6359dcde`
+## M2 Segment S sixth pass — 2026-12-30, against `53e01796`
 
-**Current state** — [G29–G30](M2_PLAN.md#background-task-feedback)
-propose taskbar feedback and opt-in completion notifications. The eight
-run types already reach the desktop. [S43–S53](M2_PLAN.md#sixth-pass--removing-redundant-work)
-remain a separate consolidation pass.
+**Current state** — [S43–S53](M2_PLAN.md#sixth-pass--removing-redundant-work)
+are complete on `milestone2`. Segment S is closed. Non-task desktop commands
+now bind directly to the service. Verifiers emit reliable outcomes and
+return `None`. No release or push.
 
-**Verified** — The plan renders with 193 checkpoints. Checked the row
-states, new links and diff. Only documentation changed.
+**Verified** — Independent reviews, 41 CLI results, 35 installed journeys
+on a private Windows desktop and all 13 import contracts passed. The serial
+suite passed 12,374 tests on D: and 12 more on C:. Five link-privilege
+cases and one exFAT share case skipped on both.
 
-**Next** — Build G29 before G30 when assigned. Recheck S43 and S45
-changes to command wiring and verify packaged notification delivery early.
-The [sibling review](M2_PLAN.md#m2-sibling-review)
+**Next** — [G29–G30](M2_PLAN.md#background-task-feedback) remain proposed.
+Use the host's new service binding and the browser response policies when
+rechecking command wiring. The [sibling review](M2_PLAN.md#m2-sibling-review)
 remains paused with BUG-0534–0538 open. Keep root overlap conservative.
-O8 and release remain proposed. D1 hardware stays with its originating
+O8, O27 and release remain proposed. D1 hardware stays with its originating
 thread. The earlier clipboard permission was used.
-
-**Outside S** — A saved-work refusal from `_saved_tasks()` reaches the
-Restore command with reason `tasks` but no task references. In a probe with
-a stubbed restore, the real browser wrapper rejected the projected reply
-for both roles. Check the saved queue through the desktop before assigning
-a fix. The working comparison is in `build/consolidation-reconciliation-20261229.md`.
 
 **In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
 
-**Not verified** — No implementation, product suite, registry change,
-live Windows notification or activation test in this planning session.
+**Not verified** — The saved-queue Restore observation is under
+[Unowned](M2_PLAN.md#unowned). No saved-only desktop reproduction, real
+input-desktop run, portable release or live-database rehearsal in this pass.

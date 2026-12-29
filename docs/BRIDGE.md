@@ -690,9 +690,10 @@ Of the `TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
 `task_capacity` refuses those and `replace_task` when all 128 are. For a create or
 Plan again the page words that one "Close two finished tasks". `internal_error` after
 admitted work may instead mean uncertain result delivery; the task-command
-wrappers retain their existing uncertainty recovery. Retry policy belongs to
-immutable command rows and the wrapper, never handler data. No private detail
-is appended to errors.
+wrappers retain their existing uncertainty recovery. Native command rows
+declare phase and retry policy. The host enforces phase admission and the
+browser wrappers implement retries. Handler data cannot change either.
+No private detail is appended to errors.
 
 `admission_busy` is a definitive task start refusal when the dispatcher
 cannot accept another admission while starting or cleaning up a session.

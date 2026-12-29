@@ -369,6 +369,46 @@ README intentionally stops at milestone and phase summaries.
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment S
+
+The [sixth pass](docs/M2_PLAN.md#sixth-pass--removing-redundant-work)
+simplified desktop command handling, Sync review, verification and History
+pruning. It removed duplicate session state and overlapping tests while
+preserving review and recovery checks.
+
+The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) unified
+database path handling and prevents database folders from taking the
+place of settings, Presets or recovery files, even on first use.
+
+The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
+consolidated scan evidence, execution and recovery, database guidance,
+CLI startup and test setup. It preserved the saved formats and safety checks.
+
+[Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
+continued after G1. [Maintenance](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
+now shares confirmation, guidance and History reporting. Backup rotation
+uses generation numbers so a clock change cannot reorder new copies.
+The Database page can delete one confirmed maintenance backup or abandoned
+temporary file at a time. This work closed the third pass.
+
+The [previous close](docs/M2_PLAN.md#segment-s--simplify-the-desktop) followed B7 and B8.
+The [test consolidation](docs/M2_PLAN.md#segment-s--simplify-the-desktop) shared browser
+and installed desktop setup, grouped repeated Verify and CLI cases and
+made design checks less sensitive to CSS grouping.
+
+Plan and Inventory now share review commands. The desktop follows each
+original request through delayed replies and keeps preset edits with
+their original draft. The first pass met its size requirements at the S9
+measurement. All 55 headed checks passed across runs, including frame
+and data isolation. The
+[second pass](docs/M2_PLAN.md#segment-s--simplify-the-desktop) now loads only
+visible reviews, moves between loaded rows locally, treats folder
+availability as advisory and reconciles late task creation after a removal.
+The desktop now reads current task snapshots. The host keeps collecting
+results while the page is busy and holds final status until the page
+has displayed it. Both required size limits passed at the renewed
+close. Product and total exceeded their advisory goals.
+
 ### M2 Segment O
 
 [Optimization](docs/M2_PLAN.md#segment-o--optimization) covered review
@@ -426,45 +466,6 @@ admissions and replacements beside the ledger and History. Reopening restores
 Setup and waits for the user to start work. Closing the desktop pauses
 resumable work and warns before losing unsaved pauses or unsubmitted
 pairs. Staying open leaves tasks paused until you resume them.
-
-### M2 Segment S
-
-A [sixth pass](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) is
-proposed to remove redundant command handling, workflow steps, retained
-state and overlapping tests.
-
-The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) unified
-database path handling and prevents database folders from taking the
-place of settings, Presets or recovery files, even on first use.
-
-The [fourth pass](docs/M2_PLAN.md#fourth-pass--consolidation-below-the-desktop)
-consolidated scan evidence, execution and recovery, database guidance,
-CLI startup and test setup. It preserved the saved formats and safety checks.
-
-[Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-continued after G1. [Maintenance](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-now shares confirmation, guidance and History reporting. Backup rotation
-uses generation numbers so a clock change cannot reorder new copies.
-The Database page can delete one confirmed maintenance backup or abandoned
-temporary file at a time. This work closed the third pass.
-
-The [previous close](docs/M2_PLAN.md#segment-s--simplify-the-desktop) followed B7 and B8.
-The [test consolidation](docs/M2_PLAN.md#segment-s--simplify-the-desktop) shared browser
-and installed desktop setup, grouped repeated Verify and CLI cases and
-made design checks less sensitive to CSS grouping.
-
-Plan and Inventory now share review commands. The desktop follows each
-original request through delayed replies and keeps preset edits with
-their original draft. The first pass met its size requirements at the S9
-measurement. All 55 headed checks passed across runs, including frame
-and data isolation. The
-[second pass](docs/M2_PLAN.md#segment-s--simplify-the-desktop) now loads only
-visible reviews, moves between loaded rows locally, treats folder
-availability as advisory and reconciles late task creation after a removal.
-The desktop now reads current task snapshots. The host keeps collecting
-results while the page is busy and holds final status until the page
-has displayed it. Both required size limits passed at the renewed
-close. Product and total exceeded their advisory goals.
 
 ### M2 Segment B
 

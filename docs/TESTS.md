@@ -450,8 +450,9 @@ native boundary tests own wire shapes, and the installed delivery-loss witness
 owns the real post-effect failure/recovery path. Source helper names, copied
 predicates, timer-allocation counts and duplicate envelope checks are not
 additional product guarantees. Keep accessible markup and security-boundary
-checks, plus the native/browser command-policy mirror. Optional Plan-again
-tracing records the product's eligibility decision without reproducing it.
+checks. Compare native commands and browser response policies against the
+independent command catalog. Optional Plan-again tracing records the
+product's eligibility decision without reproducing it.
 
 Frontend static Node probes use `run_node_probe`. Node and private-desktop
 pytest share a suspended launcher. Only the three standard streams pass to

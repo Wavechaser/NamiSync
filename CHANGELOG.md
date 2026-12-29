@@ -21,6 +21,22 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment S
+
+#### Remove redundant work across desktop, CLI and workflows (2026-12-29 – 2026-12-30)
+
+[S43–S53](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) connect
+non-task desktop commands directly to the service and remove unused browser
+labels. CLI Sync reuses the reviewed selection and its capacity calculation.
+Refresh and Verify reuse admitted paths. A resumed check follows its frozen
+selection even if the files' ages have changed.
+
+Both verifier paths settle items from one reliable stream. The dispatcher
+keeps one live session table by default. History rechecks the confirmed
+dates and receipts once under the exclusive claim. The destructive
+development reset helper and overlapping test cases are retired. Product
+reset, stored formats, CLI output and bridge messages are unchanged.
+
 ### M2 Segment O
 
 #### Trace sibling defects (2026-12-29)
@@ -128,14 +144,6 @@ open lookahead, small-file copy batching and unbuffered source reads
 beyond M2. Product behavior is unchanged.
 
 ### M2 Segment S
-
-#### Plan a sixth consolidation pass (2026-12-29)
-
-[S43–S53](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) propose
-removing redundant adapters, repeated selection and maintenance work,
-duplicate verifier results, session state and overlapping tests. The
-[unowned list](docs/M2_PLAN.md#unowned) records the separate product
-decisions and deferred changes. Product behavior is unchanged.
 
 #### Unify database paths and protect companion files (2026-12-28 – 2026-12-29)
 
