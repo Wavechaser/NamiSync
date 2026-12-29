@@ -23,8 +23,8 @@ The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 Segments A, B, C and
-[D](#segment-d--look-before-syncing) remain closed. [G25–G26](#segment-g--gui-polish)
-are complete. Release remains
+[D](#segment-d--look-before-syncing) remain closed. [G25–G28](#segment-g--gui-polish)
+are complete. G29–G30 are proposed desktop ride-alongs. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1063,6 +1063,62 @@ Made existing desktop work easier to find and inspect.
   checked the pinned drive icons. No startup change. See the
   [screenshot observation](#unowned).
 
+#### Background task feedback
+
+G29 and G30 can ship separately. Use the desktop's existing session kinds,
+progress and settled results, including tasks on hidden tabs. Keep Windows
+calls off the task and exit paths. Shell failures never change a result,
+delay settlement or require a ledger read. Recheck host and Settings wiring
+against any intervening S43 and S45 changes before building.
+
+- **M2-G29 Taskbar progress and attention** (proposed).
+  Show progress on the NamiSync window's taskbar button without registration,
+  including when minimized or when G30 is off. Follow one running task's
+  determinate or indeterminate progress. With several running tasks show
+  activity without inventing a combined percentage. Show Paused when all
+  remaining active work is paused. Exclude waits and restored holds.
+  When work ends in the background with an error or mismatch, show the
+  error state until return or new work. Clear stale progress on completion,
+  replacement and exit.
+  - **Attention.** Flash once for a group of background completions of Sync
+    execution or integrity work, or for a failure or mismatch needing review.
+    Group nearby finishes in a short fixed window from the first eligible
+    result. Stop on return to the window. Never steal focus. A pause,
+    an intermediate phase and a replayed result are silent.
+  - **Gate.** Exercise the desktop host with concurrent tasks, mixed pauses,
+    failures, foreground changes, cancellation, restart and shutdown. Check
+    progress, attention and clearing on the installed Windows desktop.
+    Keep the taskbar useful if notification delivery is unavailable.
+- **M2-G30 Completion notifications** (proposed, after G29).
+  Add an opt-in **Completion notifications** switch in Settings, off by
+  default. Offer one saved set of run types under it. Start with Sync
+  execution, Baseline, Verify and Rebaseline selected. Plan, Inventory scan,
+  Compare and Storage scan are individually selectable and initially clear.
+  Automatic post-copy verification belongs to the one Sync result. A later
+  Verify is its own run. If filtering requires new tracking in workflows or
+  persisted run formats, keep just the switch and the four default types.
+  - **Delivery.** Only include selected runs that finished while the window
+    was in the background. Apply G29's grouping rule after filtering and
+    send one notification per group. Keep bounded
+    counts, including failures, cancellations and incomplete results. Call
+    out checksum mismatches even in a mixed group. Omit paths. Suppress
+    pending alerts on return, opt-out or exit. Reopening tasks, reconnecting
+    observers and switching tabs never replay an alert.
+  - **Windows.** Follow the [registration decision](#specified-ride-alongs).
+    Check the packaged delivery route early. On click, try to bring the
+    running window forward using existing activation. Ship without click
+    handling if it would require a new activation service or complicate
+    shutdown. No launch after exit, task commands, live toast updates or
+    CLI control in scope.
+  - **Gate.** Check Settings persistence, type filtering before grouping,
+    overlapping finishes, mismatches, focus races, disabled notifications,
+    registration failure and cleanup. Verify a visible Windows banner from
+    the packaged app with an isolated test identity and confirm removal of
+    its registration. API success alone was inconclusive in
+    [A2](../evidence/EV-0040/notify/REPORT.md). Check activation if retained.
+    Report failed preference or registration changes truthfully. Stop for
+    review if delivery requires elevation or permanent installation.
+
 ### Segment O — Optimization
 
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
@@ -1927,7 +1983,9 @@ Kept outside Git until the user decides or the named closeout releases them:
 ### Ride-Alongs And Later
 
 Ride-alongs never block M2. [G25](#segment-g--gui-polish) covers drag-and-drop
-Setup. See [Specified Ride-Alongs](#specified-ride-alongs) for details.
+Setup. [G29–G30](#background-task-feedback) cover taskbar feedback and
+completion notifications. See [Specified Ride-Alongs](#specified-ride-alongs)
+for details.
 
 1. **Deferred beyond M2** (user decision, 2026-12-28). Verification open
    lookahead showed little gain in the [small native probe](PERFORMANCE.md#segment-o-design-diagnostics).
@@ -1936,8 +1994,7 @@ Setup. See [Specified Ride-Alongs](#specified-ride-alongs) for details.
    cold-source benefit. Retain their specifications for later review.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
    scrollbars, not pursued unless the user accepts a row; Recent locations;
-   Verify-only batches; Easier exclusions; Progress chart;
-   Completion notification, as a user-enabled setting; Specific I/O errors;
+   Verify-only batches; Easier exclusions; Progress chart; Specific I/O errors;
    Session cleanup; Command-result retention, the lasting capacity fix that also
    allows D's in-task snapshots; Drive-type awareness, with the quiet advisory
    for a disk key that cannot be read.
@@ -2066,19 +2123,17 @@ each recovery situation are in
   one ledger-owned last-used record per location and purpose (sync source or
   target, inventory root, browse), written only by runs; pairs planned but never
   executed are not recorded (user, 2026-11-20).
-- **Completion notification.** Taskbar flash and taskbar progress need no
-  registration and work today at the call level. A toast banner appears only for
-  a registered app: a per-user `HKCU\Software\Classes\AppUserModelId\<id>` key
-  with a display name is enough, without a shortcut. Unregistered, every call
-  succeeds and no banner shows. Clicking a toast after the app has exited still
-  needs a COM activator or a shortcut's launch arguments
-  ([EV-0040](../evidence/EV-0040/README.md) `notify/`).
+- **Completion notification** ([G29–G30](#background-task-feedback)).
+  [A2](../evidence/EV-0040/notify/REPORT.md) exercised taskbar calls without
+  registration. In the watched retest a per-user
+  `HKCU\Software\Classes\AppUserModelId\<id>` key with a display name
+  sufficed for a banner without a shortcut. The unregistered test produced
+  a history entry without a banner.
   - **Registration** (user, 2026-11-24). A Settings item turns toasts on and
-    writes the key; turning them off removes it, at any time. With toasts off,
-    NamiSync writes nothing to the registry and still flashes the taskbar and
-    shows progress. Accepted: deleting the app while toasts are on leaves the
-    key behind. A release note and a CLI equivalent are welcome, but the in-app
-    control is the commitment.
+    writes the app's own key. Turning them off removes it at any time.
+    While off, NamiSync writes nothing to the registry. Removing the
+    portable app while enabled leaves the key behind, an accepted limitation
+    to mention in release notes. A CLI equivalent remains optional later.
     Delivery updates [INTERFACES](INTERFACES.md)' statement that launch needs
     no registry installation, and FEATURES' Completion Notification.
 - **Native Fluent overlay scrollbars**

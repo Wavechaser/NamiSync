@@ -367,6 +367,13 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Plan background task feedback (2026-12-29)
+
+[G29 and G30](docs/M2_PLAN.md#background-task-feedback) propose taskbar
+progress and attention, then opt-in Windows notifications grouped across
+nearby completions. The plan includes run-type choices and optional
+activation of the running window. Desktop behavior is unchanged.
+
 #### Setup folder drops (2026-12-28 – 2026-12-29)
 
 Drop a folder from Explorer onto an editable path in Sync, Integrity or
