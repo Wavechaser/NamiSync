@@ -1229,10 +1229,11 @@ def _run_sync(
         if interrupted:
             return _interrupted_plan(stderr)
 
-        if not selection.empty:
-            # Before the review, so it, the token and any commit use this selection.
+        if selection.empty:
+            selection_preview = service.preview_selection(plan_session.request_id)
+        else:
             try:
-                service.apply_selection_request(
+                selection_preview = service.apply_selection_request(
                     plan_session.request_id, selection, expected_token=expected_token,
                 )
             except CommitTokenMismatch as mismatch:
@@ -1240,14 +1241,13 @@ def _run_sync(
                 return EXIT_REFUSED
             except SelectionRequestError as error:
                 return _render_selection_refusal(error, stderr)
-        review = service.get_plan_review(plan_session.request_id)
+        review = service.get_plan_review(
+            plan_session.request_id, expected_revision=selection_preview.revision,
+        )
         _render_plan(review, stdout)
         readiness = review.readiness
         if machine:
-            _record(
-                "review",
-                _review_summary(review, service.preview_selection(plan_session.request_id)),
-            )
+            _record("review", _review_summary(review, selection_preview))
         if operations_file is not None:
             try:
                 count = _write_operations_file(operations_file, review.operations)
@@ -1301,7 +1301,6 @@ def _run_sync(
                 _reason("nothing-selected")
                 return EXIT_REFUSED
 
-        selection_preview = service.preview_selection(plan_session.request_id)
         irreversible_updates = selection_preview.irreversible_update_count
         if irreversible_updates:
             print(
@@ -1311,7 +1310,9 @@ def _run_sync(
                 file=stdout,
             )
         if namespace.plan_only:
-            token = service.issue_commit_token(plan_session.request_id)
+            token = service.issue_commit_token(
+                plan_session.request_id, expected_revision=selection_preview.revision,
+            )
             _record("token", token.encode())
             print(f"Commit token: {token.encode()}", file=stdout)
             if token.ledger_instance_id is not None:
@@ -4704,12 +4705,11 @@ def _review_summary(review, preview) -> dict[str, object]:
         for operation in review.operations
         if operation.selection_outcome is not None
     )
-    selected = frozenset(preview.selected_operation_ids)
     destructive_kinds = preview.destructive_operation_counts
     destructive = [
         operation
         for operation in review.operations
-        if operation.operation_id in selected and operation.kind in destructive_kinds
+        if operation.selection_outcome is None and operation.kind in destructive_kinds
     ]
     bound = REVIEW_DESTRUCTIVE_LIST_BOUND
     settings = review.semantic_settings

@@ -15,6 +15,7 @@ import pytest
 from tests.interfaces._cli_output import diagnostics
 
 from namisync.interfaces.cli import (
+    EXIT_PARTIAL,
     EXIT_REFUSED,
     EXIT_SUCCESS,
     EXIT_USAGE,
@@ -429,6 +430,62 @@ def _json(*arguments: str) -> tuple[int, dict]:
     stdout = io.StringIO()
     code = main(list(arguments), stdin=_NoInput(), stdout=stdout, stderr=io.StringIO())
     return code, json.loads(stdout.getvalue())
+
+
+@pytest.mark.parametrize("exclude", [False, True])
+def test_sync_reuses_one_preview_for_review_export_and_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: bool,
+) -> None:
+    source, target, ledger, _history = _pair(tmp_path)
+    (source / "keep.txt").write_bytes(b"keep")
+    (source / "folder").mkdir()
+    (source / "folder" / "child.txt").write_bytes(b"child")
+    (target / "old.txt").write_bytes(b"old")
+    operations = tmp_path / "operations.jsonl"
+    args = _arguments(source, target, ledger, "--json")
+    if exclude:
+        args.extend(("--exclude-kind", "mkdir", "--exclude-kind", "trash"))
+
+    previews = []
+    build = NamiSyncService._selection_preview_locked
+
+    def record_preview(*args):
+        preview = build(*args)
+        previews.append(preview)
+        return preview
+
+    monkeypatch.setattr(NamiSyncService, "_selection_preview_locked", record_preview)
+    code, planned = _json(*args, "--plan-only", "--operations-file", str(operations))
+    assert code == EXIT_SUCCESS, planned
+    (preview,) = previews
+    assert preview.revision == (1 if exclude else 0)
+    review = planned["review"]
+    assert review["selection_digest"] == preview.selection_digest
+    assert preview.required_bytes == ("4" if exclude else "9")
+    assert review["capacity"]["required_bytes"] == preview.required_bytes
+    assert review["destructive"]["total"] == (0 if exclude else 1)
+    assert [op["target_path"] for op in review["destructive"]["operations"]] == (
+        [] if exclude else ["old.txt"]
+    )
+    rows = [json.loads(line) for line in operations.read_text(encoding="ascii").splitlines()]
+    assert [
+        (row["operation_id"], row["selection_outcome"], row["selection_reason"])
+        for row in rows
+    ] == [(op.operation_id, op.outcome, op.reason) for op in preview.operations]
+    assert {row["selection_reason"] for row in rows} == (
+        {None, "user-deselected", "blocked-dependency"} if exclude else {None}
+    )
+
+    previews.clear()
+    code, committed = _json(*args, "--commit", planned["token"])
+    assert code == (EXIT_PARTIAL if exclude else EXIT_SUCCESS), committed
+    (execution_preview,) = previews
+    assert execution_preview.revision == preview.revision
+    assert committed["review"]["selection_digest"] == preview.selection_digest
+    assert committed["commit"] == {"outcome": "match", "executing": 1 if exclude else 4}
+    assert (target / "keep.txt").read_bytes() == b"keep"
+    assert (target / "old.txt").exists() is exclude
+    assert (target / "folder" / "child.txt").exists() is not exclude
 
 
 def test_json_review_and_operations_file_reflect_the_selection(tmp_path: Path) -> None:

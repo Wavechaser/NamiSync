@@ -142,9 +142,14 @@ submission.
 
 The service keeps one workflow-derived decision per current selection state and
 reuses it for previews, projection construction and commitment, only while it is
-bound to that immutable plan and deselection snapshot; direct workflow calls
-still derive their own. Reuse does not bypass revision or acknowledgement
-checks. A selection mutation derives the next decision before publishing its
+bound to that immutable plan and deselection snapshot. Workflow calls without
+a decision derive their own. CLI Sync uses the preview returned by the selection
+request or reads one default preview. Its revision binds the review, token
+request and execution admission. The review takes required bytes from that
+decision. Commit still checks the current plan, selection and acknowledgment,
+and compares the token when provided.
+
+A selection mutation derives the next decision before publishing its
 deselection and revision; artifact replacement replaces the state. Derivation
 also prepares the canonical selection digest, whose bytes review and
 confirmation reuse only with the exact decision; commitment still checks current

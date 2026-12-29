@@ -65,7 +65,6 @@ from namisync.core.planning import (
     PlanOperation,
     PreservationPolicy,
     SyncOptions,
-    calculate_required_bytes,
 )
 from namisync.core.recording import (
     FinishRunCommand,
@@ -477,6 +476,16 @@ def execution_selection_digest_hex(decision: ExecutionSelection) -> str:
     """Return the canonical commitment digest for one effective selection."""
 
     return decision.selection_digest.hex()
+
+
+def _review_decision(
+    plan: Plan, user_deselected: frozenset[str], decision: ExecutionSelection | None,
+) -> ExecutionSelection:
+    if decision is None:
+        return derive_execution_selection(plan, user_deselected=user_deselected)
+    return require_derived_execution_selection(
+        decision, plan=plan, user_deselected=user_deselected,
+    )
 
 
 def _commit_token(artifact: PlanArtifact, decision: ExecutionSelection) -> CommitToken:
@@ -3151,15 +3160,13 @@ class LocalWorkflowRuntime:
         *,
         user_deselected: frozenset[str] = frozenset(),
         expected_artifact: object | None = None,
+        selection_decision: ExecutionSelection | None = None,
     ) -> PlanReview:
         artifact = self.get_plan(request_id)
         if expected_artifact is not None and artifact is not expected_artifact:
             raise ValueError("plan changed before review projection")
         plan_value = artifact.plan
-        decision = derive_execution_selection(
-            plan_value,
-            user_deselected=user_deselected,
-        )
+        decision = _review_decision(plan_value, user_deselected, selection_decision)
         exclusions = {item.op_id: item for item in decision.exclusions}
         warnings = tuple(
             _warning_text("source", warning.code.value, warning.rel_path, warning.detail)
@@ -3181,18 +3188,7 @@ class LocalWorkflowRuntime:
             ),
             fingerprint=str(plan_value.fingerprint),
             selection_digest_hex=execution_selection_digest_hex(decision),
-            required_bytes=scalar_64_to_text(
-                calculate_required_bytes(
-                    tuple(
-                        operation
-                        for operation in plan_value.operations
-                        if operation.op_id in decision.selection
-                    ),
-                    target_profile=plan_value.target_profile,
-                    trash_on_update=plan_value.trash_on_update,
-                ),
-                "plan review required_bytes",
-            ),
+            required_bytes=decision.required_bytes,
             free_bytes=(
                 None
                 if artifact.verdict.observed.free_space is None
@@ -3347,19 +3343,7 @@ class LocalWorkflowRuntime:
             raise ValueError("plan changed before selection commitment")
         if isinstance(artifact, CommittedPlan) or not artifact.verdict.ok:
             raise ValueError("a refused plan cannot be committed")
-        decision = (
-            derive_execution_selection(
-                artifact.plan,
-                user_deselected=user_deselected,
-            )
-            if selection_decision is None
-            else require_derived_execution_selection(
-                selection_decision,
-                plan=artifact.plan,
-                user_deselected=user_deselected,
-            )
-        )
-        return artifact, decision
+        return artifact, _review_decision(artifact.plan, user_deselected, selection_decision)
 
     def get_execution_details(self, run_id: str) -> ExecutionDetails:
         with self._lock:

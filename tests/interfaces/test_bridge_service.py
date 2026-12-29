@@ -120,10 +120,11 @@ class _PlanRuntime:
         *,
         user_deselected: frozenset[str] = frozenset(),
         expected_artifact=None,
+        selection_decision=None,
     ):
         if expected_artifact is not None and expected_artifact is not self.artifact:
             raise ValueError("plan changed before review projection")
-        return SimpleNamespace(user_deselected=user_deselected)
+        return SimpleNamespace(user_deselected=user_deselected, decision=selection_decision)
 
     def commit_plan(
         self,
@@ -293,12 +294,34 @@ def test_br_g_13_replan_discards_selection_even_with_identical_operation_ids() -
     assert replanned.revision > changed.revision
     assert replanned.user_deselected == ()
     assert replanned.selection_digest == initial.selection_digest
+    with pytest.raises(ValueError, match="selection changed"):
+        service.get_plan_review(REQUEST_ID, expected_revision=initial.revision)
+    with pytest.raises(ValueError, match="selection changed"):
+        service.issue_commit_token(REQUEST_ID, expected_revision=initial.revision)
     assert replayed.disposition == "noop"
     assert replayed.preview.user_deselected == ()
     assert stale_mutation.disposition == "conflict"
     assert isinstance(stale_execution, ExecutionAdmissionView)
     assert stale_execution.disposition == "conflict"
     assert runtime.commits == []
+
+
+def test_unchanged_selection_request_cannot_preview_a_replacement() -> None:
+    value = plan((operation(OperationKind.COPY, source=file_stat()),))
+    runtime = _PlanRuntime(_artifact(value))
+    service = _service(runtime)
+
+    def replace_after_resolution(request_id, request, **kwargs):
+        deselect = selection_module.resolve_selection_request(runtime.artifact.plan, request)
+        assert not deselect
+        runtime.artifact = _artifact(value)
+        return deselect
+
+    runtime.resolve_selection = replace_after_resolution
+    with pytest.raises(ValueError, match="conflict"):
+        service.apply_selection_request(
+            REQUEST_ID, selection_module.SelectionRequest(select_kinds=frozenset({"copy"})),
+        )
 
 
 def test_br_g_13_mutation_racing_replan_returns_the_current_artifact() -> None:
@@ -632,6 +655,8 @@ def test_selection_decision_is_revision_bound_reused_and_released(
     assert changed_decision is not None and changed_decision is not initial_decision
     assert changed.selection_digest == changed_decision.selection_digest.hex()
     assert changed_decision.selection_digest != initial_decision.selection_digest
+    review = service.get_plan_review(REQUEST_ID, expected_revision=changed.revision)
+    assert review.decision is changed_decision
     assert (
         service.get_plan_selection_membership(REQUEST_ID, changed.revision)
         is changed_decision.selection

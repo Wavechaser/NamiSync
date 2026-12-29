@@ -2325,14 +2325,26 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.apply_preset(name)
 
-    def get_plan_review(self, request_id: str):
+    def _review_selection(
+        self, request_id: str, expected_revision: int | None,
+    ) -> tuple[object, frozenset[str], ExecutionSelection]:
+        if expected_revision is not None and type(expected_revision) is not int:
+            raise TypeError("expected_revision must be an int or None")
         state, artifact = self._selection_state(request_id)
         with self._lock:
-            user_deselected = state.user_deselected
+            if self._plan_selections.get(request_id) is not state or (
+                expected_revision is not None and state.revision != expected_revision
+            ):
+                raise ValueError("selection changed since preview")
+            return artifact, state.user_deselected, self._selection_decision_locked(state, artifact)
+
+    def get_plan_review(self, request_id: str, *, expected_revision: int | None = None):
+        artifact, user_deselected, decision = self._review_selection(request_id, expected_revision)
         return self._runtime.get_plan_review(
             request_id,
             user_deselected=user_deselected,
             expected_artifact=artifact,
+            selection_decision=decision,
         )
 
     def preview_selection(self, request_id: str) -> SelectionPreviewView:
@@ -2375,7 +2387,10 @@ class NamiSyncService:
             expected_token=expected_token,
         )
         if not deselect:
-            return self.preview_selection(request_id)
+            preview = self.preview_selection(request_id)
+            if preview.revision != revision:
+                raise ValueError("the selection was not applied: conflict")
+            return preview
         view = self.mutate_selection(
             request_id, revision, deselect=tuple(sorted(deselect)),
         )
@@ -2561,13 +2576,12 @@ class NamiSyncService:
                 expected_token=expected_token,
             )
 
-    def issue_commit_token(self, request_id: str) -> CommitToken:
+    def issue_commit_token(
+        self, request_id: str, *, expected_revision: int | None = None,
+    ) -> CommitToken:
         """Return the workflow's commit token for the current review."""
 
-        state, artifact = self._selection_state(request_id)
-        with self._lock:
-            user_deselected = state.user_deselected
-            decision = self._selection_decision_locked(state, artifact)
+        artifact, user_deselected, decision = self._review_selection(request_id, expected_revision)
         return self._runtime.issue_commit_token(
             request_id,
             user_deselected=user_deselected,

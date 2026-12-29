@@ -1119,6 +1119,8 @@ def test_commit_rejects_selection_authority_from_an_equal_plan(tmp_path: Path) -
     try:
         runtime.save_plan(artifact)
         with pytest.raises(ValueError, match="different plan"):
+            runtime.get_plan_review(request.request_id, selection_decision=decision)
+        with pytest.raises(ValueError, match="different plan"):
             runtime.commit_plan(
                 request.request_id,
                 selection_decision=decision,
