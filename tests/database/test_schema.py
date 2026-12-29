@@ -37,7 +37,6 @@ from namisync.db.schema import (
     SchemaResetRequired,
     initialize_history,
     initialize_ledger,
-    reset_databases,
 )
 from namisync.core.formats import FORMAT_VERSIONS
 
@@ -547,17 +546,13 @@ def test_superseded_ledger_versions_are_refused_without_mutation(
         check.close()
 
 
-def test_event_v5_coordinated_reset_recreates_exact_database_epoch(
+def test_fresh_initialization_creates_exact_database_epoch(
     tmp_path: Path,
 ) -> None:
     ledger = tmp_path / "ledger.db"
     history = tmp_path / "history.db"
-    _seed_schema_version(ledger, 1)
-    _seed_schema_version(history, 2)
-    ledger.with_name(ledger.name + "-journal").write_bytes(b"stale-ledger")
-    history.with_name(history.name + "-journal").write_bytes(b"stale-history")
-
-    assert reset_databases(ledger, history) == (ledger.resolve(), history.resolve())
+    assert initialize_ledger(ledger) == ledger.resolve()
+    assert initialize_history(history) == history.resolve()
 
     ledger_reader = connect_ledger_reader(ledger)
     history_reader = connect_history_reader(history)
@@ -621,8 +616,6 @@ def test_event_v5_coordinated_reset_recreates_exact_database_epoch(
         "schema_version": str(HISTORY_SCHEMA_VERSION),
         **{f"format.{name}": str(FORMAT_VERSIONS[name]) for name in HISTORY_FORMATS},
     }
-    assert not ledger.with_name(ledger.name + "-journal").exists()
-    assert not history.with_name(history.name + "-journal").exists()
     assert {"history_runs", "history_events", "history_phases"} <= history_tables
     assert "history_items" not in history_tables
     assert {
@@ -765,7 +758,8 @@ def test_unexpected_metadata_is_refused_without_backfill(
 def test_reopening_complete_contract_is_schema_noop(tmp_path: Path) -> None:
     ledger = tmp_path / "ledger.db"
     history = tmp_path / "history.db"
-    reset_databases(ledger, history)
+    initialize_ledger(ledger)
+    initialize_history(history)
 
     before: list[tuple[int, tuple[tuple[object, ...], ...]]] = []
     for path in (ledger, history):

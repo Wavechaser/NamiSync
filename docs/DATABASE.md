@@ -469,8 +469,8 @@ exceptions, `KeyboardInterrupt`, and `SystemExit`; handles release stepwise and
 an incomplete cleanup carries the coordinated reset direction, naming both main
 paths. A claim refusal (another process holds a claim on either path) is raised
 as itself once cleanup completed, so admission reports it as below
-([Maintenance Claim](#maintenance-claim)). It never invokes the destructive
-development reset. A crash-shaped one-main pair is `incomplete`, and the next
+([Maintenance Claim](#maintenance-claim)). A crash-shaped one-main pair is
+`incomplete`, and the next
 start creates the missing database. An orphan sidecar or a `-journal` is refused
 as `inconsistent-pair` with direction to keep the files and run
 `namisync check`, and a database of another role as `<role>-wrong-role`; neither
@@ -501,13 +501,6 @@ history v1-v7, a v4/v8 database with another contract id, or a current database
 with a missing/mismatched row raises `SchemaResetRequired` without altering it;
 a released v0.1.0 database raises `DatabaseMigrationRequired` and a newer one
 `DatabaseNewerVersion` from every reader and writer admission path.
-`reset_databases()` is an explicit development/test helper that validates both
-exact paths before deleting their database/WAL/SHM/journal artifacts and
-recreates both current schemas; normal startup never calls it. The reset is
-intentionally destructive and non-transactional: all NamiSync and SQLite handles
-must already be closed, and a locked sidecar can make a later delete fail after
-an earlier artifact was removed. The caller must clear the lock and rerun the
-coordinated reset/recreation; this helper is not a user-data recovery guarantee.
 Released pairs move forward only through [Migration](#migration); backup,
 restore and reset are owned by [Data Protection](#data-protection), and history
 pruning by [HISTORY](HISTORY.md#pruning). Export and import are not claimed yet.
@@ -2163,8 +2156,7 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
 - **Limits.** A claim is keyed by the resolved main path like SQLite's own
   sidecars, so a hard-link alias of a main file is not covered. The `HistoryStore` writer
   connection opens without a claim; migration's own exclusive file access is
-  what refuses it. `reset_databases` deletes files without holding the pair
-  claim; only its re-creation takes each database's claim.
+  what refuses it.
 - **Outside the gate.** Settings keep their own named mutex. A paused run's
   ledger recorder is closed, but an admitted session's observer holds the
   ledger's and History's shared claims from admission until it closes,
