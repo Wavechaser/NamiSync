@@ -49,7 +49,6 @@ from namisync.interfaces.task_port import (
     LedgerRestoringError,
 )
 from namisync.workflows.views import (
-    SemanticSettingsPatchView,
     IntegrityOutcomeView,
     OperationItemView,
     SessionEventView,
@@ -65,7 +64,7 @@ from namisync.workflows.views import (
     verify_clears_mismatch,
 )
 from namisync.workflows.execution_review import RETAINED_EXECUTION_READ_LIMIT
-from namisync.workflows.inventory import LocationCandidate, RememberedLocations
+from namisync.workflows.inventory import LocationCandidate
 from namisync.workflows import (
     ComparisonLocationUnavailable,
     DatabaseLocationError,
@@ -1115,141 +1114,6 @@ class TaskRegistry:
         if task is not None:
             task.start_response_ids.add(command_id)
         return response
-
-    def read_setup_options(self) -> SetupOptionsView:
-        return self._lifecycle.read_setup_options()
-
-    def commit_setup_defaults(self, patch: SemanticSettingsPatchView) -> SetupOptionsView:
-        return self._lifecycle.commit_setup_defaults(patch)
-
-    def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
-        return self._lifecycle.prepare_setup_options(value)
-
-    def remembered_locations(self) -> RememberedLocations:
-        return self._lifecycle.remembered_locations()
-
-    def admit_location_candidate(self, candidate: LocationCandidate):
-        return self._lifecycle.admit_location_candidate(candidate)
-
-    # Presets (M2-B13a) are not task-bound: plain passes to the lifecycle.
-
-    def read_presets(self):
-        return self._lifecycle.read_presets()
-
-    def probe_presets(self):
-        return self._lifecycle.probe_presets()
-
-    def save_sync_preset(self, name, source, target, options):
-        return self._lifecycle.save_sync_preset(name, source, target, options)
-
-    def save_inventory_preset(self, name, root):
-        return self._lifecycle.save_inventory_preset(name, root)
-
-    def rename_preset(self, name, new_name):
-        return self._lifecycle.rename_preset(name, new_name)
-
-    def delete_preset(self, name):
-        return self._lifecycle.delete_preset(name)
-
-    def reorder_presets(self, kind, names, from_index, to_index):
-        return self._lifecycle.reorder_presets(kind, names, from_index, to_index)
-
-    def recover_presets(self):
-        return self._lifecycle.recover_presets()
-
-    def apply_preset(self, name):
-        return self._lifecycle.apply_preset(name)
-
-    # History reads (M2-B6) and a run's note (M2-B11) are not task-bound either: plain passes.
-
-    def list_history_page(self, limit, *, activity_kind, since, until, after):
-        return self._lifecycle.list_history_page(
-            limit, activity_kind=activity_kind, since=since, until=until, after=after,
-        )
-
-    def get_history_summary(self, run_token):
-        return self._lifecycle.get_history_summary(run_token)
-
-    def get_history_items(
-        self, run_token, *, after_order, through_order, removed_item_count, limit,
-    ):
-        return self._lifecycle.get_history_items(
-            run_token, after_order=after_order, through_order=through_order,
-            removed_item_count=removed_item_count, limit=limit,
-        )
-
-    def save_history_note(self, run_token, expected, note):
-        return self._lifecycle.save_history_note(run_token, expected, note)
-
-    # The Data page's reads and its forget and purge (M2-B3a) are not
-    # task-bound: the service checks the window's tasks itself.
-
-    def read_ledger_instance(self):
-        return self._lifecycle.read_ledger_instance()
-
-    def require_ledger_instance(self, expected):
-        self._lifecycle.require_ledger_instance(expected)
-
-    def list_locations(self, *, after, query=""):
-        return self._lifecycle.list_locations(after=after, query=query)
-
-    def read_location_counts(self, location_id):
-        return self._lifecycle.read_location_counts(location_id)
-
-    def review_forget(self, location_id):
-        return self._lifecycle.review_forget(location_id)
-
-    def commit_forget(self, location_id, token):
-        return self._lifecycle.commit_forget(location_id, token)
-
-    def read_settings(self):
-        return self._lifecycle.read_settings()
-
-    def save_changed_settings(self, patch, *, all_details_days=None, changes_days=None):
-        return self._lifecycle.save_changed_settings(
-            patch, all_details_days=all_details_days, changes_days=changes_days,
-        )
-
-    def review_prune(self, *, all_details_days, changes_days):
-        return self._lifecycle.review_prune(all_details_days=all_details_days, changes_days=changes_days)
-
-    def commit_prune(self, token, *, enable=None):
-        return self._lifecycle.commit_prune(token, enable=enable)
-
-    def disable_auto_prune(self):
-        return self._lifecycle.disable_auto_prune()
-
-    def prune_status(self):
-        return self._lifecycle.prune_status()
-
-    def review_purge(self, location_id):
-        return self._lifecycle.review_purge(location_id)
-
-    def commit_purge(self, location_id, token):
-        return self._lifecycle.commit_purge(location_id, token)
-
-    def list_database_leftovers(self):
-        return self._lifecycle.list_database_leftovers()
-
-    # Its databases (M2-B3b) are the service's own work, and no task's either.
-
-    def check_databases(self):
-        return self._lifecycle.check_databases()
-
-    def backup_databases(self):
-        return self._lifecycle.backup_databases()
-
-    def delete_database_file(self, role, token):
-        return self._lifecycle.delete_database_file(role, token)
-
-    def review_restore(self, role, backup):
-        return self._lifecycle.review_restore(role, backup)
-
-    def restore_database(self, role, backup, *, listed):
-        return self._lifecycle.restore_database(role, backup, listed=listed)
-
-    def desktop_guidance(self):
-        return self._lifecycle.desktop_guidance()
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
         task = self._setup_task(task_id)

@@ -1031,8 +1031,10 @@ admitted task and session before scheduler publication. A lost start reply
 cannot authorize a second admission. Direct service submissions without
 desktop ownership retain the process-local contract.
 
-The adapter-facing `TaskLifecyclePort` exposes only shell create/close, Setup
-option reads and default commits, task-bound starts and execution recovery,
+The host binds two narrow protocols to the same service. `CommandService`
+serves desktop operations that need no task. The registry uses
+`TaskLifecyclePort` for shell create/close, Setup option reads for blank
+tasks, task-bound starts and execution recovery,
 task-bound projection, detail, scan detail and result reads, inventory visibility changes,
 task-session cancel, pause and resume, the resume generation across input
 loading, Pause all, Resume all and Cancel
@@ -1047,6 +1049,7 @@ Interface lifecycle source ownership is:
 | Contract family | Canonical source |
 | --- | --- |
 | Adapter-facing task views and narrow lifecycle port | `namisync/interfaces/task_port.py` |
+| Desktop command service and task authority protocols | `namisync/interfaces/web/commands.py` |
 | Application effect receipts, association, compensation, and settlement | `namisync/interfaces/task_lifecycle.py` |
 | Session observation lifetime | `namisync/interfaces/session_observer.py` |
 | Service composition and application-facing operations | `namisync/interfaces/service.py` |

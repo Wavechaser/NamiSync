@@ -89,7 +89,7 @@ def test_adoption_reviews_the_full_tree_offline_and_never_replays(tmp_path, monk
                                  filters=["only-a"], sort_column="status", sort_direction="descending",
                                  collapse_node_id=ids["Sub"], collapsed=True, focus_node_id=None)
         commands = production_command_specs(
-            picker=lambda: None, slots=None, registry=registry, cosmetics=None,
+            picker=lambda: None, slots=None, service=service, registry=registry, cosmetics=None,
             shell_ready=lambda _: None, readiness_echo=lambda *_: False,
         )
         review, dismiss, commit = commands["review_adoption"], commands["dismiss_adoption"], commands["commit_adoption"]
@@ -257,7 +257,7 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
 
 def _adoption_bridge(registry, run):
     commands = production_command_specs(
-        picker=lambda: None, slots=None, registry=registry, cosmetics=None,
+        picker=lambda: None, slots=None, service=object(), registry=registry, cosmetics=None,
         shell_ready=lambda _: None, readiness_echo=lambda *_: False,
     )
     bridge = BridgeDispatcher(document=SimpleNamespace(require_trusted=lambda: None), commands=commands,

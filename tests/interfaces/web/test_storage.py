@@ -34,7 +34,7 @@ def _finish(registry, run, state="completed"):
 
 def _commands(registry):
     specs = production_command_specs(
-        picker=lambda: None, slots=None, registry=registry, cosmetics=None,
+        picker=lambda: None, slots=None, service=object(), registry=registry, cosmetics=None,
         shell_ready=lambda _: None, readiness_echo=lambda *_: False,
     )
 

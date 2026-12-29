@@ -1087,7 +1087,7 @@ def _run_fixture(
     observer.start()
     starts = []
     try:
-        options = registry.read_setup_options()
+        options = service.read_setup_options()
         for index, (source, target) in enumerate(roots):
             shell = registry.create_task_shell(f"{index + 10_001:032x}")
             starts.append(

@@ -158,10 +158,11 @@ def _seeded(tmp_path: Path) -> tuple[Path, Path]:
     return ledger, history
 
 
-def _dispatcher(registry, shell_action=None) -> BridgeDispatcher:
+def _dispatcher(service, shell_action=None, *, registry=None) -> BridgeDispatcher:
     specs = production_command_specs(
         picker=lambda: None,
         slots=FolderSlotTable(), shell_action=shell_action,
+        service=service,
         registry=registry,
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -210,7 +211,7 @@ def test_history_reads_compose_over_a_real_history(
     monkeypatch.setattr(commands, "_HISTORY_RUN_PAGE_SIZE", 2)
     monkeypatch.setattr(commands, "_HISTORY_ITEM_PAGE_SIZE", 2)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
 
         first = _list(dispatcher)
         assert (first["state"], first["reason"]) == ("listed", None)
@@ -276,7 +277,7 @@ def test_a_held_watermark_history_no_longer_holds_ends_the_traversal(
 ) -> None:
     ledger, history = _seeded(tmp_path / "before")
     with NamiSyncService(ledger, history) as service:
-        held = _items(_dispatcher(TaskRegistry(service)), WHOLE)["page"]["through_order"]
+        held = _items(_dispatcher(service), WHOLE)["page"]["through_order"]
     assert held == 3
 
     # History replaced under the page: the run holds less, or is gone.
@@ -285,7 +286,7 @@ def test_a_held_watermark_history_no_longer_holds_ends_the_traversal(
         _record_run(other, WHOLE, _copies(1), ledger_instance_id=stored_ledger_instance(other_ledger))
     shutil.copyfile(other, history)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         assert _items(dispatcher, WHOLE, 1, held) == {
             "state": "run-changed", "reason": None, "page": None,
         }
@@ -309,7 +310,7 @@ def test_prune_or_restore_between_pages_ends_the_traversal(tmp_path):
     with NamiSyncService(ledger, history) as service:
         service._runtime.clock = FakeClock(NOW + timedelta(days=40))
         calls = []
-        dispatcher = _dispatcher(TaskRegistry(service), lambda *args: calls.append(args) or True)
+        dispatcher = _dispatcher(service, lambda *args: calls.append(args) or True)
         first = _items(dispatcher, WHOLE)["page"]
         assert first["through_order"] == 35
         result = service.commit_prune(service.review_prune().token)
@@ -343,7 +344,7 @@ def test_absent_history_lists_nothing_and_knows_no_run(tmp_path: Path) -> None:
     initialize_ledger(ledger)
     history = tmp_path / "history.db"
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         assert _list(dispatcher) == {
             "state": "listed", "reason": None, "page": {"runs": [], "next_cursor": None},
         }
@@ -357,7 +358,7 @@ def test_an_unreadable_ledger_leaves_the_list_readable(tmp_path: Path) -> None:
     ledger, history = _seeded(tmp_path)
     ledger.write_bytes(b"not a database" * 100)
     with NamiSyncService(ledger, history) as service:
-        listed = _list(_dispatcher(TaskRegistry(service)))
+        listed = _list(_dispatcher(service))
     assert listed["state"] == "listed"
     assert {run["ledger_membership"] for run in listed["page"]["runs"]} == {"unknown"}
 
@@ -369,7 +370,7 @@ def test_damaged_or_refused_history_is_unreadable_with_a_bounded_reason(tmp_path
         connection.execute("UPDATE history_runs SET succeeded_count = 99 WHERE run_token = ?",
                            (OPEN_RUN,))
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         for read in (
             _list(dispatcher),
             _call(dispatcher, "read_history_run", {"run_token": OPEN_RUN}),
@@ -381,7 +382,7 @@ def test_damaged_or_refused_history_is_unreadable_with_a_bounded_reason(tmp_path
     ledger, history = _databases(tmp_path / "refused")
     history.write_bytes(b"not a database" * 100)
     with NamiSyncService(ledger, history) as service:
-        refused = _list(_dispatcher(TaskRegistry(service)))
+        refused = _list(_dispatcher(service))
     assert refused == {"state": "unreadable", "reason": "damaged", "page": None}
 
 
@@ -394,7 +395,7 @@ def test_a_well_formed_cursor_the_reader_cannot_place_is_refused_in_band(
 ) -> None:
     ledger, history = _seeded(tmp_path)
     with NamiSyncService(ledger, history) as service:
-        refused = _list(_dispatcher(TaskRegistry(service)), after=cursor)
+        refused = _list(_dispatcher(service), after=cursor)
     assert refused == {"state": "cursor-invalid", "reason": None, "page": None}
 
 
@@ -404,7 +405,7 @@ def _note_replies(directory: Path) -> dict[str, dict[str, object]]:
     ledger, history = _seeded(directory)
     replies: dict[str, dict[str, object]] = {}
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         replies["saved"] = _save(dispatcher, WHOLE, None, "  one line \u2028 数据 ")
         assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["run"]["note"] == (
             "one line \u2028 数据")
@@ -459,7 +460,7 @@ def test_an_unshared_history_claim_does_not_imply_a_permissions_problem(tmp_path
     initialize_ledger(ledger)
     initialize_history(history)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         Path(f"{history}.claim").touch()
         held = _winapi.CreateFile(
             f"{history}.claim", _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
@@ -476,7 +477,7 @@ def test_a_missing_history_knows_no_run_to_note_and_is_not_created(tmp_path: Pat
     ledger = tmp_path / "ledger.db"
     initialize_ledger(ledger)
     with NamiSyncService(ledger, tmp_path / "history.db") as service:
-        assert _save(_dispatcher(TaskRegistry(service)), WHOLE, None, "x")["state"] == "unknown-run"
+        assert _save(_dispatcher(service), WHOLE, None, "x")["state"] == "unknown-run"
     assert not (tmp_path / "history.db").exists()
 
 
@@ -494,7 +495,7 @@ def test_a_waiting_save_delays_no_other_command_and_close_waits_for_it(
     monkeypatch.setattr(HistoryStore, "save_note", save_note)
     service = NamiSyncService(ledger, history)
     registry = TaskRegistry(service)
-    dispatcher = _dispatcher(registry)
+    dispatcher = _dispatcher(service, registry=registry)
     # The page has read the run it edits.
     assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["state"] == "found"
     with ThreadPoolExecutor(2) as pool, closing(sqlite3.connect(history, isolation_level=None)) as other:
@@ -851,7 +852,7 @@ def _located_replies(directory: Path) -> dict[str, object]:
     _record_location_run(history, "e" * 32, gone, instance)
     with NamiSyncService(ledger, history) as service:
         forgot = service.commit_forget(int(gone), service.review_forget(int(gone)).token)
-        listed = _list(_dispatcher(TaskRegistry(service)))
+        listed = _list(_dispatcher(service))
     assert forgot.history.state == "recorded"
     runs = {run["run_token"]: run for run in listed["page"]["runs"]}
     assert runs.pop(forgot.history.run)["subject_location"] == {
@@ -869,7 +870,7 @@ def _located_replies(directory: Path) -> dict[str, object]:
                               "text": r"Users\me\loc4 on volume 5E36F328", "reason": None}
     ledger.write_bytes(b"not a database" * 100)
     with NamiSyncService(ledger, history) as service:
-        unreadable = _list(_dispatcher(TaskRegistry(service)))
+        unreadable = _list(_dispatcher(service))
     assert {(run["subject_location"]["state"], run["subject_location"]["reason"])
             for run in unreadable["page"]["runs"]} == {
         ("unavailable", "ledger-unavailable"), ("unavailable", "no-id"), ("recorded", None)}
@@ -911,7 +912,7 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
     ledger, history = _databases(tmp_path)
     _record_count_runs(history, ledger, stored_ledger_instance(ledger))
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         assert {kind for kind, _ in COUNT_RUNS.values()} <= set(HISTORY_ACTIVITY_KINDS)
         for kind, expected in (("purge", [PURGE_RUN]), ("forget", [FORGET_OPEN, FORGET_RUN])):
             reply = _list(dispatcher, kind=kind)
@@ -939,7 +940,7 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
 
     replace_ledger_instance(ledger)
     with NamiSyncService(ledger, history) as service:
-        run = _call(_dispatcher(TaskRegistry(service)), "read_history_run", {"run_token": FORGET_OPEN})["run"]
+        run = _call(_dispatcher(service), "read_history_run", {"run_token": FORGET_OPEN})["run"]
         assert run["ledger_membership"] == "earlier"
         assert run["unfinished"]["outcome"] == "unknown"
 
@@ -957,7 +958,7 @@ def _reset_replies(directory: Path) -> dict[str, object]:
                 raise OSError("disk gone")
             patch.setattr(HistoryObserver, "finalize", lost)
             unfinished = service.reset_database("ledger", lambda review: review.token)
-        reply = _list(_dispatcher(TaskRegistry(service)), kind="reset")
+        reply = _list(_dispatcher(service), kind="reset")
     runs = reply["page"]["runs"]
     assert [run["source_context"] for run in runs] == [
         str(result.reset.kept) for result in (unfinished, finished, no_ledger)
@@ -986,7 +987,7 @@ def _restored_replies(directory: Path) -> dict[str, object]:
             "recorded", "recorded", "partial"]
         assert unended.contract.state == "ready" and unended.history.problem == (
             "History could not record (OSError)")
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         restores = _list(dispatcher, kind="restore")
         assert restores == _list(dispatcher)
         tokens = [result.history.run for result in (unended, of_ledger, of_history)]
@@ -1016,7 +1017,7 @@ def _restored_replies(directory: Path) -> dict[str, object]:
     with NamiSyncService(ledger, history) as service:
         service.restore_database("history", of_history.restore.kept)
         service.restore_database("ledger", backups["ledger"])
-        beside_none = _list(_dispatcher(TaskRegistry(service)))
+        beside_none = _list(_dispatcher(service))
     assert [run["ledger_membership"] for run in beside_none["page"]["runs"]] == [
         "current", "unrecorded"]
     return {"list": restores, "items": items, "beside_none": beside_none}
@@ -1037,7 +1038,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
         notes = {WHOLE: "\U0001f30a" * HISTORY_NOTE_CHARACTERS, VERIFY_RUN: "\ufeffnote\ufeff"}
         for token, note in notes.items():
             assert service.save_history_note(token, None, note).note == note
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         replies = {
             "list": _list(dispatcher),
             "verify_list": _list(dispatcher, kind="verify"),
@@ -1058,7 +1059,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
     ledger, history = copy_released_pair(tmp_path / "released")
     assert upgrade_database_pair(ledger, history, create=True).contract.reason is None
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         released = _list(dispatcher)
         assert len(released["page"]["runs"]) == 15
         replies["released"] = {"list": released, "items": [
@@ -1077,7 +1078,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
         )
         _wait_terminal_snapshot(registry, run.task_id, run.session_id)
         _release_terminal(registry, run.task_id, run.session_id)
-        dispatcher = _dispatcher(registry)
+        dispatcher = _dispatcher(service, registry=registry)
         replies["comparison"] = {
             "list": _list(dispatcher, "comparison"),
             "detail": _call(dispatcher, "read_history_run", {"run_token": run.request_id}),
@@ -1088,7 +1089,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
     counted_ledger, counted_history = _databases(tmp_path / "counted")
     _record_count_runs(counted_history, counted_ledger, stored_ledger_instance(counted_ledger))
     with NamiSyncService(counted_ledger, counted_history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         replies["counted"] = {
             "list": _list(dispatcher),
             "purge_list": _list(dispatcher, kind="purge"),

@@ -42,6 +42,7 @@ from namisync.interfaces.task_lifecycle import (
     TaskLifecycle,
 )
 from namisync.interfaces.task_port import TaskLifecyclePort
+from namisync.interfaces.web.commands import CommandService
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.workflows import PLAN_KIND, LocationCandidate
 from namisync.workflows.views import (
@@ -450,7 +451,7 @@ def test_disc_b2_adapter_reduces_without_browser_before_shutdown_and_observer_re
         shell.task_id,
         LocationCandidate.literal(str(source)),
         LocationCandidate.literal(str(target)),
-        registry.read_setup_options(),
+        service.read_setup_options(),
         command_id="b" * 32,
         wire_intent=("start-plan", shell.task_id, str(source), str(target)),
     )
@@ -1316,28 +1317,14 @@ def test_lifecycle_retained_state_has_no_delivery_or_observer_resources() -> Non
     }
 
 
-def test_task_lifecycle_port_surface_is_exact() -> None:
+def test_command_service_surface_is_exact() -> None:
     assert {
         name
-        for name, value in TaskLifecyclePort.__dict__.items()
+        for name, value in CommandService.__dict__.items()
         if not name.startswith("_") and callable(value)
     } == {
-        "create_task_shell",
-        "close_task_shell",
-        "restore_tasks",
-        "close_restored_task",
-        "cancel_task_session",
-        "open_held_task",
-        "quiesce_queue",
-        "get_held_inventory",
-        "pause_task_session",
-        "resume_generation",
-        "resume_task_session",
-        "pause_all_task_sessions",
-        "resume_all_task_sessions",
-        "cancel_all_task_sessions",
-        "wait_task_settlement",
-        "local_blocker",
+        "remembered_locations",
+        "admit_location_candidate",
         "read_setup_options",
         "commit_setup_defaults",
         "prepare_setup_options",
@@ -1371,6 +1358,32 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "review_restore",
         "restore_database",
         "desktop_guidance",
+    }
+
+
+def test_task_lifecycle_port_surface_is_exact() -> None:
+    assert {
+        name
+        for name, value in TaskLifecyclePort.__dict__.items()
+        if not name.startswith("_") and callable(value)
+    } == {
+        "create_task_shell",
+        "close_task_shell",
+        "restore_tasks",
+        "close_restored_task",
+        "cancel_task_session",
+        "open_held_task",
+        "quiesce_queue",
+        "get_held_inventory",
+        "pause_task_session",
+        "resume_generation",
+        "resume_task_session",
+        "pause_all_task_sessions",
+        "resume_all_task_sessions",
+        "cancel_all_task_sessions",
+        "wait_task_settlement",
+        "local_blocker",
+        "read_setup_options",
         "start_task_setup_plan",
         "start_task_setup_inventory",
         "start_task_storage",

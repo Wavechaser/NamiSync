@@ -712,6 +712,7 @@ def test_br_g_32_start_plan_identity_refusal_precedes_handler_entry(
         commands=production_command_specs(
             picker=lambda: None,
             slots=Slots(),
+            service=object(),
             registry=Registry(),
             cosmetics=object(),
             shell_ready=lambda _generation: None,
@@ -932,6 +933,7 @@ def test_required_node_interactive_wrapper_is_bounded_single_attempt(tmp_path: P
     commands = production_command_specs(
         picker=lambda: None,
         slots=SimpleNamespace(),
+        service=object(),
         registry=SimpleNamespace(list_tasks=lambda: tasks),
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -949,6 +951,7 @@ def test_br_g_32_neutral_wrapper_cannot_authorize_a_test_command() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=SimpleNamespace(),
+        service=object(),
         registry=SimpleNamespace(),
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -1000,6 +1003,7 @@ def test_br_g_33_read_task_snapshot_returns_one_terminal_snapshot() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=SimpleNamespace(),
+        service=object(),
         registry=Registry(),
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -1048,6 +1052,7 @@ def test_task_close_crosses_production_dispatch_as_exact_echo() -> None:
         commands=production_command_specs(
             picker=lambda: None,
             slots=SimpleNamespace(),
+            service=object(),
             registry=Registry(),
             cosmetics=object(),
             shell_ready=lambda _generation: None,
@@ -1094,6 +1099,7 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
         commands=production_command_specs(
             picker=lambda: None,
             slots=SimpleNamespace(),
+            service=object(),
             registry=Registry(),
             cosmetics=object(),
             shell_ready=lambda _generation: None,
@@ -1128,6 +1134,7 @@ def test_br_g_33_read_task_snapshot_production_refusal_is_named_and_sanitized() 
         commands=production_command_specs(
             picker=lambda: None,
             slots=SimpleNamespace(),
+            service=object(),
             registry=Registry(),
             cosmetics=object(),
             shell_ready=lambda _generation: None,
@@ -1802,7 +1809,7 @@ def test_known_start_refusals_keep_the_shell_or_previous_comparison(tmp_path, mo
 
     def desktop(registry):
         return _bridge_dispatcher(document=_Document(), commands=production_command_specs(
-            picker=lambda: None, slots=slots, registry=registry, cosmetics=object(),
+            picker=lambda: None, slots=slots, service=service, registry=registry, cosmetics=object(),
             shell_ready=lambda _: None, readiness_echo=lambda *_: False,
         ))
 
@@ -1971,6 +1978,7 @@ def test_br_g_32_start_plan_receipt_binds_choice_ids_and_options(
     commands = production_command_specs(
         picker=lambda: None,
         slots=slots,
+        service=object(),
         registry=registry,
         cosmetics=object(),
         shell_ready=lambda _generation: None,

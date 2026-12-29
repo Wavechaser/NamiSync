@@ -171,7 +171,7 @@ def _invoke(spec, payload: object, *, context: object = OPEN_CONTEXT) -> object:
 def test_setup_defaults_commands_read_and_commit_only_explicit_fields() -> None:
     service = _Service()
     commands = production_command_specs(
-        picker=lambda: None, slots=_Slots(), registry=service,
+        picker=lambda: None, slots=_Slots(), service=service, registry=service,
         cosmetics=_Cosmetics(), shell_ready=lambda _generation: None,
         readiness_echo=lambda _generation, _challenge: False,
     )
@@ -193,7 +193,7 @@ def test_setup_defaults_commands_compose_through_real_registry_and_store(tmp_pat
     with service_module.NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         registry = TaskRegistry(service)
         commands = production_command_specs(
-            picker=lambda: None, slots=_Slots(), registry=registry,
+            picker=lambda: None, slots=_Slots(), service=service, registry=registry,
             cosmetics=_Cosmetics(), shell_ready=lambda _generation: None,
             readiness_echo=lambda _generation, _challenge: False,
         )
@@ -219,7 +219,7 @@ def test_setup_defaults_commands_compose_through_real_registry_and_store(tmp_pat
 def test_setup_defaults_commands_reject_invalid_patch_before_service(patch: object) -> None:
     service = _Service()
     commands = production_command_specs(
-        picker=lambda: None, slots=_Slots(), registry=service,
+        picker=lambda: None, slots=_Slots(), service=service, registry=service,
         cosmetics=_Cosmetics(), shell_ready=lambda _generation: None,
         readiness_echo=lambda _generation, _challenge: False,
     )
@@ -669,6 +669,7 @@ def _commands(*, picker=lambda: None, take_drop=None):
             picker=picker,
             take_drop=take_drop,
             slots=slots,
+            service=service,
             registry=service,
             cosmetics=_Cosmetics(),
             shell_ready=lambda _generation: None,
@@ -1159,6 +1160,7 @@ def test_m1_7_control_execution_refuses_malformed_registry_result(result) -> Non
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=registry,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -1264,6 +1266,7 @@ def test_bulk_control_command_refuses_malformed_registry_result(action, result) 
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=registry,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -1439,6 +1442,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
         "picker",
         "slots",
         "registry",
+        "service",
         "cosmetics",
         "shell_ready",
         "readiness_echo",
@@ -1463,6 +1467,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
     )
     assert signature.parameters["appearance_acknowledged"].default is None
     assert signature.parameters["cosmetics"].default is inspect.Parameter.empty
+    assert signature.parameters["service"].default is inspect.Parameter.empty
 
 
 def test_br_g_46_cosmetic_rows_use_only_the_typed_cosmetic_authority() -> None:
@@ -1488,6 +1493,7 @@ def test_br_g_46_cosmetic_rows_use_only_the_typed_cosmetic_authority() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=slots,
+        service=service,
         registry=service,
         cosmetics=cosmetics,
         shell_ready=lambda _generation: None,
@@ -1545,6 +1551,7 @@ def test_read_cosmetic_section_reports_only_an_exact_applied_revision() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -1581,6 +1588,7 @@ def test_br_g_46_replace_cosmetic_section_accepts_exact_v1_values(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=cosmetics,
         shell_ready=lambda _generation: None,
@@ -1849,6 +1857,7 @@ def test_br_g_46_cosmetic_rows_reject_invalid_authority_results(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=cosmetics,
         shell_ready=lambda _generation: None,
@@ -1903,6 +1912,7 @@ def test_br_g_46_cosmetic_rows_are_open_phase_only(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=cosmetics,
         shell_ready=lambda _generation: None,
@@ -1919,6 +1929,7 @@ def test_shell_ready_requires_its_exact_context_and_empty_payload() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda generation: acknowledgements.append(str(generation)),
@@ -1955,6 +1966,7 @@ def test_readiness_echo_requires_exact_context_and_challenge() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -1996,6 +2008,7 @@ def test_readiness_echo_refuses_non_boolean_callback_result() -> None:
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=_Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -2257,6 +2270,7 @@ def test_probe_recent_pairs_deduplicates_bounded_locations_and_projects_raw_stat
     commands = production_command_specs(
         picker=lambda: None,
         slots=slots,
+        service=service,
         registry=service,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -2366,6 +2380,7 @@ def test_br_g_32_ambiguous_picker_requires_opaque_fresh_continuation(
     commands = production_command_specs(
         picker=lambda: (candidate.path,),
         slots=slots,
+        service=service,
         registry=service,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -2704,7 +2719,8 @@ def test_br_g_32_synthetic_escape_projection_admits_combined_size_before_evictio
     commands = production_command_specs(
         picker=lambda: (candidate.path,),
         slots=slots,
-        registry=Service(),
+        registry=object(),
+        service=Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
         readiness_echo=lambda _generation, _challenge: False,
@@ -2779,7 +2795,8 @@ def test_br_g_32_folder_picker_refuses_invalid_slot_authority_results(
     commands = production_command_specs(
         picker=lambda: (r"C:\private",),
         slots=slots,
-        registry=_Service(),
+        registry=object(),
+        service=_Service(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
         readiness_echo=lambda _generation, _challenge: False,
@@ -2944,6 +2961,7 @@ def test_br_g_32_real_task_commands_use_domain_blind_scalar_signatures() -> None
     commands = production_command_specs(
         picker=lambda: None,
         slots=slots,
+        service=service,
         registry=registry,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3155,6 +3173,7 @@ def test_br_g_32_start_plan_replays_before_volatile_slots_are_resolved(
     commands = production_command_specs(
         picker=lambda: None,
         slots=slots,
+        service=service,
         registry=service,
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3274,6 +3293,7 @@ def test_terminal_session_release_refuses_mismatched_registry_result(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=InvalidRegistry(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3305,6 +3325,7 @@ def test_task_close_refuses_invalid_or_mismatched_registry_result(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=InvalidRegistry(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3380,6 +3401,7 @@ def test_br_g_33_read_task_snapshot_refuses_invalid_or_mismatched_registry_resul
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=InvalidRegistry(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3416,6 +3438,7 @@ def test_br_g_32_start_plan_maps_only_typed_service_refusals(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=RefusingService(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3445,6 +3468,7 @@ def test_br_g_32_start_plan_does_not_reclassify_incidental_value_error() -> None
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=BrokenService(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,
@@ -3486,6 +3510,7 @@ def test_br_g_32_start_plan_refuses_invalid_service_result_schema(
     commands = production_command_specs(
         picker=lambda: None,
         slots=_Slots(),
+        service=object(),
         registry=InvalidService(),
         cosmetics=_Cosmetics(),
         shell_ready=lambda _generation: None,

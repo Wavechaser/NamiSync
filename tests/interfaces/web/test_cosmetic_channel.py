@@ -44,6 +44,7 @@ def _commands(cosmetics: UiStateOwner):
     return production_command_specs(
         picker=lambda: None,
         slots=object(),  # type: ignore[arg-type]
+        service=object(),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         cosmetics=cosmetics,
         shell_ready=lambda _generation: None,

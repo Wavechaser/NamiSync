@@ -153,7 +153,7 @@ def composition(tmp_path, monkeypatch: pytest.MonkeyPatch):
         registry = _make_registry(service, snapshot_wait=0.1)
         opened.append((service, registry))
         started = _start(registry, source=str(source), target=str(target),
-                         options=registry.read_setup_options())
+                         options=service.read_setup_options())
         assert run.entered.wait(5)
         return dispatcher, service, registry, started
 
@@ -408,7 +408,7 @@ def test_new_run_on_the_same_task_starts_without_the_old_warning(tmp_path, notic
     registry = _make_registry(service, snapshot_wait=0.1)
     try:
         planned = _start(registry, source=str(source), target=str(target),
-                         options=registry.read_setup_options())
+                         options=service.read_setup_options())
         _wait_terminal(dispatcher, planned.session_id)
         plan = _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
         assert plan["terminal_result"]["audit"] == "degraded"

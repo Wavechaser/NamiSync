@@ -207,7 +207,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("spec", "host.bridge", "host.commands", "call", "CommandSpec", ["cmdspec"], "Validated payload goes to the command's handler once readiness admits the command's phase.")
     edge("task", "host.commands", "host.drain", "call", "TaskAuthority", ["snapshot"], "Task, review-window and drain commands land on the TaskRegistry.")
     edge("cos", "host.commands", "app.ui", "call", "cosmetic sections", ["uistate"], "read_cosmetic_section and replace_cosmetic_section, guarded by revision.")
-    edge("port", "host.drain", "app.service", "call", "TaskLifecyclePort", ["taskport"], "The only door from the desktop into application effects: starts, replacement, control, projections, reads and close.")
+    edge("port", "host.drain", "app.service", "call", "TaskLifecyclePort", ["taskport"], "The registry uses the service for task starts, replacement, control, projections, reads and close.")
     edge("drainout", "host.drain", "page.rail", "event", "snapshot v8", ["snapshot"], "The page reads current state and acknowledges the terminal revision after presentation.")
     edge("win", "host.review", "page.plan", "call", "256-row windows", ["visible"], "Plan and Inventory windows are server-derived slices of the visible sequence, with expected revisions.")
     edge("chan", "host.channel", "page.look", "event", "readiness · appearance", ["docchan"], "Host-to-page posts: the readiness challenge (v1) and OS appearance (v3).")
@@ -257,7 +257,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("irec", "mods.verifier", "db.recorder", "persist", "IntegrityRecorder", ["intrec"], "Conditional evidence: a row and its observed state, so stale observations cannot become claims.")
     edge("invrec", "wf.inventory", "db.recorder", "persist", "record_inventory", ["recorder"], "Inventory reconcile and visibility changes.")
     edge("read", "wf.review", "db.repo", "call", "ledger snapshots", ["snapshots"], "Execution evidence, inventory and mapping reads.")
-    edge("presets", "host.commands", "app.service", "call", "read · save · apply preset", ["presetsfile"], "Preset commands including reorder_presets reach the service through the desktop bridge. There is no CLI for presets yet.")
+    edge("presets", "host.commands", "app.service", "call", "CommandService", ["service", "presetsfile"], "Setup defaults, folder choices, Presets, History, settings and Data commands use the same service as the task registry. Presets are desktop only.")
     edge("wfpre", "app.service", "wf.presets", "call", "preset views · apply", ["presetsfile"], "The runtime owns admission and the store; applying a preset finds and admits its folders as the folder picker does.")
     edge("prestore", "wf.presets", "db.presets", "call", "PresetStore", ["presetsfile"], "Atomic reads and serialized changes.")
     edge("wp", "db.presets", "ext.presets", "persist", "atomic write · .bak", ["presetsfile"], "Every save keeps one .bak generation and a copy of any older version it rewrites.")
@@ -291,7 +291,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         ["post ≤ 64 KiB, ≤ 64 queued commands", "kinds: required | replaceable | command", "namisync.readiness.v1 {challenge: 32 hex}", "namisync.appearance.v5"])
     con("taskport", G2, "TaskLifecyclePort", "app.port", ["host.drain", "app.service"], "interfaces/task_port.py", "The narrow protocol the desktop adapter may call. It exposes no raw unsubscribe, dispatcher close, plan drop or rollback.",
         ["create_task_shell, close_task", "start_task_setup_plan | _setup_inventory | _comparison | _storage | _execution | _replacement …", "pause / resume / cancel_task_session, pause_all, resume_all, cancel_all", "get_plan_projection, read_task_execution_items …", "release_task_session"], ["tasklife"])
-    con("service", G2, "NamiSyncService", "app.service", ["cli.cli", "host.drain"], "interfaces/service.py", "The facade both adapters share, in primitive typed views.",
+    con("service", G2, "NamiSyncService", "app.service", ["cli.cli", "host.drain", "host.commands"], "interfaces/service.py", "The facade both adapters share, in primitive typed views.",
         ["start_plan, start_execution, start_inventory, start_verify …", "observe, wait, cancel, pause, resume, close_session", "list_history_page, get_history_items", "list_locations; review_ and commit_ for purge, forget, prune", "check_databases, backup_databases, restore_database", "close(timeout) → ShutdownView"])
     con("uistate", G2, "ui-state.json sections", "app.ui", ["host.commands"], "interfaces/ui_state.py", "Versioned full-section reads and guarded replacements for cosmetic state only.",
         ["schema 1, appearance value 1", "revision (process-local)", "disposition: applied | noop | conflict", "≤ 1 MiB, atomic write"], ["theme"])

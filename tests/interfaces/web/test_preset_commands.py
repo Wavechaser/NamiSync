@@ -62,10 +62,11 @@ class _Clock:
         return self.now
 
 
-def _specs(registry, slots, folder: Path | None = None):
+def _specs(service, slots, folder: Path | None = None, *, registry=None):
     return production_command_specs(
         picker=lambda: None if folder is None else [str(folder)],
         slots=slots,
+        service=service,
         registry=registry,
         cosmetics=object(),
         shell_ready=lambda _generation: None,
@@ -77,8 +78,8 @@ def _invoke(specs, name: str, payload: object) -> object:
     return specs[name].invoke(payload, context=OPEN)
 
 
-def _pick(registry, slots, folder: Path, purpose: str) -> str:
-    choice = _invoke(_specs(registry, slots, folder), "pick_folder", {"purpose": purpose})
+def _pick(service, slots, folder: Path, purpose: str) -> str:
+    choice = _invoke(_specs(service, slots, folder), "pick_folder", {"purpose": purpose})
     assert choice["state"] == "resolved", choice
     return choice["choice_id"]
 
@@ -91,10 +92,10 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
     slots = FolderSlotTable(clock=clock)
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         registry = TaskRegistry(service)
-        specs = _specs(registry, slots)
-        source_id = _pick(registry, slots, source, "source")
-        target_id = _pick(registry, slots, target, "target")
-        root_id = _pick(registry, slots, source, "inventory")
+        specs = _specs(service, slots, registry=registry)
+        source_id = _pick(service, slots, source, "source")
+        target_id = _pick(service, slots, target, "target")
+        root_id = _pick(service, slots, source, "inventory")
 
         saved_options = {**OPTIONS_PAYLOAD, "filters": ["*.tmp", "cache/"]}
         assert _invoke(specs, "save_preset", {
@@ -104,7 +105,7 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
         assert _invoke(specs, "save_preset", {
             "name": "mirror", "kind": "inventory", "root_id": root_id,
         })["reason"] == "name-taken"
-        root_id = _pick(registry, slots, tmp_path, "inventory")
+        root_id = _pick(service, slots, tmp_path, "inventory")
         assert _invoke(specs, "save_preset", {
             "name": "Archive", "kind": "inventory", "root_id": root_id,
         })["disposition"] == "saved"
@@ -208,14 +209,14 @@ def test_forged_expired_or_wrong_purpose_slots_are_refused_and_write_nothing(
     slots = FolderSlotTable(clock=clock)
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         registry = TaskRegistry(service)
-        specs = _specs(registry, slots)
+        specs = _specs(service, slots, registry=registry)
         presets = service._runtime.presets_path
-        root_id = _pick(registry, slots, folder, "inventory")
+        root_id = _pick(service, slots, folder, "inventory")
         assert _invoke(specs, "save_preset", {
             "name": "Kept", "kind": "inventory", "root_id": root_id,
         })["disposition"] == "saved"
         before = presets.read_bytes()
-        source_id = _pick(registry, slots, folder, "source")
+        source_id = _pick(service, slots, folder, "source")
 
         refused = (
             {"name": "Forged", "kind": "inventory", "root_id": "slot-" + "f" * 32},
@@ -384,7 +385,7 @@ def test_eighteen_applies_in_one_task_leave_another_tasks_create_working(presets
     }
     registry = _StartingRegistry(folders)
     slots = FolderSlotTable()
-    specs = _specs(registry, slots)
+    specs = _specs(registry, slots, registry=registry)
     source_id, _ = slots.store(LocationCandidate.literal("C:\\a\\source"), purpose="source")
     target_id, _ = slots.store(LocationCandidate.literal("C:\\a\\target"), purpose="target")
 
@@ -419,7 +420,7 @@ def test_a_create_names_its_one_lapsed_folder_choice(lapse: str, member: str) ->
     clock = _Clock()
     slots = FolderSlotTable(clock=clock)
     registry = _StartingRegistry({})
-    specs = _specs(registry, slots)
+    specs = _specs(registry, slots, registry=registry)
     other = "target" if member == "source" else "source"
     ids = {member: slots.store(LocationCandidate.literal("C:\\lapsing"), purpose=member)[0]}
     clock.now += 1.0
@@ -463,7 +464,7 @@ def test_a_replayed_create_survives_one_lapsed_choice(raced: bool) -> None:
     target_id, _ = slots.store(LocationCandidate.literal("C:\\t"), purpose="target")
     clock.now += 1_799.5  # the source choice has lapsed
 
-    assert _start_plan(_specs(registry, slots), source_id, target_id) == retained
+    assert _start_plan(_specs(registry, slots, registry=registry), source_id, target_id) == retained
     assert (registry.replays, registry.started) == (2 if raced else 1, [])
 
 
@@ -471,7 +472,7 @@ def test_a_create_with_both_choices_lapsed_or_an_inventory_root_stays_unnamed() 
     clock = _Clock()
     slots = FolderSlotTable(clock=clock)
     registry = _StartingRegistry({})
-    specs = _specs(registry, slots)
+    specs = _specs(registry, slots, registry=registry)
     source_id, _ = slots.store(LocationCandidate.literal("C:\\s"), purpose="source")
     target_id, _ = slots.store(LocationCandidate.literal("C:\\t"), purpose="target")
     root_id, _ = slots.store(LocationCandidate.literal("C:\\r"), purpose="inventory")

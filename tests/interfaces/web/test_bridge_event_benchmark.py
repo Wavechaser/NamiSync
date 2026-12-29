@@ -1413,6 +1413,7 @@ def _passing_evidence(benchmark):
     production = production_command_specs(
         picker=lambda: None,
         slots=object(),
+        service=object(),
         registry=object(),
         cosmetics=object(),
         shell_ready=lambda _generation: None,

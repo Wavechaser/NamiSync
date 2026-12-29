@@ -386,7 +386,7 @@ def test_repeated_busy_task_close_is_pending_without_duplicate_cancel_event(
             "5" * 32,
             source=str(source),
             target=str(target),
-            options=registry.read_setup_options(),
+            options=service.read_setup_options(),
         )
         assert entered.wait(1)
 
@@ -621,7 +621,7 @@ def test_failed_observer_reattaches_only_after_host_failure(tmp_path, monkeypatc
         registry = _make_registry(service, snapshot_wait=0.1)
         try:
             start = _start(registry, source=str(source), target=str(target),
-                           options=registry.read_setup_options())
+                           options=service.read_setup_options())
             task = registry._tasks[start.task_id]
             run.release.set()
             with task.condition:
@@ -733,7 +733,7 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
         assert dispatcher._subscriber_capacity == 64
 
         source, target = roots("overflow")
-        setup_options = registry.read_setup_options()
+        setup_options = service.read_setup_options()
         start_results = []
         start_errors = []
 
@@ -894,7 +894,7 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
                 f"{index + 1:032x}",
                 source=str(source),
                 target=str(target),
-                options=registry.read_setup_options(),
+                options=service.read_setup_options(),
             )
             starts.append(start)
 
@@ -1371,7 +1371,7 @@ def test_supported_long_inventory_paths_cross_production_window_and_detail_bridg
     service.detail = inventory_current_detail(rows[0])
     _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
-    commands = production_command_specs(picker=lambda: None, slots=SimpleNamespace(), registry=registry,
+    commands = production_command_specs(picker=lambda: None, slots=SimpleNamespace(), service=service, registry=registry,
         cosmetics=SimpleNamespace(), shell_ready=lambda _: None, readiness_echo=lambda *_: True)
     dispatcher = BridgeDispatcher(document=SimpleNamespace(require_trusted=lambda: None), commands=commands,
         admit=lambda _: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)))
@@ -2643,7 +2643,7 @@ def test_concurrent_setup_refusal_leaves_shell_ready_for_explicit_retry(tmp_path
         service.initialize_database_contracts()
         registry = _make_registry(service, snapshot_wait=0.1)
         shell = registry.create_task_shell("1" * 32)
-        options = registry.read_setup_options()
+        options = service.read_setup_options()
         entered, release = Event(), Event()
         claim = service._dispatcher._claim_admission_liability
 
@@ -2756,7 +2756,7 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
 
         # Execution: refused, and service and plan view both keep the selection in review.
         planned = _start(registry, next(ids), source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         finish(planned)
         with hold_maintenance_claims(ledger, history):
             with pytest.raises(TaskDatabaseMaintenanceError, match=refused):
@@ -2798,7 +2798,7 @@ def test_plan_reviewed_before_a_ledger_restore_is_refused_at_start_by_name(tmp_p
         clock = service._runtime.clock
         backup = backup_database_pair(ledger, history, clock=clock).backups[0].path
         planned = _start(registry, next(ids), source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         finish(planned)
         # A real restore, as another process runs it, while the plan waits in review.
         restored = restore_database_from_backup(ledger, history, "ledger", backup, clock=clock)

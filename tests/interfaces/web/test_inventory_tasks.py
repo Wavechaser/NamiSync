@@ -1442,7 +1442,7 @@ def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monk
             _wait_terminal_snapshot(registry, start.task_id, start.session_id)
             _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         finish(planned)
         with pytest.raises(TaskUnavailableError):
             registry.open_inventory_view(planned.task_id)
@@ -1544,7 +1544,7 @@ def test_execution_inventory_visibility_preserves_original_review(tmp_path, refr
             _wait_terminal_snapshot(registry, start.task_id, start.session_id)
             _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         finish(planned)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False, command_id="2" * 32,
@@ -1881,7 +1881,7 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
                 assert manual_state.items == {}
             _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         finish(planned)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False,

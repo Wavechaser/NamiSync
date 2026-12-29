@@ -187,7 +187,7 @@ def test_late_review_is_never_installed(tmp_path, monkeypatch, interrupt):
         saved, = store.read()
     with _desktop(tmp_path) as (service, registry, store), ThreadPoolExecutor(2) as pool:
         commands = production_command_specs(
-            picker=lambda: None, slots=SimpleNamespace(), registry=registry, cosmetics=SimpleNamespace(),
+            picker=lambda: None, slots=SimpleNamespace(), service=service, registry=registry, cosmetics=SimpleNamespace(),
             shell_ready=lambda _: None, readiness_echo=lambda *_: True,
         )
         bridge = BridgeDispatcher(document=SimpleNamespace(require_trusted=lambda: None), commands=commands,

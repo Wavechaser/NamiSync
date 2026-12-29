@@ -63,9 +63,9 @@ def desktop(tmp_path, monkeypatch):
     (tmp_path / "source" / "file").write_bytes(b"data")
     (tmp_path / "target").mkdir()
 
-    def start(registry, command="1"):
+    def start(service, registry, command="1"):
         return _start(registry, command * 32, source=str(tmp_path / "source"),
-                      target=str(tmp_path / "target"), options=registry.read_setup_options())
+                      target=str(tmp_path / "target"), options=service.read_setup_options())
 
     return start
 
@@ -88,7 +88,7 @@ def test_desktop_waits_for_cli_exit_or_cancels(tmp_path, desktop, cancel):
         assert peer.read() == "holding"
         with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
             registry = _make_registry(service, snapshot_wait=0.1)
-            start = desktop(registry)
+            start = desktop(service, registry)
             pending = _until(registry, start, "pending", True)
             assert pending["can_stop"] and not pending["can_resume"]
             assert registry.control_all_tasks("pause").held == 1
@@ -122,7 +122,7 @@ def test_cli_waits_for_desktop_release_or_cancels(tmp_path, monkeypatch, desktop
     monkeypatch.setattr(LocalWorkflowRuntime, "open_plan", hold)
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         registry = _make_registry(service, snapshot_wait=0.1)
-        first = desktop(registry)
+        first = desktop(service, registry)
         assert entered.wait(5)
         peer = Child(_CLI, str(tmp_path), mode)
         try:
@@ -134,7 +134,7 @@ def test_cli_waits_for_desktop_release_or_cancels(tmp_path, monkeypatch, desktop
                 }
             else:
                 assert "another NamiSync process" in peer.read()
-            local = desktop(registry, "2")
+            local = desktop(service, registry, "2")
             _until(registry, local, "pending", False)
             if mode == "cancel":
                 peer.process.stdin.close()

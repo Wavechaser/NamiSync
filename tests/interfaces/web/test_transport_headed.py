@@ -381,7 +381,7 @@ def test_lost_execute_reply_observes_the_one_saved_admission(tmp_path):
             document=SimpleNamespace(require_trusted=lambda: None),
             admit=lambda _: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)),
             commands=production_command_specs(
-                picker=lambda: None, slots=FolderSlotTable(), registry=registry,
+                picker=lambda: None, slots=FolderSlotTable(), service=service, registry=registry,
                 cosmetics=object(), shell_ready=lambda _generation: None,
                 readiness_echo=lambda _generation, _challenge: True,
             ),
@@ -461,7 +461,7 @@ def test_transport_gate_uses_shared_immutable_command_composition() -> None:
     gate = object()
     with headed_command_extension(host, lambda *_args: {"test_report": object()}):
         commands = host._production_commands(
-            picker=object(), slots=object(), registry=object(), cosmetics=object(), startup_gate=gate,
+            picker=object(), slots=object(), service=object(), registry=object(), cosmetics=object(), startup_gate=gate,
         )
         with pytest.raises(RuntimeError):
             host._bridge_dispatcher(object(), dict(commands), gate)

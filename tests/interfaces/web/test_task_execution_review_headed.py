@@ -282,7 +282,7 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
                 return None
 
         base_commands = production_command_specs(
-            picker=lambda: None, slots=FolderSlotTable(), registry=registry,
+            picker=lambda: None, slots=FolderSlotTable(), service=service, registry=registry,
             cosmetics=Cosmetics(), shell_ready=lambda _generation: None,
             readiness_echo=lambda _generation, _challenge: True,
         )
@@ -348,7 +348,7 @@ def test_execution_review_phase_uses_distinct_plan_and_run_identities_and_real_b
     started = SimpleNamespace(task_id="1" * 32, request_id="2" * 32, session_id="3" * 32)
     registry = SimpleNamespace(
         create_task_shell=lambda _command_id: SimpleNamespace(task_id=started.task_id),
-        read_setup_options=lambda: None,
+        _lifecycle=SimpleNamespace(read_setup_options=lambda: None),
         start_setup_plan=lambda *_args, **_kwargs: started,
         list_tasks=lambda: SimpleNamespace(tasks=(SimpleNamespace(
             task_id=started.task_id, session_released=True,

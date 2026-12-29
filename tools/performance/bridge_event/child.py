@@ -433,7 +433,7 @@ def _benchmark_specs(
             raise TypeError("benchmark start received unvalidated data")
         from namisync.workflows import LocationCandidate
 
-        options = registry.read_setup_options()
+        options = registry._lifecycle.read_setup_options()
         starts = []
         for index, (source, target) in enumerate(roots):
             shell = registry.create_task_shell(f"{index + 10_001:032x}")

@@ -1435,6 +1435,7 @@ def run_desktop(
             take_drop=drops.take,
             slots=slots,
             registry=registry,
+            service=service,
             cosmetics=cosmetics,
             startup_gate=startup_gate,
             readiness_echo=acknowledge_readiness,
@@ -1971,6 +1972,7 @@ def _production_commands(
     picker: object,
     slots: object,
     registry: object,
+    service: object,
     cosmetics: object,
     startup_gate: DesktopReadinessGate,
     take_drop: Callable[[str], str | None] | None = None,
@@ -1987,6 +1989,7 @@ def _production_commands(
         take_drop=take_drop,
         slots=slots,
         registry=registry,
+        service=service,
         cosmetics=cosmetics,
         shell_ready=startup_gate.acknowledge_shell,
         readiness_echo=(

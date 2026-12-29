@@ -35,9 +35,10 @@ from namisync.interfaces.web.bridge import (
     AdmissionGranted,
     BridgeDispatcher,
 )
-from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
+from namisync.interfaces.web.commands import CommandPayloadError
 from namisync.interfaces.web.drain import TaskRegistry
-from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
+from namisync.interfaces.web.host import _production_commands
+from namisync.interfaces.web.readiness import CommandPhase, DesktopReadinessGate, ReadinessContext
 from namisync.interfaces.web.slots import FolderSlotTable
 from namisync.workflows import (
     ForgetRefusal,
@@ -112,13 +113,13 @@ def _rows(ledger: Path) -> list[tuple]:
         return connection.execute("SELECT location_id, rel_path FROM inventory ORDER BY id").fetchall()
 
 
-def _dispatcher(registry, slots: FolderSlotTable | None = None) -> BridgeDispatcher:
+def _dispatcher(service, slots: FolderSlotTable | None = None) -> BridgeDispatcher:
     return BridgeDispatcher(
         document=SimpleNamespace(require_trusted=lambda: None),
-        commands=production_command_specs(
-            picker=lambda: None, slots=slots or FolderSlotTable(), registry=registry, cosmetics=object(),
-            shell_ready=lambda _generation: None,
-            readiness_echo=lambda _generation, _challenge: False,
+        commands=_production_commands(
+            picker=lambda: None, slots=slots or FolderSlotTable(),
+            service=service, registry=TaskRegistry(service), cosmetics=object(),
+            startup_gate=DesktopReadinessGate(lambda _seconds, _callback: lambda: None),
         ),
         admit=lambda _name: AdmissionGranted(OPEN),
     )
@@ -151,7 +152,7 @@ def test_location_search_matches_the_recorded_path_and_volume(tmp_path: Path) ->
                 (label, serial, location),
             )
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
 
         def ids(query: str) -> list[int]:
             result = _call(dispatcher, "list_locations", {"after": None, "query": query})
@@ -175,7 +176,7 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
     ids = [_location(ledger, f"Folder {index}") for index in range(33)]
     photos = _location(ledger, "Photos", None, present=3, acknowledged=2)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         first = _call(dispatcher, "list_locations", {"after": None})
         instance = first["page"]["ledger_instance"]
         assert instance == service.read_ledger_instance()
@@ -222,7 +223,7 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
 def test_restore_reusing_a_location_id_invalidates_counts_and_cursor(tmp_path: Path) -> None:
     service, ledger, _ = _open_pair(tmp_path)
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         location = _location(ledger, "Restored", present=3)
         assert _call(dispatcher, "backup_databases", {})["state"] == "done"
         [backup] = _backups(dispatcher, "ledger")
@@ -254,18 +255,17 @@ def test_ledger_replaced_during_location_read(tmp_path: Path, monkeypatch, comma
     ledger, history = _databases(tmp_path)
     location = _location(ledger, "Photos", present=1)
     with NamiSyncService(ledger, history) as service:
-        registry = TaskRegistry(service)
-        dispatcher = _dispatcher(registry)
+        dispatcher = _dispatcher(service)
         payload = {"after": None} if field == "page" else {
             "location_id": str(location), "ledger_instance": service.read_ledger_instance()}
-        read = getattr(registry, command)
+        read = getattr(service, command)
 
         def replace_during_read(*args, **kwargs):
             result = read(*args, **kwargs)
             replace_ledger_instance(ledger)
             return result
 
-        monkeypatch.setattr(registry, command, replace_during_read)
+        monkeypatch.setattr(service, command, replace_during_read)
         assert _call(dispatcher, command, payload) == {"state": "replaced", "reason": None, field: None}
 
 
@@ -274,7 +274,7 @@ def test_purge_and_forget_commit_only_what_was_reviewed(tmp_path: Path) -> None:
     photos = _location(ledger, "Photos", present=3, acknowledged=2)
     music = _location(ledger, "Music", present=1, acknowledged=1)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         purge = _on(dispatcher, "review_purge", photos)["review"]
         forget = _on(dispatcher, "review_forget", photos)["review"]
         assert purge == {
@@ -321,13 +321,13 @@ def test_a_token_reviewed_in_another_ledger_deletes_nothing(tmp_path: Path) -> N
     ledger, history = _databases(tmp_path)
     photos = _location(ledger, "Photos", present=1, acknowledged=1)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         tokens = {kind: _on(dispatcher, f"review_{kind}", photos)["review"]["token"]
                   for kind in ("purge", "forget")}
     replace_ledger_instance(ledger)  # a restore: the same rows and ids, another ledger
     before = _rows(ledger)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         for kind, token in tokens.items():
             assert _on(dispatcher, f"commit_{kind}", photos, token=token)["refusal"] == "changed"
     assert _rows(ledger) == before
@@ -341,20 +341,20 @@ def test_a_location_an_open_task_uses_names_that_task(tmp_path: Path) -> None:
     assert main(["inventory", str(source), "--database", str(ledger), "--history-database", str(history)],
                 stdin=io.StringIO(), stdout=io.StringIO(), stderr=io.StringIO()) == EXIT_SUCCESS
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
-        shell = service.create_task_shell("c" * 32, lambda _task_id: None)
-        started = service.start_task_setup_plan(
-            shell.task_id, LocationCandidate.literal(str(source)), LocationCandidate.literal(str(target)),
-            service.read_setup_options(), command_id="d" * 32,
-            signature=("start-plan", shell.task_id), delivery_factory=lambda _task: (lambda _u: None),
+        dispatcher = _dispatcher(service)
+        started = _start(
+            dispatcher, "start_plan",
+            source_id=_choose(dispatcher, "source", {"kind": "literal_path", "path": str(source)})["choice_id"],
+            target_id=_choose(dispatcher, "target", {"kind": "literal_path", "path": str(target)})["choice_id"],
         )
-        assert service.wait(started.start.session_id).state == "completed"
+        assert service.wait(started["session_id"]).state == "completed"
+        task_id = started["task_id"]
         [row] = _call(dispatcher, "list_locations", {"after": None})["page"]["locations"]
         location = int(row["location_id"])
         for kind in ("purge", "forget"):
             token = _on(dispatcher, f"review_{kind}", location)["review"]["token"]
             assert _on(dispatcher, f"commit_{kind}", location, token=token) == {
-                "state": "refused", "refusal": "tasks", "task_ids": [shell.task_id],
+                "state": "refused", "refusal": "tasks", "task_ids": [task_id],
                 "other_tasks": 0, "result": None,
             }
         # A plan stops no check or backup, and a ledger restore, which it does stop, names it.
@@ -362,7 +362,7 @@ def test_a_location_an_open_task_uses_names_that_task(tmp_path: Path) -> None:
         assert _call(dispatcher, "backup_databases", {})["state"] == "done"
         [name] = _backups(dispatcher, "ledger")
         assert _restore(dispatcher, "ledger", name) == {
-            "state": "refused", "reason": "tasks", "task_ids": [shell.task_id], "other_tasks": 0,
+            "state": "refused", "reason": "tasks", "task_ids": [task_id], "other_tasks": 0,
             "guidance": [{"command": False, "text": "1 open task(s) in this window use the ledger. "
                           "Close them, then restore again."}],
             "kept": None, "history": None,
@@ -374,7 +374,7 @@ def test_a_location_an_open_task_uses_names_that_task(tmp_path: Path) -> None:
             assert monotonic() < deadline, "the plan did not finish"
             sleep(0.01)
         refused = _restore(dispatcher, "ledger", name)
-        assert (refused["reason"], refused["task_ids"], refused["other_tasks"]) == ("tasks", [shell.task_id], 1)
+        assert (refused["reason"], refused["task_ids"], refused["other_tasks"]) == ("tasks", [task_id], 1)
 
 
 def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path: Path) -> None:
@@ -399,7 +399,7 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
               "at": "2026-11-25T01:02:03.456789+00:00", "size": 3, "shell_id": ANY, "deletion": None}]},
     ]}
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         # Both databases open, and another session's shared claim held.
         assert _call(dispatcher, "list_locations", {"after": None})["state"] == "listed"
         with acquire_database_claim(ledger, exclusive=False):
@@ -430,7 +430,7 @@ def test_a_folder_that_cannot_be_listed_is_unavailable_never_clean(
         return scandir(path)
 
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         monkeypatch.setattr(maintenance.os, "scandir", denied)
         listed = _call(dispatcher, "list_database_leftovers", {})["databases"]
         monkeypatch.undo()
@@ -467,7 +467,7 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
     from namisync.db import settings
     service, ledger, history = _open_pair(tmp_path)
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         _location(ledger, "Before")
         assert _call(dispatcher, "check_databases", {}) == {"state": "checked", "databases": [
             {"role": role, "state": "ok", "guidance": []} for role in ("ledger", "history")]}
@@ -516,7 +516,7 @@ def test_reset_archive_restores_only_by_exact_listed_name(tmp_path, role):
     ledger, history = _databases(tmp_path)
     with NamiSyncService(ledger, history) as service:
         archive = service.reset_database(role, lambda review: review.token).reset.kept
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         files = _call(dispatcher, "list_database_leftovers", {})["databases"][int(role == "history")]
         [row] = files["backups"]
         assert row["archive"] is True
@@ -533,7 +533,7 @@ def test_reset_archive_restores_only_by_exact_listed_name(tmp_path, role):
 def test_prune_days_preserve_the_other_windows_edit(tmp_path):
     ledger, history = _databases(tmp_path)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         assert _call(dispatcher, "read_prune_days", {})["changes_days"] == 365
         service.save_changed_settings(SemanticSettingsPatchView(), changes_days=90)
         assert _call(dispatcher, "save_prune_days", {"all_details_days": 20}) == {
@@ -554,7 +554,7 @@ def test_auto_prune_requires_completion_and_the_same_saved_pair(tmp_path, monkey
     if change not in ("empty", "empty-save"):
         seed_prunable_run(history)
     with NamiSyncService(ledger, history) as first, NamiSyncService(ledger, history) as second:
-        dispatcher = _dispatcher(TaskRegistry(first))
+        dispatcher = _dispatcher(first)
         days = _call(dispatcher, "read_prune_days", {})
         review = _call(dispatcher, "review_prune", days)["review"]
         assert not first.read_settings().auto_prune
@@ -606,7 +606,7 @@ def test_prune_guidance_for_unusable_settings(tmp_path):
     ledger, history = _databases(tmp_path)
     seed_prunable_run(history)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         days = _call(dispatcher, "read_prune_days", {})
         token = _call(dispatcher, "review_prune", days)["review"]["token"]
         (tmp_path / "settings.json").write_text("{", encoding="utf-8")
@@ -621,7 +621,7 @@ def test_prune_guidance_for_a_damaged_run(tmp_path):
     ledger, history = _databases(tmp_path)
     seed_prunable_run(history)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         days = _call(dispatcher, "read_prune_days", {})
         token = _call(dispatcher, "review_prune", days)["review"]["token"]
         with closing(sqlite3.connect(history)) as db, db:
@@ -660,7 +660,7 @@ def test_prune_uses_saved_days_and_rechecks_history(tmp_path):
     ledger, history = _databases(tmp_path)
     seed_prunable_run(history)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         days = _call(dispatcher, "read_prune_days", {})
         review = _call(dispatcher, "review_prune", days)["review"]
         assert review["stage_one"] == {"items": 1, "runs": 1}
@@ -682,7 +682,7 @@ def test_prune_uses_saved_days_and_rechecks_history(tmp_path):
 def test_delete_rechecks_the_selected_backup_under_its_claim(tmp_path: Path) -> None:
     service, ledger, history = _open_pair(tmp_path)
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         service.backup_databases()
         source = _backups(dispatcher, "ledger")[0]
         kept = _restore(dispatcher, "ledger", source)["kept"]
@@ -731,7 +731,7 @@ def test_temporary_deletion_refreshes_after_denial_and_removes_only_one_file(tmp
     for path in (target, journal, neighbor):
         path.write_bytes(b"test")
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
 
         def listed():
             files = _call(dispatcher, "list_database_leftovers", {})["databases"][1]
@@ -752,7 +752,7 @@ def test_temporary_deletion_refreshes_after_denial_and_removes_only_one_file(tmp
 def test_a_restore_opens_only_what_the_listing_names(tmp_path: Path) -> None:
     service, ledger, history = _open_pair(tmp_path / "data")
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         _call(dispatcher, "backup_databases", {})
         [ours], [theirs] = _backups(dispatcher, "ledger"), _backups(dispatcher, "history")
         real = ledger.with_name(ours).read_bytes()
@@ -782,7 +782,7 @@ def test_a_restore_opens_only_what_the_listing_names(tmp_path: Path) -> None:
 def test_each_unusable_backup_is_refused_with_restores_own_reason(tmp_path: Path) -> None:
     service, ledger, history = _open_pair(tmp_path)
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         _call(dispatcher, "backup_databases", {})
         [ours], [theirs] = _backups(dispatcher, "ledger"), _backups(dispatcher, "history")
         ours, theirs = (ledger.with_name(name).read_bytes() for name in (ours, theirs))
@@ -807,7 +807,7 @@ def test_each_unusable_backup_is_refused_with_restores_own_reason(tmp_path: Path
 def test_a_database_that_fails_its_check_gets_its_restore_as_a_command(tmp_path: Path) -> None:
     service, ledger, history = _open_pair(tmp_path / "it's \u202e here")
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         _call(dispatcher, "backup_databases", {})
         [name] = _backups(dispatcher, "ledger")
         with closing(sqlite3.connect(ledger, isolation_level=None)) as connection:
@@ -865,7 +865,7 @@ def test_an_id_of_the_replaced_ledger_reaches_no_folder_and_no_start(tmp_path: P
                     stdin=io.StringIO(), stdout=io.StringIO(), stderr=io.StringIO()) == EXIT_SUCCESS
 
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
 
         def recent_target() -> dict[str, object]:
             [target] = _call(dispatcher, "read_setup", {"task_id": None})["recents"]["targets"]
@@ -936,7 +936,7 @@ def test_a_drive_chosen_for_a_remembered_folder_keeps_its_ledger(tmp_path: Path)
                                (binding.volume_id.serial, binding.volume_id.fs_type))
         runtime._mounted_volume_resolver = TwoDrives()
         slots = FolderSlotTable()
-        dispatcher = _dispatcher(TaskRegistry(service), slots)
+        dispatcher = _dispatcher(service, slots)
         _call(dispatcher, "backup_databases", {})
         [backup] = _backups(dispatcher, "ledger")
         instance = service.remembered_locations().ledger_instance
@@ -999,7 +999,7 @@ def test_a_folder_that_could_not_be_listed_names_no_file_to_remove(
 ) -> None:
     service, _ledger, _history = _open_pair(tmp_path)
     with service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         real = rotate_backups
 
         def rotate(path, **options):
@@ -1073,7 +1073,7 @@ def test_data_reports_damage_found_after_schema_admission(tmp_path: Path) -> Non
         with pytest.raises(sqlite3.DatabaseError) as error:
             service.list_locations()
         assert error.value.sqlite_errorcode & 0xff == sqlite3.SQLITE_CORRUPT
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         assert _call(dispatcher, "list_locations", {"after": None}) == {
             "state": "unreadable", "reason": "damaged", "page": None}
 
@@ -1271,7 +1271,7 @@ def test_a_listing_never_refuses_this_windows_own_action(
 
     monkeypatch.setattr(maintenance, "find_database_leftovers", slow)
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         token = _on(dispatcher, f"review_{action}", photos)["review"]["token"]
         files = Thread(target=lambda: _call(dispatcher, "list_database_leftovers", {}))
         files.start()
@@ -1299,7 +1299,7 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
     (tmp_path / "ledger.db.backup-v5-20261219T010203456789Z").write_bytes(b"xxx")
     unsound = _open_pair(tmp_path / "unsound")
     with unsound[0] as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         _call(dispatcher, "backup_databases", {})
         with closing(sqlite3.connect(unsound[1], isolation_level=None)) as connection:
             connection.execute("PRAGMA foreign_keys = OFF")
@@ -1312,7 +1312,7 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
             "backupGone": _restore(dispatcher, "ledger", BACKUP),
         }
     with NamiSyncService(ledger, history) as service:
-        dispatcher = _dispatcher(TaskRegistry(service))
+        dispatcher = _dispatcher(service)
         first = _call(dispatcher, "list_locations", {"after": None})
         instance = first["page"]["ledger_instance"]
         replies = {

@@ -64,7 +64,7 @@ class _Window:
         self.bridge = BridgeDispatcher(
             document=SimpleNamespace(require_trusted=lambda: None),
             commands=production_command_specs(
-                picker=lambda: None, slots=FolderSlotTable(), registry=self.registry,
+                picker=lambda: None, slots=FolderSlotTable(), service=self.service, registry=self.registry,
                 cosmetics=object(), shell_ready=lambda _generation: None,
                 readiness_echo=lambda _generation, _challenge: False,
             ),

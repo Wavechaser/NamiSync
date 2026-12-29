@@ -6,10 +6,8 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import date, datetime
 from typing import Protocol
 
-from namisync.interfaces.database_guidance import DesktopGuidance
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 
 from namisync.workflows import (
@@ -22,16 +20,6 @@ from namisync.workflows import (
     INVENTORY_KIND,
     PLAN_KIND,
     ExecutionEvidenceWindow,
-    ForgetResultView,
-    ForgetReviewView,
-    HistoryItemPageView,
-    HistoryNoteSaveView,
-    HistoryRunPageView,
-    HistoryRunSummaryView,
-    LedgerLocationPageView,
-    LocationCountsView,
-    PurgeResultView,
-    PurgeReviewView,
     RetainedExecutionItemWindow,
     RetainedExecutionSummary,
     RetainedIntegrityItemWindow,
@@ -42,26 +30,10 @@ from namisync.workflows import (
     InventoryDetails,
     RetainedInventoryIntegrity,
 )
-from namisync.workflows.database_maintenance import (
-    DatabaseLeftoverListing,
-    DatabasePairBackup,
-    DatabasePairCheck,
-    DatabasePairRestore,
-    RestoreReview,
-)
 from namisync.workflows.inventory import LocationCandidate, PresetLocationAdmission
-from namisync.workflows.presets import (
-    PresetApplicationView,
-    PresetChangeView,
-    PresetProbeView,
-    PresetsView,
-)
-from namisync.workflows.runtime import InventoryChecksums, PruneRefused, PruneResult, PruneReview
+from namisync.workflows.runtime import InventoryChecksums
 from namisync.workflows.views import (
     PhaseResultView,
-    SavedSettingsView,
-    SettingsSaveView,
-    SemanticSettingsPatchView,
     SessionEventView,
     SessionRecordView,
     SetupOptionsView,
@@ -683,111 +655,6 @@ class TaskLifecyclePort(Protocol):
     def cancel_task_session(self, task_id: str, session_id: str) -> object: ...
 
     def read_setup_options(self) -> SetupOptionsView: ...
-
-    def commit_setup_defaults(self, patch: SemanticSettingsPatchView) -> SetupOptionsView: ...
-
-    def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView: ...
-
-    def read_presets(self) -> PresetsView: ...
-
-    def probe_presets(self) -> PresetProbeView: ...
-
-    def save_sync_preset(
-        self,
-        name: str,
-        source: LocationCandidate,
-        target: LocationCandidate,
-        options: SetupOptionsView,
-    ) -> PresetChangeView: ...
-
-    def save_inventory_preset(
-        self, name: str, root: LocationCandidate,
-    ) -> PresetChangeView: ...
-
-    def rename_preset(self, name: str, new_name: str) -> PresetChangeView: ...
-
-    def delete_preset(self, name: str) -> PresetChangeView: ...
-
-    def reorder_presets(
-        self, kind: str, names: tuple[str, ...], from_index: int, to_index: int,
-    ) -> PresetChangeView: ...
-
-    def recover_presets(self) -> PresetChangeView: ...
-
-    def apply_preset(self, name: str) -> PresetApplicationView: ...
-
-    def list_history_page(
-        self,
-        limit: int,
-        *,
-        activity_kind: str | tuple[str, ...] | None,
-        since: datetime | None,
-        until: datetime | None,
-        after: str | None,
-    ) -> HistoryRunPageView: ...
-
-    def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...
-
-    def get_history_items(
-        self,
-        run_token: str,
-        *,
-        after_order: int,
-        through_order: int | None,
-        removed_item_count: int | None,
-        limit: int,
-    ) -> HistoryItemPageView: ...
-
-    def save_history_note(
-        self, run_token: str, expected: str | None, note: str | None,
-    ) -> HistoryNoteSaveView: ...
-
-    def read_ledger_instance(self) -> str: ...
-
-    def require_ledger_instance(self, expected: str) -> None: ...
-
-    def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
-
-    def read_location_counts(self, location_id: int) -> LocationCountsView | None: ...
-
-    def review_forget(self, location_id: int) -> ForgetReviewView | None: ...
-
-    def commit_forget(self, location_id: int, token: str) -> ForgetResultView: ...
-
-    def read_settings(self) -> SavedSettingsView: ...
-
-    def save_changed_settings(
-        self, patch: SemanticSettingsPatchView, *,
-        all_details_days: int | None = None, changes_days: int | None = None,
-    ) -> SettingsSaveView: ...
-
-    def review_prune(self, *, all_details_days: int, changes_days: int) -> PruneReview: ...
-
-    def commit_prune(self, token: str, *, enable: tuple[int, int] | None = None) -> PruneResult: ...
-
-    def disable_auto_prune(self) -> SavedSettingsView: ...
-
-    def prune_status(self) -> tuple[bool, PruneRefused | None, tuple[date, int] | None]: ...
-
-    def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
-
-    def commit_purge(self, location_id: int, token: str) -> PurgeResultView: ...
-
-    def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]: ...
-
-    def check_databases(self) -> DatabasePairCheck: ...
-
-    def backup_databases(self) -> DatabasePairBackup: ...
-
-    def delete_database_file(self, role: str, token: str) -> str: ...
-
-    def review_restore(self, role: str, backup: str) -> RestoreReview: ...
-
-    def restore_database(
-        self, role: str, backup: str, *, listed: bool,
-    ) -> DatabasePairRestore: ...
-
-    def desktop_guidance(self) -> DesktopGuidance: ...
 
     def start_task_setup_plan(
         self,

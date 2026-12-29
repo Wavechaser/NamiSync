@@ -315,12 +315,8 @@ class FolderSlotAuthority(Protocol):
     ): ...
 
 
-class TaskAuthority(Protocol):
-    def shell_paths(self, view, task_id, request_id, expected_revision, node_id) -> dict[str, ShellPath]: ...
-
-    def create_task_shell(self, command_id: str) -> TaskShellView: ...
-
-    def list_tasks(self) -> TaskListView: ...
+class CommandService(Protocol):
+    """Operations the desktop can request without task custody."""
 
     def read_setup_options(self) -> SetupOptionsView: ...
 
@@ -425,6 +421,14 @@ class TaskAuthority(Protocol):
     ) -> DatabasePairRestore: ...
 
     def desktop_guidance(self) -> DesktopGuidance: ...
+
+
+class TaskAuthority(Protocol):
+    def shell_paths(self, view, task_id, request_id, expected_revision, node_id) -> dict[str, ShellPath]: ...
+
+    def create_task_shell(self, command_id: str) -> TaskShellView: ...
+
+    def list_tasks(self) -> TaskListView: ...
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
@@ -1023,6 +1027,7 @@ def production_command_specs(
     picker: FolderPicker,
     slots: FolderSlotAuthority,
     registry: TaskAuthority,
+    service: CommandService,
     cosmetics: CosmeticStateAuthority,
     shell_ready: Callable[[int], None],
     readiness_echo: Callable[[int, str], bool],
@@ -1114,7 +1119,7 @@ def production_command_specs(
         return _admit_location_choice(
             payload.purpose,
             LocationCandidate.literal(selected[0]),
-            registry,
+            service,
             slots, shell_rows,
             allow_continuation=True,
         )
@@ -1124,7 +1129,7 @@ def production_command_specs(
             raise TypeError("admit_location received an unvalidated payload")
         if payload.candidate is not None:
             return _admit_location_choice(
-                payload.purpose, payload.candidate, registry, slots, shell_rows
+                payload.purpose, payload.candidate, service, slots, shell_rows
             )
         assert payload.continuation_id is not None
         assert payload.mount_index is not None
@@ -1143,7 +1148,7 @@ def production_command_specs(
                 candidate.location_id, selected_mount=selected_mount,
                 ledger_instance=candidate.ledger_instance,
             )
-        fresh = _admit_candidate(registry, selected)
+        fresh = _admit_candidate(service, selected)
         if type(fresh) is not LocationCandidateResult:
             raise RuntimeError("location service returned invalid data")
         changed = (
@@ -1170,13 +1175,13 @@ def production_command_specs(
         ):
             return _changed_location_choice(payload.purpose, fresh)
         return _admit_location_choice(
-            payload.purpose, selected, registry, slots, shell_rows, admitted=fresh
+            payload.purpose, selected, service, slots, shell_rows, admitted=fresh
         )
 
     def probe_recent_pairs(payload: object) -> object:
         if payload is not None:
             raise TypeError("probe_recent_pairs received an unvalidated payload")
-        recents = registry.remembered_locations()
+        recents = service.remembered_locations()
         if type(recents) is not RememberedLocations:
             raise RuntimeError("location service returned invalid recents")
         states: dict[int, str] = {}
@@ -1185,7 +1190,7 @@ def production_command_specs(
             for location in (pair.source, pair.target):
                 if location.location_id in states:
                     continue
-                result = _admit_candidate(registry, LocationCandidate.remembered(
+                result = _admit_candidate(service, LocationCandidate.remembered(
                     location.location_id, ledger_instance=recents.ledger_instance,
                 ))
                 if type(result) is not LocationCandidateResult:
@@ -1206,7 +1211,7 @@ def production_command_specs(
         if type(payload) is not _PrepareSetupPayload:
             raise TypeError("prepare_setup received an unvalidated payload")
         try:
-            result = registry.prepare_setup_options(payload.options)
+            result = service.prepare_setup_options(payload.options)
         except (TypeError, ValueError) as error:
             raise PlanningRefusedError("Setup options were refused") from error
         return _setup_options_to_wire(result)
@@ -1221,13 +1226,13 @@ def production_command_specs(
                 None,
                 None,
                 None,
-                registry.read_setup_options(),
+                service.read_setup_options(),
             )
             return {
                 "task_id": None,
                 "snapshot": _setup_snapshot_to_wire(snapshot),
                 "recents": _remembered_locations_to_wire(
-                    registry.remembered_locations(), shell_rows
+                    service.remembered_locations(), shell_rows
                 ),
             }
         return {
@@ -1241,22 +1246,22 @@ def production_command_specs(
     def read_setup_defaults(payload: object) -> object:
         if payload is not None:
             raise TypeError("read_setup_defaults received an unvalidated payload")
-        return _setup_options_to_wire(registry.read_setup_options())
+        return _setup_options_to_wire(service.read_setup_options())
 
     def commit_setup_defaults(payload: object) -> object:
         if type(payload) is not SemanticSettingsPatchView:
             raise TypeError("commit_setup_defaults received an unvalidated payload")
-        return _setup_options_to_wire(registry.commit_setup_defaults(payload))
+        return _setup_options_to_wire(service.commit_setup_defaults(payload))
 
     def read_presets(payload: object) -> object:
         if payload is not None:
             raise TypeError("read_presets received an unvalidated payload")
-        return _presets_to_wire(registry.read_presets(), shell_rows)
+        return _presets_to_wire(service.read_presets(), shell_rows)
 
     def probe_presets(payload: object) -> object:
         if payload is not None:
             raise TypeError("probe_presets received an unvalidated payload")
-        return _preset_probe_to_wire(registry.probe_presets())
+        return _preset_probe_to_wire(service.probe_presets())
 
     def save_preset(payload: object) -> object:
         if type(payload) is not _SavePresetPayload:
@@ -1268,39 +1273,39 @@ def production_command_specs(
             assert payload.options is not None
             source, target = slots.resolve_pair(payload.source_id, payload.target_id)
             with _lapsed_choices(source=source, target=target):
-                result = registry.save_sync_preset(
+                result = service.save_sync_preset(
                     payload.name, source, target, payload.options,
                 )
         else:
             assert payload.root_id is not None
             root = slots.resolve(payload.root_id, purpose="inventory")
             with _lapsed_choices(inventory=root):
-                result = registry.save_inventory_preset(payload.name, root)
+                result = service.save_inventory_preset(payload.name, root)
         return _preset_change_to_wire(result)
 
     def rename_preset(payload: object) -> object:
         if type(payload) is not _RenamePresetPayload:
             raise TypeError("rename_preset received an unvalidated payload")
         return _preset_change_to_wire(
-            registry.rename_preset(payload.name, payload.new_name)
+            service.rename_preset(payload.name, payload.new_name)
         )
 
     def delete_preset(payload: object) -> object:
         if type(payload) is not _PresetNamePayload:
             raise TypeError("delete_preset received an unvalidated payload")
-        return _preset_change_to_wire(registry.delete_preset(payload.name))
+        return _preset_change_to_wire(service.delete_preset(payload.name))
 
     def reorder_presets(payload: object) -> object:
         if type(payload) is not _ReorderPresetsPayload:
             raise TypeError("reorder_presets received an unvalidated payload")
-        return _preset_change_to_wire(registry.reorder_presets(
+        return _preset_change_to_wire(service.reorder_presets(
             payload.kind, payload.names, payload.from_index, payload.to_index,
         ))
 
     def recover_presets(payload: object) -> object:
         if payload is not None:
             raise TypeError("recover_presets received an unvalidated payload")
-        return _preset_change_to_wire(registry.recover_presets())
+        return _preset_change_to_wire(service.recover_presets())
 
     def saved_choice(
         purpose: str, admission: PresetLocationAdmission | None, shown: str | None = None,
@@ -1318,7 +1323,7 @@ def production_command_specs(
             # admission's own: only a resolved one, which names the saved
             # volume, becomes a folder slot, and never a continuation.
             wire = _admit_location_choice(
-                purpose, fresh.candidate, registry, slots, shell_rows, admitted=fresh,
+                purpose, fresh.candidate, service, slots, shell_rows, admitted=fresh,
             )
             return wire if wire["display"] is not None else {**wire, "display": shown}
         return {
@@ -1353,7 +1358,7 @@ def production_command_specs(
     def apply_preset(payload: object) -> object:
         if type(payload) is not _PresetNamePayload:
             raise TypeError("apply_preset received an unvalidated payload")
-        result = registry.apply_preset(payload.name)
+        result = service.apply_preset(payload.name)
         if type(result) is not PresetApplicationView:
             raise RuntimeError("presets service returned invalid data")
         result.__post_init__()
@@ -1380,7 +1385,7 @@ def production_command_specs(
 
         def read() -> tuple[str, object]:
             try:
-                page = registry.list_history_page(
+                page = service.list_history_page(
                     _HISTORY_RUN_PAGE_SIZE,
                     activity_kind=payload.activity_kind,
                     since=payload.since,
@@ -1403,7 +1408,7 @@ def production_command_specs(
 
         def read() -> tuple[str, object]:
             try:
-                run = registry.get_history_summary(payload.run_token)
+                run = service.get_history_summary(payload.run_token)
             except KeyError:
                 return "unknown-run", None
             if type(run) is not HistoryRunSummaryView:
@@ -1420,7 +1425,7 @@ def production_command_specs(
 
         def read() -> tuple[str, object]:
             try:
-                page = registry.get_history_items(
+                page = service.get_history_items(
                     payload.run_token,
                     after_order=payload.after_order,
                     through_order=held,
@@ -1438,7 +1443,7 @@ def production_command_specs(
                 # ending the traversal on it.
                 if held is not None:
                     try:
-                        now = registry.get_history_items(
+                        now = service.get_history_items(
                             payload.run_token, after_order=0, through_order=None,
                             removed_item_count=None, limit=1,
                         )
@@ -1469,7 +1474,7 @@ def production_command_specs(
     def save_history_note(payload: object) -> object:
         if type(payload) is not _SaveHistoryNotePayload:
             raise TypeError("save_history_note received an unvalidated payload")
-        saved = registry.save_history_note(
+        saved = service.save_history_note(
             payload.run_token, payload.expected_note, payload.note,
         )
         if type(saved) is not HistoryNoteSaveView:
@@ -1491,10 +1496,10 @@ def production_command_specs(
             raise TypeError("list_locations received an unvalidated payload")
 
         def read() -> tuple[str, object]:
-            instance = payload.ledger_instance or registry.read_ledger_instance()
-            page = registry.list_locations(after=payload.after, query=payload.query)
+            instance = payload.ledger_instance or service.read_ledger_instance()
+            page = service.list_locations(after=payload.after, query=payload.query)
             try:
-                registry.require_ledger_instance(instance)
+                service.require_ledger_instance(instance)
             except RememberedLocationReplaced:
                 return "replaced", None
             if type(page) is not LedgerLocationPageView:
@@ -1527,9 +1532,9 @@ def production_command_specs(
             raise TypeError("read_location_counts received an unvalidated payload")
 
         def read() -> tuple[str, object]:
-            counts = registry.read_location_counts(payload.location_id)
+            counts = service.read_location_counts(payload.location_id)
             try:
-                registry.require_ledger_instance(payload.ledger_instance)
+                service.require_ledger_instance(payload.ledger_instance)
             except RememberedLocationReplaced:
                 return "replaced", None
             if counts is None:
@@ -1553,7 +1558,7 @@ def production_command_specs(
         if payload is not None:
             raise TypeError("read_prune_days received an unvalidated payload")
         try:
-            return _saved_days(registry.read_settings())
+            return _saved_days(service.read_settings())
         except ValueError as error:
             return _prune_refusal(error)
 
@@ -1561,10 +1566,10 @@ def production_command_specs(
         if payload is not None:
             raise TypeError("read_prune_status received an unvalidated payload")
         try:
-            enabled = registry.read_settings().auto_prune
+            enabled = service.read_settings().auto_prune
         except ValueError as error:
             return _prune_refusal(error)
-        running, failure, last = registry.prune_status()
+        running, failure, last = service.prune_status()
         if type(enabled) is not bool or type(running) is not bool:
             raise RuntimeError("invalid pruning status")
         return {
@@ -1579,11 +1584,11 @@ def production_command_specs(
             raise TypeError("save_prune_days received an unvalidated payload")
         try:
             if payload.key == "auto_prune":
-                return _saved_days(registry.disable_auto_prune())
-            saved = registry.save_changed_settings(SemanticSettingsPatchView(), **{payload.key: payload.days})
+                return _saved_days(service.disable_auto_prune())
+            saved = service.save_changed_settings(SemanticSettingsPatchView(), **{payload.key: payload.days})
         except ValueError as error:
             if type(error) is ValueError:  # The other limit can change under the settings lock.
-                return {"state": "conflict", "days": _saved_days(registry.read_settings())}
+                return {"state": "conflict", "days": _saved_days(service.read_settings())}
             return _prune_refusal(error)
         if type(saved) is not SettingsSaveView:
             raise RuntimeError("invalid settings result")
@@ -1596,9 +1601,9 @@ def production_command_specs(
         if type(payload) is not _PruneDays:
             raise TypeError("review_prune received an unvalidated payload")
         try:
-            if _saved_days(registry.read_settings()) != asdict(payload):
+            if _saved_days(service.read_settings()) != asdict(payload):
                 return _prune_refusal(PruneRefused("changed", "Settings changed."))
-            review = registry.review_prune(
+            review = service.review_prune(
                 all_details_days=payload.all_details_days, changes_days=payload.changes_days,
             )
         except Exception as error:
@@ -1620,7 +1625,7 @@ def production_command_specs(
         if type(payload) is not _CommitPrune:
             raise TypeError("commit_prune received an unvalidated payload")
         try:
-            result = registry.commit_prune(payload.token, enable=payload.enable)
+            result = service.commit_prune(payload.token, enable=payload.enable)
         except PruneRefused as error:
             return _prune_refusal(error)
         if (type(result) is not PruneResult or result.check not in ("pruned", "failed", "interrupted")
@@ -1653,7 +1658,7 @@ def production_command_specs(
             raise TypeError("review_purge received an unvalidated payload")
 
         def read() -> tuple[str, object]:
-            review = registry.review_purge(payload.location_id)
+            review = service.review_purge(payload.location_id)
             if review is None:
                 return "gone", None
             if type(review) is not PurgeReviewView:
@@ -1674,7 +1679,7 @@ def production_command_specs(
             raise TypeError("review_forget received an unvalidated payload")
 
         def read() -> tuple[str, object]:
-            review = registry.review_forget(payload.location_id)
+            review = service.review_forget(payload.location_id)
             if review is None:
                 return "gone", None
             if type(review) is not ForgetReviewView:
@@ -1696,7 +1701,7 @@ def production_command_specs(
         if type(payload) is not _LocationCommitPayload:
             raise TypeError("commit_purge received an unvalidated payload")
         try:
-            result = registry.commit_purge(payload.location_id, payload.token)
+            result = service.commit_purge(payload.location_id, payload.token)
         except PurgeRefused as error:
             return _location_refusal(error)
         if type(result) is not PurgeResultView:
@@ -1707,7 +1712,7 @@ def production_command_specs(
         if type(payload) is not _LocationCommitPayload:
             raise TypeError("commit_forget received an unvalidated payload")
         try:
-            result = registry.commit_forget(payload.location_id, payload.token)
+            result = service.commit_forget(payload.location_id, payload.token)
         except ForgetRefused as error:
             return _location_refusal(error)
         if type(result) is not ForgetResultView:
@@ -1717,7 +1722,7 @@ def production_command_specs(
     def list_database_leftovers(payload: object) -> object:
         if payload is not None:
             raise TypeError("list_database_leftovers received an unvalidated payload")
-        listings = registry.list_database_leftovers()
+        listings = service.list_database_leftovers()
         if any(type(listing) is not DatabaseLeftoverListing for listing in listings):
             raise RuntimeError("ledger service returned invalid data")
         return {"databases": [_leftovers_to_wire(listing, shell_rows) for listing in listings]}
@@ -1730,10 +1735,10 @@ def production_command_specs(
     def check_databases(payload: object) -> object:
         if payload is not None:
             raise TypeError("check_databases received an unvalidated payload")
-        result = registry.check_databases()
+        result = service.check_databases()
         if type(result) is not DatabasePairCheck:
             raise RuntimeError("database service returned invalid data")
-        guidance = registry.desktop_guidance()
+        guidance = service.desktop_guidance()
         # No check means that the claims were refused: nothing was read.
         return {
             "state": "checked" if result.checks else "in-use",
@@ -1752,7 +1757,7 @@ def production_command_specs(
     def backup_databases(payload: object) -> object:
         if payload is not None:
             raise TypeError("backup_databases received an unvalidated payload")
-        result = registry.backup_databases()
+        result = service.backup_databases()
         if type(result) is not DatabasePairBackup:
             raise RuntimeError("database service returned invalid data")
         contract = result.contract
@@ -1760,7 +1765,7 @@ def production_command_specs(
         return {
             "state": "done" if done else "refused",
             "reason": None if done else contract.reason or str(contract.state),
-            "guidance": [] if done else _refusal_to_wire(registry.desktop_guidance(), contract),
+            "guidance": [] if done else _refusal_to_wire(service.desktop_guidance(), contract),
             "backed_up": [backup.role for backup in result.backups],
             "removed": len(result.removed),
             "not_removed": [
@@ -1772,12 +1777,12 @@ def production_command_specs(
     def delete_database_file(payload: object) -> object:
         if type(payload) is not _DeleteFilePayload:
             raise TypeError("delete_database_file received an unvalidated payload")
-        return {"state": registry.delete_database_file(payload.role, payload.token)}
+        return {"state": service.delete_database_file(payload.role, payload.token)}
 
     def review_restore(payload: object) -> object:
         if type(payload) is not _RestorePayload:
             raise TypeError("review_restore received an unvalidated payload")
-        review = registry.review_restore(payload.role, payload.backup)
+        review = service.review_restore(payload.role, payload.backup)
         if type(review) is not RestoreReview:
             raise RuntimeError("database service returned invalid data")
         return {
@@ -1790,7 +1795,7 @@ def production_command_specs(
     def restore_database(payload: object) -> object:
         if type(payload) is not _RestorePayload:
             raise TypeError("restore_database received an unvalidated payload")
-        result = registry.restore_database(payload.role, payload.backup, listed=True)
+        result = service.restore_database(payload.role, payload.backup, listed=True)
         if type(result) is not DatabasePairRestore:
             raise RuntimeError("database service returned invalid data")
         contract, restore, record = result.contract, result.restore, result.history
@@ -1802,7 +1807,7 @@ def production_command_specs(
             "reason": None if ready else contract.reason or str(contract.state),
             "guidance": (
                 [{"command": True, "text": result.command}] if result.command is not None
-                else [] if ready else _refusal_to_wire(registry.desktop_guidance(), contract)
+                else [] if ready else _refusal_to_wire(service.desktop_guidance(), contract)
             ),
             "task_ids": _task_ids(result.tasks),
             "other_tasks": _other_tasks(result.tasks),
@@ -4993,16 +4998,16 @@ def _lapsed_choices(**candidates: LocationCandidate) -> Iterator[None]:
 
 
 def _admit_candidate(
-    registry: TaskAuthority, candidate: LocationCandidate,
+    service: CommandService, candidate: LocationCandidate,
 ) -> LocationCandidateResult:
     with _lapsed_choices():
-        return registry.admit_location_candidate(candidate)
+        return service.admit_location_candidate(candidate)
 
 
 def _admit_location_choice(
     purpose: str,
     candidate: LocationCandidate,
-    registry: TaskAuthority,
+    service: CommandService,
     slots: FolderSlotAuthority,
     shell_rows: ShellRows,
     *,
@@ -5010,7 +5015,7 @@ def _admit_location_choice(
     allow_continuation: bool = False,
 ) -> dict[str, object]:
     result = (
-        _admit_candidate(registry, candidate)
+        _admit_candidate(service, candidate)
         if admitted is None
         else admitted
     )

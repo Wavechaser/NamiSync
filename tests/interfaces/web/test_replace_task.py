@@ -110,7 +110,7 @@ class _Desktop:
         self.bridge = BridgeDispatcher(
             document=SimpleNamespace(require_trusted=lambda: None),
             commands=production_command_specs(
-                picker=lambda: None, slots=self.slots, registry=self.registry, cosmetics=object(),
+                picker=lambda: None, slots=self.slots, service=self.service, registry=self.registry, cosmetics=object(),
                 shell_ready=lambda _generation: None, readiness_echo=lambda _generation, _challenge: False,
             ),
             admit=lambda _name: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 7)),

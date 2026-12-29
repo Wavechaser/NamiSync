@@ -325,6 +325,13 @@ from the reliable-event pages
 
 ### Presets, History, Data pages and database maintenance
 
+The desktop host binds `CommandService` in `web/commands.py` to the same
+`NamiSyncService` that serves the task registry. Setup defaults and option
+preparation, folder admission and recents, Presets, History, settings and Data
+use this protocol directly. The registry keeps task snapshots, starts,
+control and retirement. A blank task's snapshot reads the service's current
+Setup options through the task port.
+
 The preset methods (M2-B13a) forward primitive workflow views: the runtime owns
 the presets store and fresh admission of each saved location. A change or apply
 returns its refusal as a refused view; the two reads raise only when
@@ -334,8 +341,8 @@ command reaches presets. Bridge commands: [BRIDGE](BRIDGE.md#preset-values).
 
 The History reads forward the runtime's readers unchanged and write nothing. The
 desktop reaches `list_history_page`, `get_history_summary` and
-`get_history_items` through the task lifecycle port as plain, task-free reads;
-its commands fix page sizes and answer reader states in band
+`get_history_items` through `CommandService`. It also saves notes there.
+Its commands fix page sizes and answer reader states in band
 ([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
 runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
 resolves a location itself. Both adapters show the summary's `unfinished`
@@ -660,8 +667,8 @@ conditions change. Other start refusals are not cached.
 
 #### Shell tasks, claims and the Setup record
 
-`TaskLifecyclePort` exposes lifecycle-only shell create/close; Setup option reads,
-preparation and default commits; task-bound starts (Setup plan and inventory,
+`TaskLifecyclePort` exposes lifecycle-only shell create/close, Setup option reads
+for blank tasks, task-bound starts (Setup plan and inventory,
 inventory refresh and integrity, Plan again, replacement and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, a released scan's details, execution summary, items

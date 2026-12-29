@@ -1661,12 +1661,9 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-class _AmbiguousRegistry:
-    def __init__(self, inner: object, candidate_path: Path, mounts: tuple[Path, Path], recorder: _Recorder,
-                 hold_scan: Event) -> None:
+class _SetupRegistry:
+    def __init__(self, inner: object, recorder: _Recorder, hold_scan: Event) -> None:
         self._inner = inner
-        self._candidate_path = str(candidate_path)
-        self._mounts = tuple(str(mount) for mount in mounts)
         self._recorder = recorder
         self._hold_scan = hold_scan
         self._replaced = False
@@ -1715,6 +1712,16 @@ class _AmbiguousRegistry:
             raise
         self._recorder.observe("start_plan_again_result", "started")
         return result
+
+
+class _AmbiguousService:
+    def __init__(self, inner: object, candidate_path: Path, mounts: tuple[Path, Path]) -> None:
+        self._inner = inner
+        self._candidate_path = str(candidate_path)
+        self._mounts = tuple(str(mount) for mount in mounts)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
 
     def admit_location_candidate(self, candidate: object) -> object:
         from namisync.core.models import VolumeId
@@ -1903,7 +1910,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         if plan_again_trace is not None and not registry_traced:
             trace_registry_plan_again(kwargs["registry"], plan_again_trace)
             registry_traced = True
-        service = kwargs["registry"]._lifecycle
+        service = kwargs["service"]
         original_start_setup_plan = service.start_task_setup_plan
 
         def trace_start_setup_plan(*args: object, **start_kwargs: object) -> object:
@@ -1936,14 +1943,11 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                 raise
 
         stack.enter_context(patch.object(service, "start_task_setup_plan", trace_start_setup_plan))
-        registry = _AmbiguousRegistry(
-            kwargs["registry"],
-            ambiguous.resolve(),
-            (arguments.source.resolve(), arguments.target.resolve()),
-            recorder,
-            hold_scan,
+        registry = _SetupRegistry(kwargs["registry"], recorder, hold_scan)
+        choices = _AmbiguousService(
+            service, ambiguous.resolve(), (arguments.source.resolve(), arguments.target.resolve()),
         )
-        result = original_commands(**{**kwargs, "picker": picker, "registry": registry})
+        result = original_commands(**{**kwargs, "picker": picker, "registry": registry, "service": choices})
         return result if plan_again_trace is None else traced_plan_again_commands(
             result, plan_again_trace,
         )

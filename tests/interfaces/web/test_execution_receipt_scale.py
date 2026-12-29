@@ -105,7 +105,7 @@ def test_rootless_helper_accepts_real_published_base_view(tmp_path: Path) -> Non
     try:
         service.initialize_database_contracts()
         registry = TaskRegistry(service)
-        production_command_specs(picker=lambda: None, slots=SimpleNamespace(), registry=registry,
+        production_command_specs(picker=lambda: None, slots=SimpleNamespace(), service=service, registry=registry,
             cosmetics=SimpleNamespace(), shell_ready=lambda _payload: None, readiness_echo=lambda *_args: True)
         with adapter._rootless_fixture_adapter():
             controller = adapter.legacy._HeadedFixtureController({"id": "rootless-helper-control"}, tmp_path / "fixture", 1)

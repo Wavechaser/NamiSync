@@ -162,7 +162,7 @@ class _ExecutionReviewPhase:
             shell.task_id,
             LocationCandidate.literal(str(self.source)),
             LocationCandidate.literal(str(self.target)),
-            registry.read_setup_options(),
+            registry._lifecycle.read_setup_options(),
             command_id=("a" if self.branch == "exact" else "b") * 32,
             wire_intent=("start-plan", shell.task_id, str(self.source), str(self.target)),
         )

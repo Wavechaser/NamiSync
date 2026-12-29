@@ -89,6 +89,7 @@ def test_native_collection_follows_only_successful_settlement(
 
     commands = host._production_commands(
         picker=lambda: None, slots=host._folder_slots(),
+        service=object(),
         registry=SimpleNamespace(release_terminal_session=settle, request_task_close=settle),
         cosmetics=_unused_cosmetics(), startup_gate=_startup_gate(), task_settled=collect,
     )
@@ -107,6 +108,7 @@ def test_failed_settlement_does_not_collect(command: str) -> None:
 
     commands = host._production_commands(
         picker=lambda: None, slots=host._folder_slots(),
+        service=object(),
         registry=SimpleNamespace(release_terminal_session=fail, request_task_close=fail),
         cosmetics=_unused_cosmetics(), startup_gate=_startup_gate(),
         task_settled=lambda: pytest.fail("failed settlement collected"),
@@ -135,7 +137,7 @@ def test_bulk_close_collects_once_however_many_tasks_it_closed(dispositions, col
             for task, disposition in zip(tasks, dispositions, strict=True)))
 
     commands = host._production_commands(
-        picker=lambda: None, slots=host._folder_slots(), registry=SimpleNamespace(close_tasks=close),
+        picker=lambda: None, slots=host._folder_slots(), service=object(), registry=SimpleNamespace(close_tasks=close),
         cosmetics=_unused_cosmetics(), startup_gate=_startup_gate(),
         task_settled=lambda: calls.append("collect"),
     )
@@ -594,6 +596,7 @@ def test_shared_headed_composition_preserves_specs_gate_and_immutability() -> No
     picker = object()
     slots = object()
     registry = object()
+    service = object()
     cosmetics = object()
     gate = object()
     document = object()
@@ -627,6 +630,7 @@ def test_shared_headed_composition_preserves_specs_gate_and_immutability() -> No
         observed = host_seam._production_commands(
             picker=picker,
             slots=slots,
+            service=service,
             registry=registry,
             cosmetics=cosmetics,
             startup_gate=gate,
@@ -647,6 +651,7 @@ def test_shared_headed_composition_preserves_specs_gate_and_immutability() -> No
                 "picker": picker,
                 "slots": slots,
                 "registry": registry,
+                "service": service,
                 "cosmetics": cosmetics,
                 "startup_gate": gate,
             },
@@ -671,6 +676,7 @@ def test_shared_headed_composition_refuses_collision_before_dispatch() -> None:
         observed = host_seam._production_commands(
             picker=object(),
             slots=object(),
+            service=object(),
             registry=object(),
             cosmetics=object(),
             startup_gate=gate,
@@ -1040,9 +1046,9 @@ def test_host_prepares_before_create_and_starts_only_edge(
         item for item in order if item[0] == "bridge_dispatcher"
     )
     assert commands_entry[1]["slots"] is slots_entry[1]
-    assert commands_entry[1]["registry"] is next(
-        item for item in order if item[0] == "task_registry"
-    )[2]
+    _, service, registry = next(item for item in order if item[0] == "task_registry")
+    assert commands_entry[1]["registry"] is registry
+    assert commands_entry[1]["service"] is service
     owner_entry = next(item for item in order if item[0] == "ui_state_owner")
     initial_entry = next(
         item for item in order if item[0] == "read_initial_appearance"
@@ -1147,10 +1153,12 @@ def test_br_g_32_native_folder_picker_is_nonblocking_single_flight() -> None:
     webview = SimpleNamespace(FileDialog=SimpleNamespace(FOLDER=folder_kind))
     picker = host._NativeFolderPicker(webview)
     picker.bind(SimpleNamespace(create_file_dialog=create_file_dialog))
+    service = _Service([])
     commands = host._production_commands(
         picker=picker,
         slots=Slots(),
-        registry=host._task_registry(_Service([])),
+        service=service,
+        registry=host._task_registry(service),
         cosmetics=_unused_cosmetics(),
         startup_gate=_startup_gate(),
     )
@@ -1242,10 +1250,12 @@ def test_br_g_32_native_folder_picker_releases_single_flight_on_every_exit(
 def test_br_g_32_host_exposes_only_dispatch_through_function_table() -> None:
     document = SimpleNamespace(require_trusted=lambda: None)
     slots = host._folder_slots()
+    service = _Service([])
     commands = host._production_commands(
         picker=lambda: None,
         slots=slots,
-        registry=host._task_registry(_Service([])),
+        service=service,
+        registry=host._task_registry(service),
         cosmetics=_unused_cosmetics(),
         startup_gate=_startup_gate(),
     )
@@ -1539,10 +1549,12 @@ def test_open_composition_admits_only_exact_readiness_echo_replay() -> None:
     surfaces[0](None)
     posts[0][2](None)
     assert gate.acknowledge_echo(posts[0][0], posts[0][1])
+    service = _Service([])
     commands = host._production_commands(
         picker=lambda: None,
         slots=host._folder_slots(),
-        registry=host._task_registry(_Service([])),
+        service=service,
+        registry=host._task_registry(service),
         cosmetics=_unused_cosmetics(),
         startup_gate=gate,
     )

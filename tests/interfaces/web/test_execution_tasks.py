@@ -219,7 +219,7 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
             f"{1:032x}",
             source=str(source),
             target=str(target),
-            options=registry.read_setup_options(),
+            options=service.read_setup_options(),
         )
         _wait_terminal(service._dispatcher, planned.session_id)
         _wait_terminal_snapshot(
@@ -1083,7 +1083,7 @@ def test_supported_long_paths_remain_readable_through_production_plan_window(cas
         )
         revision = 1
     commands = production_command_specs(
-        picker=lambda: None, slots=SimpleNamespace(), registry=registry,
+        picker=lambda: None, slots=SimpleNamespace(), service=service, registry=registry,
         cosmetics=SimpleNamespace(), shell_ready=lambda _: None,
         readiness_echo=lambda *_: True,
     )
@@ -1434,7 +1434,7 @@ def test_execution_claim_losing_eligibility_after_registry_checks_is_unavailable
         service.initialize_database_contracts()
         registry = _make_registry(service, snapshot_wait=0.1)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
-            options=registry.read_setup_options())
+            options=service.read_setup_options())
         _wait_terminal(service._dispatcher, planned.session_id)
         _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
         _release_terminal(registry, planned.task_id, planned.session_id)
@@ -1477,7 +1477,7 @@ def _released_real_plan(tmp_path, service):
     (source / "one.txt").write_text("plan bytes", encoding="utf-8")
     registry = _make_registry(service, snapshot_wait=0.1)
     planned = _start(registry, "1" * 32, source=str(source), target=str(target),
-        options=registry.read_setup_options())
+        options=service.read_setup_options())
     _wait_terminal(service._dispatcher, planned.session_id)
     _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
     _release_terminal(registry, planned.task_id, planned.session_id)
