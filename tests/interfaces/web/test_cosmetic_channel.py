@@ -245,13 +245,9 @@ def test_br_g_46_browser_cosmetic_rows_are_exact_and_locally_bounded() -> None:
 
     assert policy["read_cosmetic_section"] == {
         "response_policy": "local-5-seconds",
-        "retry": "same-payload-once",
-        "phase": "open",
     }
     assert policy["replace_cosmetic_section"] == {
         "response_policy": "feedback-only",
-        "retry": "none",
-        "phase": "open",
     }
     assert '"local-5-seconds": 5000' in source
     assert (

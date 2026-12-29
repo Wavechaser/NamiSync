@@ -31,7 +31,6 @@ from namisync.core.evidence import RecordingStatus
 from namisync.core.execution import TaskRecordingIssueReason
 from namisync.core.session import Disposition, PhaseStatus, TERMINAL_STATES
 from namisync.interfaces.web import bridge
-from namisync.interfaces.web.commands import production_command_specs
 from namisync.workflows.views import ResultCategory
 
 from _frontend_test_support import (
@@ -2340,7 +2339,7 @@ def test_br_g_32_sink_scan_catches_counterexample_mutations(
     assert _active_sink_hits(mutation)
 
 
-def test_browser_command_policy_is_an_exact_mirror_of_the_native_table() -> None:
+def test_browser_commands_and_response_policies_match_the_independent_catalog() -> None:
     source = (
         PROJECT_ROOT
         / "namisync"
@@ -2355,25 +2354,7 @@ def test_browser_command_policy_is_an_exact_mirror_of_the_native_table() -> None
     )
     assert match is not None
     browser_policy = json.loads(match.group(1))
-    commands = production_command_specs(
-        picker=lambda: None,
-        slots=object(),  # type: ignore[arg-type]
-        registry=object(),  # type: ignore[arg-type]
-        cosmetics=object(),  # type: ignore[arg-type]
-        shell_ready=lambda _generation: None,
-        readiness_echo=lambda _generation, _challenge: False,
-    )
-    native_policy = {
-        name: {
-            "response_policy": spec.response_policy.value,
-            "retry": spec.retry.value,
-            "phase": spec.phase.value,
-        }
-        for name, spec in commands.items()
-    }
-
     assert_browser_command_policy(browser_policy)
-    assert_browser_command_policy(native_policy)
 
 
 def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(

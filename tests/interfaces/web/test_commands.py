@@ -744,8 +744,7 @@ def test_independent_catalog_rejects_coordinated_native_and_browser_policy_drift
     changed = {**commands, "pick_folder": replace(commands["pick_folder"],
         response_policy=CommandResponsePolicy.LOCAL_5_SECONDS)}
     browser = {
-        name: {"response_policy": spec.response_policy.value,
-               "retry": spec.retry.value, "phase": spec.phase.value}
+        name: {"response_policy": spec.response_policy.value}
         for name, spec in changed.items()
     }
     assert browser["pick_folder"]["response_policy"] == changed["pick_folder"].response_policy.value

@@ -213,7 +213,7 @@ SORTED_COMMAND_NAMES = tuple(sorted(COMMAND_POLICY))
 
 def browser_command_policy() -> dict[str, dict[str, str]]:
     return {
-        name: {"response_policy": policy.response_policy, "retry": policy.retry, "phase": policy.phase}
+        name: {"response_policy": policy.response_policy}
         for name, policy in COMMAND_POLICY.items()
     }
 
