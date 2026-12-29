@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from _frontend_test_support import ICON_FILES, ICON_MASK_FILES
+from _frontend_test_support import ICON_FILES
 from namisync.interfaces.web.appearance import SystemAppearance
 
 
@@ -1557,30 +1557,3 @@ def test_title_selector_marks_its_current_option_in_every_color_mode() -> None:
     assert "outline: 2px solid var(--color-focus-ring);" in forced_focus
     reduced = _block(source, "@media (prefers-reduced-motion: reduce)")
     assert ".nami-selector-bar__item," in reduced
-
-
-def test_sh_g_11_shipped_page_loads_tokens_components_then_layout() -> None:
-    source = (ASSET_ROOT / "index.html").read_text(encoding="utf-8")
-    links = re.findall(r'<link rel="stylesheet" href="([^"]+)">', source)
-
-    assert links == ["/tokens.css", "/components.css", "/app.css"]
-    layout = (ASSET_ROOT / "app.css").read_text(encoding="utf-8")
-    assert HEX_LITERAL.search(layout) is None
-    assert "--palette-" not in layout
-
-
-def test_sh_g_11_icon_foundation_uses_shared_sizes_and_fixed_local_masks() -> None:
-    tokens = _variables(TOKENS.read_text(encoding="utf-8"))
-    components = COMPONENTS.read_text(encoding="utf-8")
-
-    assert {
-        "--icon-size-sm": "16px",
-        "--icon-size-md": "20px",
-        "--icon-size-lg": "24px",
-    }.items() <= tokens.items()
-    assert "background-color: currentColor;" in components
-    assert "mask-image: var(--nami-icon-mask);" in components
-    assert "-webkit-mask-image: var(--nami-icon-mask);" in components
-    assert len(re.findall(r"--nami-icon-mask-(?:sm|md|lg): url\(", components)) == len(ICON_MASK_FILES)
-    assert "http:" not in components
-    assert "https:" not in components

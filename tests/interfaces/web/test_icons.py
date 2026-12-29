@@ -7,15 +7,12 @@ import json
 import re
 import subprocess
 import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import BuiltWheel
-
 from _frontend_test_support import (
-    ASSET_ROOT, ICON_CATALOG, ICON_CATALOG_PATH, ICON_FILES, ICON_GLYPHS,
+    ICON_CATALOG, ICON_CATALOG_PATH, ICON_FILES, ICON_GLYPHS,
     ICON_MASK_FILES, _node_executable,
 )
 
@@ -159,7 +156,7 @@ def test_sh_g_14_tokens_and_components_own_size_color_and_fixed_masks() -> None:
     components = (ASSETS / "components.css").read_text(encoding="utf-8")
     registry = (ASSETS / "icons.js").read_text(encoding="utf-8")
 
-    assert re.findall(r"--icon-size-(sm|md|lg):\s*([^;]+);", tokens) == [
+    assert re.findall(r"(?<![\w-])--icon-size-(sm|md|lg)\s*:\s*([^;]+);", tokens) == [
         ("sm", "16px"),
         ("md", "20px"),
         ("lg", "24px"),
@@ -178,6 +175,9 @@ def test_sh_g_14_tokens_and_components_own_size_color_and_fixed_masks() -> None:
     for declaration in checkbox_masks:
         assert f"  {declaration}" in components
     assert components.count('url("./icons/') == len(ICON_MASK_FILES) + len(checkbox_masks)
+    assert len(re.findall(r"--nami-icon-mask-(?:sm|md|lg): url\(", components)) == len(ICON_MASK_FILES)
+    assert "http:" not in components
+    assert "https:" not in components
     for key, filename in ICON_MASK_FILES.items():
         glyph, size = key.split(":")
         block = re.search(rf"\.nami-icon--{glyph} \{{([^}}]+)\}}", components)
@@ -198,24 +198,3 @@ def test_sh_g_14_tokens_and_components_own_size_color_and_fixed_masks() -> None:
     assert "url(" not in registry
     assert "Object.prototype.hasOwnProperty.call" in registry
     assert "Object.hasOwn(" not in registry
-
-
-def test_sh_g_14_built_wheel_contains_exact_icon_foundation(
-    built_wheel: BuiltWheel,
-) -> None:
-    expected = {
-        f"icons/{filename}": (ICON_ROOT / filename).read_bytes()
-        for filename in ICON_DIRECTORY_FILES
-    }
-    expected["icons.js"] = (ASSETS / "icons.js").read_bytes()
-
-    with zipfile.ZipFile(built_wheel.path) as wheel:
-        assert "tools/repo/icons.py" not in wheel.namelist()
-        assert "tools/repo/icons.json" not in wheel.namelist()
-        packaged = {
-            name.removeprefix(ASSET_ROOT): wheel.read(name)
-            for name in wheel.namelist()
-            if name.startswith(f"{ASSET_ROOT}icons") and not name.endswith("/")
-        }
-
-    assert packaged == expected

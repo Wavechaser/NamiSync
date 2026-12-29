@@ -382,8 +382,7 @@ def test_a_history_only_the_user_can_update_warns_beside_a_current_ledger(tmp_pa
     assert _version(ledger) == str(LEDGER_SCHEMA_VERSION)
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_an_unknown_location_is_directed_to_the_locations_list(tmp_path: Path, kind: str) -> None:
+def test_an_unknown_location_is_directed_to_the_locations_list(tmp_path: Path) -> None:
     _ledger, _history, selected = _pair(tmp_path)
     expected = (
         "Unknown location: 77. The ledger holds no location with this id.\n"
@@ -391,10 +390,9 @@ def test_an_unknown_location_is_directed_to_the_locations_list(tmp_path: Path, k
         "holds, with its id.\n"
     )
     databases = selected[:4]
-    code, _output, errors = _cli(kind, *databases, "--location-id", "77", "--review-only")
-    assert (code, errors) == (EXIT_USAGE, expected)
-    for command in ("inventory", "baseline", "verify"):
-        code, _output, errors = _cli(command, *databases, "--location-id", "77")
+    for command in (*KINDS, "inventory", "baseline", "verify"):
+        options = ("--review-only",) if command in KINDS else ()
+        code, _output, errors = _cli(command, *databases, "--location-id", "77", *options)
         assert (code, errors) == (EXIT_USAGE, expected), command
 
 

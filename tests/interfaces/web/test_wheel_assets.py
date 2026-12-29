@@ -28,9 +28,12 @@ def test_sh_g_6_built_wheel_contains_exact_initial_web_assets(
     }
 
     with zipfile.ZipFile(built_wheel.path) as wheel:
+        names = wheel.namelist()
+        assert "tools/repo/icons.py" not in names
+        assert "tools/repo/icons.json" not in names
         assets = {
             name.removeprefix(ASSET_ROOT)
-            for name in wheel.namelist()
+            for name in names
             if name.startswith(ASSET_ROOT) and not name.endswith("/")
         }
 

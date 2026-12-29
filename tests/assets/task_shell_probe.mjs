@@ -255,538 +255,542 @@ const LOST_REPLY_SENTINEL = cause("outcome_unavailable");
 const ORDER_FIXED_SENTINEL = cause("outcome_invalid_result");
 const OWNER_SENTINEL = cause("outcome_checking");
 const FOREGROUND_SENTINEL = cause("view_pending");
-assert.equal(taskStatusDigest(taskFixture({})).title, "New task");
-assert.equal(taskStatusDigest(taskFixture({})).progress.indeterminate, false);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "inventory", sessionState: "active" })).title, "Scanning");
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active", error: cause("plan_refused") })).progress.indeterminate, false);
-assert.equal(taskStatusDigest(taskFixture({ form: { attempt: { kind: "sync-plan", dispatched: true, running: true } } })).detail, "Planning in progress.");
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active" })).progress.indeterminate, true);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
-  review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-})).progress.indeterminate, true);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
-  attempt: { kind: "sync-plan", dispatched: true, running: true },
-} })).progress.indeterminate, true);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
-  attempt: { kind: "sync-plan", dispatched: true, running: true },
-} })).title, "Planning");
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
-  attempt: { kind: "plan-again", dispatched: true, running: true },
-} })).progress.indeterminate, true);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
-  attempt: { kind: "sync-plan", dispatched: false, running: true },
-} })).progress.indeterminate, true);
-for (const kind of ["sync-plan", "inventory"]) {
-  const attempt = { kind, dispatched: false, running: true };
-  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Checking folders");
-  attempt.dispatched = true;
-  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, kind === "inventory" ? "Scanning" : "Planning");
-  attempt.running = false;
-  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Outcome unknown");
-  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).progress.indeterminate, false);
-}
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
-  error: cause("plan_unavailable"),
-})).progress.indeterminate, false);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active",
-  review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-})).progress.indeterminate, false);
-assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: false,
-  review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-})).progress.indeterminate, false);
-assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
-  filter_counts: { all: 2 }, required_bytes: "1024", operation_count: 2,
-} } })).title, "Plan ready");
-assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
-  sessionId: "8".repeat(32), snapshot: liveSnapshot("8".repeat(32), "paused") })).title, "Execution paused");
-assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
-  sessionId: "8".repeat(32),
-  snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32),
-    session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
-    value: 50, determinate: true, indeterminate: false,
-    items_done: 2, items_total: 4,
-    throughput_bytes_per_second: null, eta_seconds: null,
-  } } })).progress.value, 50);
-for (const summary of [
-  { filter_counts: { all: 180 }, required_bytes: "5368709120", selected_operation_count: 0, preflight_ready: false },
-  { filter_counts: { all: 180 }, selected_operation_count: 3, required_bytes: "1024" },
-  { filter_counts: { all: 0 }, required_bytes: "0" },
-]) {
-  assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary } })).detail,
-    "Review the plan before execution.", "the rail never states cached counts");
-}
-assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
-  sessionId: "8".repeat(32),
-  snapshot: { session_id: "8".repeat(32), session_state: "active", phase: "verify", presentation: {
-    value: 0, determinate: false, indeterminate: true,
-    items_done: null, items_total: null,
-    throughput_bytes_per_second: null, eta_seconds: null,
-  } } })).title, "Verifying");
-assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "refused" })).title, "Execution did not start");
-assert.equal(taskStatusDigest(taskFixture({ form: { source: { text: "source" }, target: { text: "" } } })).targetPath, "-");
-const baselineVerifyResult = {
-  headline: "verification-incomplete", filesystem: "completed", integrity: "baselined",
-  recording: "ok", audit: "ok", disposition: "ran", canceled: false, error: null,
-};
-function ordinaryVerifyTask(result = baselineVerifyResult, sessionState = "completed") {
-  return taskFixture({taskId: "ordinary", label: "Ordinary", taskKind: "inventory", sessionKind: "verify",
-    sessionId: "7".repeat(32), sessionState, snapshot: {session_id: "7".repeat(32), session_state: sessionState,
-      terminal_result: result, phase: "verify", presentation: {value: 1, determinate: true,
-        indeterminate: false, items_done: 1, items_total: 1}}});
-}
-function ordinaryVerifyDigest(result = baselineVerifyResult, sessionState = "completed") {
-  return taskStatusDigest(ordinaryVerifyTask(result, sessionState));
-}
-// The classifier supplies this same axis for all-baselined and mixed baselined/verified runs.
-const baselineDigest = ordinaryVerifyDigest();
-assert.equal(baselineDigest.title, "Baseline created");
-assert.equal(baselineDigest.state, "completed");
-assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline:"success", integrity:"verified"}).title,
-  "Verification completed");
-for (const [sessionState, expected] of [["completed", "Inventory scan completed"],
-  ["failed", "Inventory scan failed"], ["refused", "Inventory scan did not start"],
-  ["canceled", "Inventory scan canceled"]]) {
-  assert.equal(taskStatusDigest(taskFixture({taskKind:"inventory", sessionKind:"inventory", sessionState})).title, expected);
-}
-assert.equal(baselineDigest.detail, "Files without prior checksums received new baselines, not verification. Any existing baselines matched.");
-for (const axis of ["recording", "audit"]) {
-  const degradedBaseline = ordinaryVerifyDigest({...baselineVerifyResult, [axis]: "degraded"});
-  assert.equal(degradedBaseline.state, "degraded",
-    "baseline creation must not conceal recording or audit degradation");
-  assert.equal(degradedBaseline.title, "Baseline created", "degradation does not retitle a created baseline");
-  assert.equal(degradedBaseline.kind, null, "baseline_created needs both axes ok");
-  // What the run did is a fact of its integrity axis, not of its tone or kind (M2-B7 O5, F3).
-  assert.deepEqual([...degradedBaseline.advice], [baselineDigest.detail], "the baseline sentence is the run's advice");
-  assert.ok(degradedBaseline.detail.startsWith(baselineDigest.detail), "the baseline sentence stays");
-  assert.ok(degradedBaseline.detail.length > baselineDigest.detail.length, "and the warnings follow it");
-  assert.deepEqual([...degradedBaseline.warnings.short],
-    [axis === "recording" ? "Item recording degraded" : "History recording degraded"]);
-}
-for (const integrity of ["missing", "modified", "incomplete"]) {
-  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, integrity}).title, "Verification incomplete");
-}
-assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "mismatch", integrity: "mismatch"}).title,
-  "Verification needs review");
-assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "canceled", canceled: true}, "canceled").title,
-  "Verification canceled");
-assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "refused", disposition: "unrun"}, "refused").title,
-  "Verification did not start");
-assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "failed", filesystem: "failed"}, "failed").title,
-  "Verification needs review");
-const capacityRailResult = {
-  headline: "failed", filesystem: "failed", integrity: "baselined",
-  recording: "ok", audit: "ok", disposition: "ran", error: null,
-};
-const capacityRailWindow = {
-  session_id: "8".repeat(32), result: capacityRailResult,
-  failed_operation_count: 1, disk_capacity_failure_count: 1,
-  has_successful_copied_files: false,
-};
-assert.equal(taskStatusDigest(taskFixture({
-  sessionKind: "sync-execution", sessionId: "8".repeat(32),
-  executionExists: true, sessionState: "failed",
-  review: { window: { execution: capacityRailWindow } },
-})).title, "Execution failed", "the page owns capacity detail");
-assert.equal(taskStatusDigest(taskFixture({
-  sessionKind: "sync-execution", executionExists: true, sessionId: "8".repeat(32), sessionState: "failed",
-  snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32), session_state: "failed",
-    terminal_result: { ...capacityRailResult, integrity: "mismatch" },
-    presentation: { value: 0, determinate: false, indeterminate: false,
-      items_done: null, items_total: null, throughput_bytes_per_second: null,
-      eta_seconds: null }, phase: null, progress_inconsistent: false },
-  review: { window: { execution: { ...capacityRailWindow, session_id: "8".repeat(32) } } },
-})).title, "Execution failed", "the snapshot's independent failure axis remains decisive");
 const railModules = await assetModules(assetRoot, {
   "icons.js": iconsSource, "render.js": renderSource,
   "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
 });
-const {createTaskRail} = await railModules.load("rail.js");
-{
-  const rail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
-  const list = walk(rail.element).find(element => element.classList.values.has("nami-task-rail__items"));
-  const older = taskFixture({taskId: TASK_A, label: "Task 1"});
-  const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
-  const newest = taskFixture({taskId: TASK_C, label: "Task 3"});
-  rail.render([newer, older], newer.id, null);
-  const [newerRow, olderRow] = list.children;
-  let detachments = 0;
-  const writes = [];
-  for (const row of [newerRow, olderRow]) {
-    row.remove = () => { detachments += 1; ElementFake.prototype.remove.call(row); };
-    const [select, retry] = row.children;
-    const [title, status, paths] = select.children;
-    for (const field of [title, status, ...paths.children.map(path => path.children[1]), retry]) {
-      let text = field.textContent;
-      Object.defineProperty(field, "textContent", {
-        get() { return text; },
-        set(value) { writes.push(value); text = value; },
-      });
-    }
+const startupScenario = process.argv[5];
+if (startupScenario === undefined) {
+  assert.equal(taskStatusDigest(taskFixture({})).title, "New task");
+  assert.equal(taskStatusDigest(taskFixture({})).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "inventory", sessionState: "active" })).title, "Scanning");
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active", error: cause("plan_refused") })).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ form: { attempt: { kind: "sync-plan", dispatched: true, running: true } } })).detail, "Planning in progress.");
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active" })).progress.indeterminate, true);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
+    review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
+  })).progress.indeterminate, true);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
+    attempt: { kind: "sync-plan", dispatched: true, running: true },
+  } })).progress.indeterminate, true);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
+    attempt: { kind: "sync-plan", dispatched: true, running: true },
+  } })).title, "Planning");
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
+    attempt: { kind: "plan-again", dispatched: true, running: true },
+  } })).progress.indeterminate, true);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
+    attempt: { kind: "sync-plan", dispatched: false, running: true },
+  } })).progress.indeterminate, true);
+  for (const kind of ["sync-plan", "inventory"]) {
+    const attempt = { kind, dispatched: false, running: true };
+    assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Checking folders");
+    attempt.dispatched = true;
+    assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, kind === "inventory" ? "Scanning" : "Planning");
+    attempt.running = false;
+    assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Outcome unknown");
+    assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).progress.indeterminate, false);
   }
-  rail.render([taskWith(newer), taskWith(older)], newer.id, null);
-  assert.deepEqual(writes, [], "a render leaves unchanged cards' text alone");
-  rail.render([taskWith(newer, { error: cause("setup_unreadable") }), older], newer.id, null);
-  assert.ok(writes.includes(wording(cause("setup_unreadable"))), "a changed card gets its new status");
-  rail.render([newest, newer, older], newest.id, null);
-  const [newestRow] = list.children;
-  assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");
-  assert.equal(detachments, 0, "refresh and prepend leave existing rail rows attached");
-  rail.render([older, newer], older.id, null);
-  assertSameNodes(list.children, [olderRow, newerRow], "removal and reorder preserve retained row identities");
-  assert.equal(newestRow.parentNode, null, "removed task row is detached");
-}
-const headlineRail = createTaskRail(Object.fromEntries(
-  ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
-const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
-  sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
-  executionExists:true, error:null,
-  review:{window:{execution:{session_id:"8".repeat(32), result:null}}}});
-for (const [patch, expected] of [
-  [{}, "executing"],
-  [{snapshot:liveSnapshot("8".repeat(32), "paused")}, "paused"],
-  [{sessionState:"completed"}, "error"],
-  [{sessionState:"canceled"}, "error"],
-  [{review:null, error:cause("review_unavailable")}, "attention"],
-  [{taskKind:"inventory", inventoryError:cause("inventory_unavailable")}, "attention"],
-  [{workPane:"verify", inventoryError:cause("inventory_unavailable")}, "attention"],
-  [{sessionKind:"verify", sessionState:"completed"}, "completed"],
-  [{close:{state:"uncertain", recovery:{state:"fixed-unknown"}}}, "unavailable"],
-]) {
-  const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.id, null);
-  const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
-  assert.equal(card.dataset.headlineStatus, expected);
-  assert.equal(card.dataset.status, patch.close ? "unavailable" : taskStatusDigest(value).state,
-    "headline color never changes progress/lifecycle ownership");
-}
-// A long cause: a preflight refusal naming many codes.
-const longCause = cause("execution_refused", { origin: "preflight", codes: Array(30).fill("root_changed") });
-const longError = wording(longCause);
-const unrunTask = {review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
-  result:{headline:"refused", disposition:"unrun", error:longError}}}}};
-for (const [patch, expected, view = {}] of [
-  [{error:longCause}, longError],
-  [{inventoryError:longCause}, longError],
-  [{releaseRecovery:{message:longCause}}, longError],
-  [{releaseRecovery:{message:longCause, canCheck:true}}, "Use Check outcome."],
-  [{releaseRecovery:{message:longCause, canCheck:true}, inventoryError:cause("inventory_unavailable")}, "Use Check outcome."],
-  [{close:{state:"sending", recovery:{message:longCause, canCheck:true}}}, "Use Close to check outcome."],
-  [{close:{state:"retry"}, closeMessage:longCause}, "Use Retry close to check cleanup."],
-  [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, longError],
-  [{}, longError, {closeBlockReason:longCause}],
-  [unrunTask, "Execution did not start."],
-  [{...unrunTask, form:{canPlanAgain:true}}, "Plan again to retry."],
-  [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Retry is available."],
-  // Retry waits for the host to release the session.
-  [{...unrunTask, sessionState:"refused", sessionReleased:false, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry."],
-  // A listed task replaced this one: only Plan again is left.
-  [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry.", {replaced:true}],
-  [{review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
-    result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
-]) {
-  const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.id, null, "task", null, new Map([[value.id, view]]));
-  const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
-  assert.equal(status.textContent, expected);
-  assert.equal(status.title, {"Execution did not start.": "Execution did not start.",
-    "Plan again to retry.": "Execution did not start. Plan again is available.",
-    "Retry is available.": "Execution did not start. Retry is available."}[expected] ?? longError);
-  assert.equal(wording(closeRecovery(value)?.message ?? value.causes.closeMessage ?? view.closeBlockReason
-    ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
-    ?? value.review.review.window.execution.result.error, longError,
-    "compact rail text preserves the task's full explanatory state");
-}
-// The rail takes a page name; a stray boolean, the retired Settings flag, is refused.
-for (const page of [false, true, "Settings"]) {
-  assert.throws(() => headlineRail.render([], null, null, page), /unknown page/, String(page));
-}
-{
-  // The rail points a created baseline at its details, by the digest's kind;
-  // once its updates stop, the digest is no longer that kind.
-  const baselineTask = taskFixture({taskId: "baseline", label: "Baseline", taskKind: "inventory", sessionKind: "verify",
-    sessionId: "7".repeat(32), sessionState: "completed", snapshot: {session_id: "7".repeat(32),
-      session_state: "completed", terminal_result: baselineVerifyResult, phase: "verify",
-      presentation: {value: 1, determinate: true, indeterminate: false, items_done: 1, items_total: 1}}});
-  assert.equal(taskStatusDigest(baselineTask).kind, "baseline_created");
-  headlineRail.render([baselineTask], baselineTask.id, null);
-  const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
-  assert.equal(status.textContent, "Review baseline details.");
-  const stopped = taskStatusDigest(taskWith(baselineTask, {drainUnavailable: true, recoveryRetry: () => {}}));
-  assert.equal(stopped.title, "Updates unavailable");
-  assert.equal(stopped.kind, null, "a stopped baseline task is not shown as a created baseline");
-}
-{
-  // An ended integrity run states degraded item recording and audit whatever its
-  // headline (task_status.js resultWarnings), on the digest and the rail. A run
-  // degraded only there reads completed; a verification that was incomplete stays so.
-  const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
-  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
-  const railOf = (task) => {
-    headlineRail.render([task], task.id, null);
-    return walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
-  };
-  const recording = {recording:"degraded", recording_degraded_items:2};
-  for (const [state, facts, line, tooltip] of [
-    ["completed", {headline:"success", integrity:"verified"}, "Verification completed.", "Verification completed."],
-    ["completed", {headline:"degraded", integrity:"verified", audit:"degraded"}, "History recording degraded.", AUDIT],
-    ["completed", {headline:"verification-incomplete", integrity:"incomplete", ...recording},
-      "Verification incomplete · Item recording degraded.", `Verification incomplete. ${RECORDING}`],
-    ["failed", {headline:"failed", filesystem:"failed", audit:"degraded"},
-      "Verification needs review · History recording degraded.", `Verification needs review. ${AUDIT}`],
-    ["canceled", {headline:"canceled", canceled:true, ...recording},
-      "Verification canceled · Item recording degraded.", `Verification canceled. ${RECORDING}`],
-    ["completed", {headline:"mismatch", integrity:"mismatch", ...recording, audit:"degraded"},
-      "Verification needs review · Item recording degraded · History recording degraded.",
-      `Verification needs review. ${RECORDING} ${AUDIT}`],
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
+    error: cause("plan_unavailable"),
+  })).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active",
+    review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
+  })).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: false,
+    review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
+  })).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
+    filter_counts: { all: 2 }, required_bytes: "1024", operation_count: 2,
+  } } })).title, "Plan ready");
+  assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
+    sessionId: "8".repeat(32), snapshot: liveSnapshot("8".repeat(32), "paused") })).title, "Execution paused");
+  assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
+    sessionId: "8".repeat(32),
+    snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32),
+      session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
+      value: 50, determinate: true, indeterminate: false,
+      items_done: 2, items_total: 4,
+      throughput_bytes_per_second: null, eta_seconds: null,
+    } } })).progress.value, 50);
+  for (const summary of [
+    { filter_counts: { all: 180 }, required_bytes: "5368709120", selected_operation_count: 0, preflight_ready: false },
+    { filter_counts: { all: 180 }, selected_operation_count: 3, required_bytes: "1024" },
+    { filter_counts: { all: 0 }, required_bytes: "0" },
   ]) {
-    const result = {...baselineVerifyResult, ...facts};
-    const rail = railOf(ordinaryVerifyTask(result, state));
-    assert.equal(rail.textContent, line, facts.headline);
-    assert.equal(rail.title, tooltip, facts.headline);
-    if (facts.headline !== "success") {
-      assert.equal(railOf(ordinaryVerifyTask({...result, error:"read failed"}, state)).textContent,
-        `${line} Select task to review issues.`, facts.headline);
-    }
+    assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary } })).detail,
+      "Review the plan before execution.", "the rail never states cached counts");
   }
-  // The sentence carries no count, which only counts per-item degradation; Details' issues line has it.
-  for (const items of [0, 1, 5]) {
-    assert.deepEqual([...resultWarnings({...baselineVerifyResult, recording: "degraded",
-      recording_degraded_items: items}).full], [RECORDING], `${items} degraded items`);
-  }
-  for (const mode of ["baseline", "rebaseline"]) {
-    const modeTask = taskWith(ordinaryVerifyTask({...baselineVerifyResult, headline: "degraded", integrity: "verified",
-      audit: "degraded"}), {sessionKind: mode});
-    assert.equal(taskStatusDigest(modeTask).title, `${mode === "baseline" ? "Baseline" : "Rebaseline"} completed`);
-  }
-  // An execution canceled before it started names the restart its page offers, unless a warning leads the line.
-  const waited = (facts, form, view = {}) => {
-    const task = taskWith(headlineTask, {sessionState:"canceled", sessionReleased:true, form,
-      review:{window:{execution:{session_id:headlineTask.snapshot.sessionId, result:{...baselineVerifyResult, headline:"canceled",
-        filesystem:"canceled", integrity:"not-run", disposition:"unrun", canceled:true, ...facts}}}}});
-    headlineRail.render([task], task.id, null, "task", null, new Map([[task.id, view]]));
-    const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
-    const line = card.children[1];
-    return [card.children[0].textContent, card.dataset.headlineStatus, line.textContent, line.title];
+  assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
+    sessionId: "8".repeat(32),
+    snapshot: { session_id: "8".repeat(32), session_state: "active", phase: "verify", presentation: {
+      value: 0, determinate: false, indeterminate: true,
+      items_done: null, items_total: null,
+      throughput_bytes_per_second: null, eta_seconds: null,
+    } } })).title, "Verifying");
+  assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "refused" })).title, "Execution did not start");
+  assert.equal(taskStatusDigest(taskFixture({ form: { source: { text: "source" }, target: { text: "" } } })).targetPath, "-");
+  const baselineVerifyResult = {
+    headline: "verification-incomplete", filesystem: "completed", integrity: "baselined",
+    recording: "ok", audit: "ok", disposition: "ran", canceled: false, error: null,
   };
-  const both = {canPlanAgain:true, setup:{can_edit:true}};
-  for (const [facts, form, view, tone, line, tooltip] of [
-    [{}, both, {}, "canceled", "Retry is available.", "Execution canceled before it started. Retry is available."],
-    [{}, both, {replaced:true}, "canceled", "Plan again to retry.", "Execution canceled before it started. Plan again is available."],
-    [{}, {canPlanAgain:false}, {}, "canceled", "Execution canceled before it started.", "Execution canceled before it started."],
-    [recording, both, {}, "degraded", "Execution canceled · Item recording degraded.",
-      `Execution canceled before it started. Retry is available. ${RECORDING}`],
-  ]) assert.deepEqual(waited(facts, form, view), ["Execution canceled", tone, line, tooltip]);
+  function ordinaryVerifyTask(result = baselineVerifyResult, sessionState = "completed") {
+    return taskFixture({taskId: "ordinary", label: "Ordinary", taskKind: "inventory", sessionKind: "verify",
+      sessionId: "7".repeat(32), sessionState, snapshot: {session_id: "7".repeat(32), session_state: sessionState,
+        terminal_result: result, phase: "verify", presentation: {value: 1, determinate: true,
+          indeterminate: false, items_done: 1, items_total: 1}}});
+  }
+  function ordinaryVerifyDigest(result = baselineVerifyResult, sessionState = "completed") {
+    return taskStatusDigest(ordinaryVerifyTask(result, sessionState));
+  }
+  // The classifier supplies this same axis for all-baselined and mixed baselined/verified runs.
+  const baselineDigest = ordinaryVerifyDigest();
+  assert.equal(baselineDigest.title, "Baseline created");
+  assert.equal(baselineDigest.state, "completed");
+  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline:"success", integrity:"verified"}).title,
+    "Verification completed");
+  for (const [sessionState, expected] of [["completed", "Inventory scan completed"],
+    ["failed", "Inventory scan failed"], ["refused", "Inventory scan did not start"],
+    ["canceled", "Inventory scan canceled"]]) {
+    assert.equal(taskStatusDigest(taskFixture({taskKind:"inventory", sessionKind:"inventory", sessionState})).title, expected);
+  }
+  assert.equal(baselineDigest.detail, "Files without prior checksums received new baselines, not verification. Any existing baselines matched.");
+  for (const axis of ["recording", "audit"]) {
+    const degradedBaseline = ordinaryVerifyDigest({...baselineVerifyResult, [axis]: "degraded"});
+    assert.equal(degradedBaseline.state, "degraded",
+      "baseline creation must not conceal recording or audit degradation");
+    assert.equal(degradedBaseline.title, "Baseline created", "degradation does not retitle a created baseline");
+    assert.equal(degradedBaseline.kind, null, "baseline_created needs both axes ok");
+    // What the run did is a fact of its integrity axis, not of its tone or kind (M2-B7 O5, F3).
+    assert.deepEqual([...degradedBaseline.advice], [baselineDigest.detail], "the baseline sentence is the run's advice");
+    assert.ok(degradedBaseline.detail.startsWith(baselineDigest.detail), "the baseline sentence stays");
+    assert.ok(degradedBaseline.detail.length > baselineDigest.detail.length, "and the warnings follow it");
+    assert.deepEqual([...degradedBaseline.warnings.short],
+      [axis === "recording" ? "Item recording degraded" : "History recording degraded"]);
+  }
+  for (const integrity of ["missing", "modified", "incomplete"]) {
+    assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, integrity}).title, "Verification incomplete");
+  }
+  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "mismatch", integrity: "mismatch"}).title,
+    "Verification needs review");
+  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "canceled", canceled: true}, "canceled").title,
+    "Verification canceled");
+  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "refused", disposition: "unrun"}, "refused").title,
+    "Verification did not start");
+  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline: "failed", filesystem: "failed"}, "failed").title,
+    "Verification needs review");
+  const capacityRailResult = {
+    headline: "failed", filesystem: "failed", integrity: "baselined",
+    recording: "ok", audit: "ok", disposition: "ran", error: null,
+  };
+  const capacityRailWindow = {
+    session_id: "8".repeat(32), result: capacityRailResult,
+    failed_operation_count: 1, disk_capacity_failure_count: 1,
+    has_successful_copied_files: false,
+  };
+  assert.equal(taskStatusDigest(taskFixture({
+    sessionKind: "sync-execution", sessionId: "8".repeat(32),
+    executionExists: true, sessionState: "failed",
+    review: { window: { execution: capacityRailWindow } },
+  })).title, "Execution failed", "the page owns capacity detail");
+  assert.equal(taskStatusDigest(taskFixture({
+    sessionKind: "sync-execution", executionExists: true, sessionId: "8".repeat(32), sessionState: "failed",
+    snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32), session_state: "failed",
+      terminal_result: { ...capacityRailResult, integrity: "mismatch" },
+      presentation: { value: 0, determinate: false, indeterminate: false,
+        items_done: null, items_total: null, throughput_bytes_per_second: null,
+        eta_seconds: null }, phase: null, progress_inconsistent: false },
+    review: { window: { execution: { ...capacityRailWindow, session_id: "8".repeat(32) } } },
+  })).title, "Execution failed", "the snapshot's independent failure axis remains decisive");
+  const {createTaskRail} = await railModules.load("rail.js");
   {
-    // A canceled plan's warnings are said on its card and its page's facts.
-    const planned = taskFixture({taskId:"planned", label:"Planned", taskKind:"sync-plan", sessionKind:"sync-plan",
-      sessionId:"5".repeat(32), sessionState:"canceled", snapshot:{session_id:"5".repeat(32), session_state:"canceled", phase:null,
-        terminal_result:{...baselineVerifyResult, headline:"canceled", filesystem:"canceled", integrity:"not-run", canceled:true, audit:"degraded"},
-        presentation:{value:0, determinate:false, indeterminate:false, items_done:null, items_total:null}}});
-    const digest = taskStatusDigest(planned);
-    assert.deepEqual([digest.title, digest.state, digest.detail], ["Planning canceled", "degraded", `No plan was created. ${AUDIT}`]);
-    assert.equal(railOf(planned).textContent, "Planning canceled · History recording degraded.");
-    const failed = taskWith(planned, {sessionState:"failed", snapshot:{...planned.snapshot.snapshot, session_state:"failed",
-      terminal_result:{...planned.snapshot.snapshot.terminal_result, headline:"failed", filesystem:"failed", canceled:false}}});
-    assert.deepEqual([taskStatusDigest(failed).state, railOf(failed).textContent], ["error", "No plan was created."]);
-  }
-  assert.deepEqual(resultWarnings(null), {full: [], short: []}, "a missing result has no warnings");
-  assert.deepEqual(resultWarnings({...baselineVerifyResult}), {full: [], short: []});
-  // M2-B7 O5 (F6): a scan whose History recording degraded says so in the
-  // same statement, on the digest and the rail, and does not read completed.
-  const scan = taskFixture({taskId:"scan", label:"Scan", taskKind:"inventory", sessionKind:"inventory",
-    sessionId:"5".repeat(32), sessionState:"completed", snapshot:{session_id:"5".repeat(32),
-      session_state:"completed", phase:"inventory", terminal_result:{...baselineVerifyResult,
-        headline:"success", integrity:"not-run", audit:"degraded"},
-      presentation:{value:1, determinate:true, indeterminate:false, items_done:1, items_total:1}}});
-  const scanDigest = taskStatusDigest(scan);
-  assert.equal(scanDigest.title, "Inventory scan completed");
-  assert.equal(scanDigest.state, "degraded", "a scan with a warning does not read completed");
-  assert.deepEqual([...scanDigest.warnings.full], [AUDIT]);
-  assert.equal(railOf(scan).textContent, "History recording degraded.", "the rail states the scan's warning");
-}
-{
-  // The rail's active detail (task_status.js railProgressFacts) reads counts,
-  // time remaining, rate for a sync execution, one with its Plan review loaded,
-  // and an integrity session alike; each part appears only while the snapshot
-  // supplies it, and unknown counts keep the generic wording.
-  const sessionId = "6".repeat(32);
-  const counted = (presentation) => ({session_id: sessionId, session_state: "active", lifecycle_state: "running",
-    phase: "verify", session_progress: "continuation", terminal_result: null,
-    presentation: {value: 30, determinate: true, indeterminate: false, items_done: 3, items_total: 10,
-      throughput_bytes_per_second: null, eta_seconds: null, ...presentation}});
-  const kinds = [
-    ["sync execution", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true}],
-    ["sync execution with its Plan loaded", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true,
-      review: {summary: {filter_counts: {all: 2}, required_bytes: "0"}}}],
-    ["integrity", {sessionKind: "verify", taskKind: "inventory"}],
-  ];
-  const railDetail = (patch, presentation, lifecycle = "running") => {
-    const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
-      ...patch, snapshot: {...counted(presentation), lifecycle_state: lifecycle,
-        can_resume: lifecycle === "paused"}});
-    headlineRail.render([value], value.id, null);
-    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
-    assert.equal(status.title, taskStatusDigest(value).detail, "the tooltip repeats the full detail");
-    return status.textContent;
-  };
-  // The rail's compact time remaining: seconds rounded up, seconds kept under
-  // three minutes, hours with whole minutes from an hour.
-  for (const [etaSeconds, compact] of [[0, "0s"], [12.4, "13s"], [59, "59s"], [60, "1min"], [70, "1min 10s"],
-    [179, "2min 59s"], [181, "3min"], [3599, "59min"], [3600, "1h"], [9000, "2h 30m"]]) {
-    assert.equal(railProgressFacts({done: 1, total: 2, etaSeconds}), `1 of 2 · ${compact}`,
-      `${etaSeconds} seconds reads ${compact} on the rail`);
-  }
-  for (const [name, patch] of kinds) {
-    assert.equal(railDetail(patch, {}), "3 of 10.", `${name}: counts alone, no percent`);
-    assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536, eta_seconds: 65}),
-      "3 of 10 · 1min 5s · 1.50 KiB/s.", `${name}: compact time remaining ahead of rate`);
-    assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536}),
-      "3 of 10 · 1.50 KiB/s.", `${name}: an unknown ETA omits only the ETA`);
-    assert.equal(railDetail(patch, {eta_seconds: 0}), "3 of 10 · 0s.",
-      `${name}: a zero ETA is still known`);
-    assert.equal(railDetail(patch, {items_done: null, items_total: null, throughput_bytes_per_second: 1536}),
-      name === "integrity" ? "Inventory activity in progress." : "Execution in progress.",
-      `${name}: unknown counts keep the generic wording`);
-    assert.doesNotMatch(railDetail(patch, {throughput_bytes_per_second: null, eta_seconds: null}, "paused"),
-      /B\/s|remaining|items/, `${name}: a paused session words its lifecycle, not progress`);
-    // The rail's bar takes the shared lifecycle cue (progressLifecycle): a
-    // paused run's bar is paused, a running one keeps the active fill.
-    const bar = () => walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__progress"));
-    railDetail(patch, {}, "paused");
-    assert.equal(bar().dataset.lifecycle, "paused", `${name}: a paused run's rail bar is paused`);
-    railDetail(patch, {});
-    assert.equal(bar().dataset.lifecycle, undefined, `${name}: a running run's rail bar keeps the active fill`);
-    assert.equal(bar().style.getPropertyValue("--nami-progress-value"), "30%", `${name}: the rail bar shows the value`);
-  }
-  {
-    // The shared painter (render.js paintProgress): a rising value glides over
-    // the time since its last change, clamped to 50-400 ms; a first paint, a
-    // falling value or a new subject jumps; an unchanged value is not repainted.
-    const { paintProgress } = await realModules.load("render.js");
-    const track = new ElementFake("div");
-    const step = () => track.style.getPropertyValue("--nami-progress-step");
-    const paint = (value, key = "run") => paintProgress(track, {value, indeterminate: false, lifecycle: null}, key);
-    const start = clock;
-    paint(10);
-    assert.equal(step(), "0ms", "a first paint jumps");
-    clock = start + 100; paint(20);
-    assert.equal(step(), "100ms", "a rising value glides over the update gap");
-    assert.equal(track.style.getPropertyValue("--nami-progress-value"), "20%");
-    clock = start + 110; paint(25);
-    assert.equal(step(), "50ms", "a burst glides no faster than the floor");
-    clock = start + 5110; paint(30);
-    assert.equal(step(), "400ms", "a long gap glides no slower than the ceiling");
-    clock = start + 5200; paint(30);
-    assert.equal(step(), "400ms", "an unchanged value is not repainted");
-    clock = start + 5300; paint(5);
-    assert.equal(step(), "0ms", "a falling value jumps");
-    clock = start + 5400; paint(50, "other");
-    assert.equal(step(), "0ms", "a new subject jumps");
-    paintProgress(track, {value: 50, indeterminate: true, lifecycle: "canceled"}, "other");
-    assert.equal(track.classList.values.has("nami-progress--indeterminate"), true);
-    assert.equal(track.dataset.lifecycle, "canceled");
-    paintProgress(track, {value: 50, indeterminate: false, lifecycle: null}, "other");
-    assert.equal(track.classList.values.has("nami-progress--indeterminate"), false);
-    assert.equal(track.dataset.lifecycle, undefined);
-    clock = start;
-  }
-  // The cards' formatter omits each unknown part, a label leads, and nothing known yields null;
-  // the rail's variant drops percent and puts time remaining ahead of rate.
-  const progress = {done: 3, total: 10, determinate: true, value: 29.6, throughputBytesPerSecond: 2048, etaSeconds: 3660};
-  assert.equal(progressFacts(progress, "Verifying"),
-    "Verifying · 3 of 10 items · 30% · 2.00 KiB/s · 1 hour 1 minute remaining");
-  assert.equal(progressFacts({...progress, throughputBytesPerSecond: null, etaSeconds: undefined}), "3 of 10 items · 30%");
-  assert.equal(progressFacts({...progress, determinate: false, done: null, total: null}), "2.00 KiB/s · 1 hour 1 minute remaining");
-  assert.equal(progressFacts({determinate: false, value: 0}), null);
-  assert.equal(progressFacts({determinate: false, value: 0}, "Executing"), "Executing");
-  assert.equal(railProgressFacts(progress), "3 of 10 · 1h 1m · 2.00 KiB/s");
-  assert.equal(railProgressFacts({determinate: true, value: 50}), null);
-  // A live run's degraded audit leads its rail line in the short words and the
-  // tooltip in full (task_status.js liveWarnings), for a sync execution and an
-  // integrity run alike; title and state are unchanged. The reducer drops the
-  // field at the terminal state, so a finishing session shows none.
-  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
-  const liveRail = (patch, degraded, lifecycle = "running") => {
-    const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
-      ...patch, snapshot: {...counted({eta_seconds: 65}), lifecycle_state: lifecycle,
-        can_resume: lifecycle === "paused", live_audit_degraded: degraded}});
-    headlineRail.render([value], value.id, null);
-    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
-    const digest = taskStatusDigest(value);
-    return [status.textContent, status.title, digest.title, digest.state, digest.detail];
-  };
-  for (const [name, patch] of kinds) {
-    for (const lifecycle of ["running", "paused"]) {
-      const [line, tooltip, title, state, detail] = liveRail(patch, true, lifecycle);
-      const quiet = liveRail(patch, false, lifecycle);
-      assert.deepEqual([title, state], quiet.slice(2, 4), `${name} ${lifecycle}: no title or state change`);
-      assert.equal(line, `History recording degraded. ${quiet[0]}`, `${name} ${lifecycle}: the warning leads the line`);
-      assert.equal(tooltip, `${AUDIT} ${detail}`, `${name} ${lifecycle}: the tooltip states it in full`);
+    const rail = createTaskRail(Object.fromEntries(
+      ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
+    const list = walk(rail.element).find(element => element.classList.values.has("nami-task-rail__items"));
+    const older = taskFixture({taskId: TASK_A, label: "Task 1"});
+    const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
+    const newest = taskFixture({taskId: TASK_C, label: "Task 3"});
+    rail.render([newer, older], newer.id, null);
+    const [newerRow, olderRow] = list.children;
+    let detachments = 0;
+    const writes = [];
+    for (const row of [newerRow, olderRow]) {
+      row.remove = () => { detachments += 1; ElementFake.prototype.remove.call(row); };
+      const [select, retry] = row.children;
+      const [title, status, paths] = select.children;
+      for (const field of [title, status, ...paths.children.map(path => path.children[1]), retry]) {
+        let text = field.textContent;
+        Object.defineProperty(field, "textContent", {
+          get() { return text; },
+          set(value) { writes.push(value); text = value; },
+        });
+      }
     }
-    assert.equal(liveRail(patch, true)[0], "History recording degraded. 3 of 10 · 1min 5s.", name);
-    const finishing = liveRail({...patch}, false, "completed");
-    assert.doesNotMatch(finishing[0] + finishing[1], /History recording degraded/, `${name}: none once finishing`);
+    rail.render([taskWith(newer), taskWith(older)], newer.id, null);
+    assert.deepEqual(writes, [], "a render leaves unchanged cards' text alone");
+    rail.render([taskWith(newer, { error: cause("setup_unreadable") }), older], newer.id, null);
+    assert.ok(writes.includes(wording(cause("setup_unreadable"))), "a changed card gets its new status");
+    rail.render([newest, newer, older], newest.id, null);
+    const [newestRow] = list.children;
+    assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");
+    assert.equal(detachments, 0, "refresh and prepend leave existing rail rows attached");
+    rail.render([older, newer], older.id, null);
+    assertSameNodes(list.children, [olderRow, newerRow], "removal and reorder preserve retained row identities");
+    assert.equal(newestRow.parentNode, null, "removed task row is detached");
   }
-}
-{
-  // The rail words an unread Plan and a failed first read by whether the card is current.
-  const unreadRail = createTaskRail(Object.fromEntries(
+  const headlineRail = createTaskRail(Object.fromEntries(
     ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
-  const unread = taskFixture({taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
-    sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionExists: false,
-    review: null, reviewLoading: false, error: null, workPane: "plan"});
-  const card = (value, selectedTaskId, page) => {
-    unreadRail.render([value], selectedTaskId, null, page);
-    const select = walk(unreadRail.element).find(element => element.dataset?.taskLabel === "Unread");
-    return [select.children[0].textContent, select.children[1].textContent, select.children[1].title];
-  };
-  assert.deepEqual(card(unread, "unread", "task").slice(0, 2), ["Plan ready", "Loading the plan…"],
-    "the current card awaiting its release-time read is never told to select itself");
-  assert.deepEqual(card(unread, "unread", "settings").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
-    "with Settings open, selecting the task reads its Plan");
-  assert.deepEqual(card(unread, "unread", "history").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
-    "with History open, selecting the task reads its Plan");
-  assert.deepEqual(card(unread, null, "task").slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
-  const failed = taskWith(unread, { sessionReleased: true, error: cause("plan_unavailable")});
-  const retry = "Plan unavailable. Select the task to retry.";
-  assert.deepEqual(card(failed, "unread", "task"), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
-    "the current task's page offers Reload view");
-  assert.deepEqual(card(failed, null, "task"), ["Error", retry, retry], "selecting another task's card retries its read");
-  assert.deepEqual(card(failed, "unread", "settings"), ["Error", retry, retry]);
-  assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
-  assert.equal(taskStatusDigest(failed, true).detail, retry);
-  const onIntegrity = taskWith(failed, { executionExists: true, workPane: "verify" });
-  const linked = taskWith(onIntegrity, { sessionKind: "sync-execution", sessionReleased: false });
-  assert.equal(card(linked, null, "task")[1], retry, "linked verification still reads the Plan on selection");
-  for (const selected of ["unread", null]) {
-    const openSync = "Plan unavailable. Open this task’s Sync page to retry.";
-    assert.deepEqual(card(onIntegrity, selected, "task").slice(1), [openSync, openSync],
-      "a Sync task left on Integrity reads its Plan only on switching to Sync");
+  const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
+    sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
+    executionExists:true, error:null,
+    review:{window:{execution:{session_id:"8".repeat(32), result:null}}}});
+  for (const [patch, expected] of [
+    [{}, "executing"],
+    [{snapshot:liveSnapshot("8".repeat(32), "paused")}, "paused"],
+    [{sessionState:"completed"}, "error"],
+    [{sessionState:"canceled"}, "error"],
+    [{review:null, error:cause("review_unavailable")}, "attention"],
+    [{taskKind:"inventory", inventoryError:cause("inventory_unavailable")}, "attention"],
+    [{workPane:"verify", inventoryError:cause("inventory_unavailable")}, "attention"],
+    [{sessionKind:"verify", sessionState:"completed"}, "completed"],
+    [{close:{state:"uncertain", recovery:{state:"fixed-unknown"}}}, "unavailable"],
+  ]) {
+    const value = taskWith(headlineTask, patch);
+    headlineRail.render([value], value.id, null);
+    const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
+    assert.equal(card.dataset.headlineStatus, expected);
+    assert.equal(card.dataset.status, patch.close ? "unavailable" : taskStatusDigest(value).state,
+      "headline color never changes progress/lifecycle ownership");
   }
-  // A failed first Inventory read is retried by selecting its task too (U10).
-  const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
-    workPane: "verify", inventoryError: cause("inventory_unavailable") });
-  assert.equal(card(inventoryFailed, null, "task")[1], "Inventory unavailable. Select the task to retry.",
-    "selecting another task's card retries its Inventory read");
-  // A card names no control of the task's page, which alone offers Reload view and Refresh inventory.
-  assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable.", "its page offers Reload view");
-  const changed = taskWith(inventoryFailed, { inventoryError: cause("inventory_changed") });
-  assert.deepEqual([card(changed, "unread", "task")[1], card(changed, null, "task")[1]],
-    ["Inventory changed.", "Inventory changed. Select the task to continue."]);
-  const refusedScan = "Inventory unavailable for the refused scan. Check the location and reconnect its drive if needed.";
-  for (const selected of ["unread", null]) {
-    assert.deepEqual(card(taskWith(inventoryFailed, { sessionState: "refused",
-      inventoryError: cause("inventory_refused_scan") }), selected, "task").slice(1), [refusedScan, refusedScan]);
+  // A long cause: a preflight refusal naming many codes.
+  const longCause = cause("execution_refused", { origin: "preflight", codes: Array(30).fill("root_changed") });
+  const longError = wording(longCause);
+  const unrunTask = {review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
+    result:{headline:"refused", disposition:"unrun", error:longError}}}}};
+  for (const [patch, expected, view = {}] of [
+    [{error:longCause}, longError],
+    [{inventoryError:longCause}, longError],
+    [{releaseRecovery:{message:longCause}}, longError],
+    [{releaseRecovery:{message:longCause, canCheck:true}}, "Use Check outcome."],
+    [{releaseRecovery:{message:longCause, canCheck:true}, inventoryError:cause("inventory_unavailable")}, "Use Check outcome."],
+    [{close:{state:"sending", recovery:{message:longCause, canCheck:true}}}, "Use Close to check outcome."],
+    [{close:{state:"retry"}, closeMessage:longCause}, "Use Retry close to check cleanup."],
+    [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, longError],
+    [{}, longError, {closeBlockReason:longCause}],
+    [unrunTask, "Execution did not start."],
+    [{...unrunTask, form:{canPlanAgain:true}}, "Plan again to retry."],
+    [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Retry is available."],
+    // Retry waits for the host to release the session.
+    [{...unrunTask, sessionState:"refused", sessionReleased:false, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry."],
+    // A listed task replaced this one: only Plan again is left.
+    [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry.", {replaced:true}],
+    [{review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
+      result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
+  ]) {
+    const value = taskWith(headlineTask, patch);
+    headlineRail.render([value], value.id, null, "task", null, new Map([[value.id, view]]));
+    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+    assert.equal(status.textContent, expected);
+    assert.equal(status.title, {"Execution did not start.": "Execution did not start.",
+      "Plan again to retry.": "Execution did not start. Plan again is available.",
+      "Retry is available.": "Execution did not start. Retry is available."}[expected] ?? longError);
+    assert.equal(wording(closeRecovery(value)?.message ?? value.causes.closeMessage ?? view.closeBlockReason
+      ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
+      ?? value.review.review.window.execution.result.error, longError,
+      "compact rail text preserves the task's full explanatory state");
   }
-  // A sync task reads Inventory on selection only from its Integrity pane.
-  const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
-    inventoryError: cause("inventory_unavailable") });
-  assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, "task")[1],
-    "Inventory unavailable. Select the task to retry.");
-  assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable.",
-    "a sync task left on its Sync pane reads no Inventory when selected");
+  // The rail takes a page name; a stray boolean, the retired Settings flag, is refused.
+  for (const page of [false, true, "Settings"]) {
+    assert.throws(() => headlineRail.render([], null, null, page), /unknown page/, String(page));
+  }
+  {
+    // The rail points a created baseline at its details, by the digest's kind;
+    // once its updates stop, the digest is no longer that kind.
+    const baselineTask = taskFixture({taskId: "baseline", label: "Baseline", taskKind: "inventory", sessionKind: "verify",
+      sessionId: "7".repeat(32), sessionState: "completed", snapshot: {session_id: "7".repeat(32),
+        session_state: "completed", terminal_result: baselineVerifyResult, phase: "verify",
+        presentation: {value: 1, determinate: true, indeterminate: false, items_done: 1, items_total: 1}}});
+    assert.equal(taskStatusDigest(baselineTask).kind, "baseline_created");
+    headlineRail.render([baselineTask], baselineTask.id, null);
+    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+    assert.equal(status.textContent, "Review baseline details.");
+    const stopped = taskStatusDigest(taskWith(baselineTask, {drainUnavailable: true, recoveryRetry: () => {}}));
+    assert.equal(stopped.title, "Updates unavailable");
+    assert.equal(stopped.kind, null, "a stopped baseline task is not shown as a created baseline");
+  }
+  {
+    // An ended integrity run states degraded item recording and audit whatever its
+    // headline (task_status.js resultWarnings), on the digest and the rail. A run
+    // degraded only there reads completed; a verification that was incomplete stays so.
+    const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
+    const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+    const railOf = (task) => {
+      headlineRail.render([task], task.id, null);
+      return walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+    };
+    const recording = {recording:"degraded", recording_degraded_items:2};
+    for (const [state, facts, line, tooltip] of [
+      ["completed", {headline:"success", integrity:"verified"}, "Verification completed.", "Verification completed."],
+      ["completed", {headline:"degraded", integrity:"verified", audit:"degraded"}, "History recording degraded.", AUDIT],
+      ["completed", {headline:"verification-incomplete", integrity:"incomplete", ...recording},
+        "Verification incomplete · Item recording degraded.", `Verification incomplete. ${RECORDING}`],
+      ["failed", {headline:"failed", filesystem:"failed", audit:"degraded"},
+        "Verification needs review · History recording degraded.", `Verification needs review. ${AUDIT}`],
+      ["canceled", {headline:"canceled", canceled:true, ...recording},
+        "Verification canceled · Item recording degraded.", `Verification canceled. ${RECORDING}`],
+      ["completed", {headline:"mismatch", integrity:"mismatch", ...recording, audit:"degraded"},
+        "Verification needs review · Item recording degraded · History recording degraded.",
+        `Verification needs review. ${RECORDING} ${AUDIT}`],
+    ]) {
+      const result = {...baselineVerifyResult, ...facts};
+      const rail = railOf(ordinaryVerifyTask(result, state));
+      assert.equal(rail.textContent, line, facts.headline);
+      assert.equal(rail.title, tooltip, facts.headline);
+      if (facts.headline !== "success") {
+        assert.equal(railOf(ordinaryVerifyTask({...result, error:"read failed"}, state)).textContent,
+          `${line} Select task to review issues.`, facts.headline);
+      }
+    }
+    // The sentence carries no count, which only counts per-item degradation; Details' issues line has it.
+    for (const items of [0, 1, 5]) {
+      assert.deepEqual([...resultWarnings({...baselineVerifyResult, recording: "degraded",
+        recording_degraded_items: items}).full], [RECORDING], `${items} degraded items`);
+    }
+    for (const mode of ["baseline", "rebaseline"]) {
+      const modeTask = taskWith(ordinaryVerifyTask({...baselineVerifyResult, headline: "degraded", integrity: "verified",
+        audit: "degraded"}), {sessionKind: mode});
+      assert.equal(taskStatusDigest(modeTask).title, `${mode === "baseline" ? "Baseline" : "Rebaseline"} completed`);
+    }
+    // An execution canceled before it started names the restart its page offers, unless a warning leads the line.
+    const waited = (facts, form, view = {}) => {
+      const task = taskWith(headlineTask, {sessionState:"canceled", sessionReleased:true, form,
+        review:{window:{execution:{session_id:headlineTask.snapshot.sessionId, result:{...baselineVerifyResult, headline:"canceled",
+          filesystem:"canceled", integrity:"not-run", disposition:"unrun", canceled:true, ...facts}}}}});
+      headlineRail.render([task], task.id, null, "task", null, new Map([[task.id, view]]));
+      const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
+      const line = card.children[1];
+      return [card.children[0].textContent, card.dataset.headlineStatus, line.textContent, line.title];
+    };
+    const both = {canPlanAgain:true, setup:{can_edit:true}};
+    for (const [facts, form, view, tone, line, tooltip] of [
+      [{}, both, {}, "canceled", "Retry is available.", "Execution canceled before it started. Retry is available."],
+      [{}, both, {replaced:true}, "canceled", "Plan again to retry.", "Execution canceled before it started. Plan again is available."],
+      [{}, {canPlanAgain:false}, {}, "canceled", "Execution canceled before it started.", "Execution canceled before it started."],
+      [recording, both, {}, "degraded", "Execution canceled · Item recording degraded.",
+        `Execution canceled before it started. Retry is available. ${RECORDING}`],
+    ]) assert.deepEqual(waited(facts, form, view), ["Execution canceled", tone, line, tooltip]);
+    {
+      // A canceled plan's warnings are said on its card and its page's facts.
+      const planned = taskFixture({taskId:"planned", label:"Planned", taskKind:"sync-plan", sessionKind:"sync-plan",
+        sessionId:"5".repeat(32), sessionState:"canceled", snapshot:{session_id:"5".repeat(32), session_state:"canceled", phase:null,
+          terminal_result:{...baselineVerifyResult, headline:"canceled", filesystem:"canceled", integrity:"not-run", canceled:true, audit:"degraded"},
+          presentation:{value:0, determinate:false, indeterminate:false, items_done:null, items_total:null}}});
+      const digest = taskStatusDigest(planned);
+      assert.deepEqual([digest.title, digest.state, digest.detail], ["Planning canceled", "degraded", `No plan was created. ${AUDIT}`]);
+      assert.equal(railOf(planned).textContent, "Planning canceled · History recording degraded.");
+      const failed = taskWith(planned, {sessionState:"failed", snapshot:{...planned.snapshot.snapshot, session_state:"failed",
+        terminal_result:{...planned.snapshot.snapshot.terminal_result, headline:"failed", filesystem:"failed", canceled:false}}});
+      assert.deepEqual([taskStatusDigest(failed).state, railOf(failed).textContent], ["error", "No plan was created."]);
+    }
+    assert.deepEqual(resultWarnings(null), {full: [], short: []}, "a missing result has no warnings");
+    assert.deepEqual(resultWarnings({...baselineVerifyResult}), {full: [], short: []});
+    // M2-B7 O5 (F6): a scan whose History recording degraded says so in the
+    // same statement, on the digest and the rail, and does not read completed.
+    const scan = taskFixture({taskId:"scan", label:"Scan", taskKind:"inventory", sessionKind:"inventory",
+      sessionId:"5".repeat(32), sessionState:"completed", snapshot:{session_id:"5".repeat(32),
+        session_state:"completed", phase:"inventory", terminal_result:{...baselineVerifyResult,
+          headline:"success", integrity:"not-run", audit:"degraded"},
+        presentation:{value:1, determinate:true, indeterminate:false, items_done:1, items_total:1}}});
+    const scanDigest = taskStatusDigest(scan);
+    assert.equal(scanDigest.title, "Inventory scan completed");
+    assert.equal(scanDigest.state, "degraded", "a scan with a warning does not read completed");
+    assert.deepEqual([...scanDigest.warnings.full], [AUDIT]);
+    assert.equal(railOf(scan).textContent, "History recording degraded.", "the rail states the scan's warning");
+  }
+  {
+    // The rail's active detail (task_status.js railProgressFacts) reads counts,
+    // time remaining, rate for a sync execution, one with its Plan review loaded,
+    // and an integrity session alike; each part appears only while the snapshot
+    // supplies it, and unknown counts keep the generic wording.
+    const sessionId = "6".repeat(32);
+    const counted = (presentation) => ({session_id: sessionId, session_state: "active", lifecycle_state: "running",
+      phase: "verify", session_progress: "continuation", terminal_result: null,
+      presentation: {value: 30, determinate: true, indeterminate: false, items_done: 3, items_total: 10,
+        throughput_bytes_per_second: null, eta_seconds: null, ...presentation}});
+    const kinds = [
+      ["sync execution", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true}],
+      ["sync execution with its Plan loaded", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true,
+        review: {summary: {filter_counts: {all: 2}, required_bytes: "0"}}}],
+      ["integrity", {sessionKind: "verify", taskKind: "inventory"}],
+    ];
+    const railDetail = (patch, presentation, lifecycle = "running") => {
+      const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
+        ...patch, snapshot: {...counted(presentation), lifecycle_state: lifecycle,
+          can_resume: lifecycle === "paused"}});
+      headlineRail.render([value], value.id, null);
+      const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+      assert.equal(status.title, taskStatusDigest(value).detail, "the tooltip repeats the full detail");
+      return status.textContent;
+    };
+    // The rail's compact time remaining: seconds rounded up, seconds kept under
+    // three minutes, hours with whole minutes from an hour.
+    for (const [etaSeconds, compact] of [[0, "0s"], [12.4, "13s"], [59, "59s"], [60, "1min"], [70, "1min 10s"],
+      [179, "2min 59s"], [181, "3min"], [3599, "59min"], [3600, "1h"], [9000, "2h 30m"]]) {
+      assert.equal(railProgressFacts({done: 1, total: 2, etaSeconds}), `1 of 2 · ${compact}`,
+        `${etaSeconds} seconds reads ${compact} on the rail`);
+    }
+    for (const [name, patch] of kinds) {
+      assert.equal(railDetail(patch, {}), "3 of 10.", `${name}: counts alone, no percent`);
+      assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536, eta_seconds: 65}),
+        "3 of 10 · 1min 5s · 1.50 KiB/s.", `${name}: compact time remaining ahead of rate`);
+      assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536}),
+        "3 of 10 · 1.50 KiB/s.", `${name}: an unknown ETA omits only the ETA`);
+      assert.equal(railDetail(patch, {eta_seconds: 0}), "3 of 10 · 0s.",
+        `${name}: a zero ETA is still known`);
+      assert.equal(railDetail(patch, {items_done: null, items_total: null, throughput_bytes_per_second: 1536}),
+        name === "integrity" ? "Inventory activity in progress." : "Execution in progress.",
+        `${name}: unknown counts keep the generic wording`);
+      assert.doesNotMatch(railDetail(patch, {throughput_bytes_per_second: null, eta_seconds: null}, "paused"),
+        /B\/s|remaining|items/, `${name}: a paused session words its lifecycle, not progress`);
+      // The rail's bar takes the shared lifecycle cue (progressLifecycle): a
+      // paused run's bar is paused, a running one keeps the active fill.
+      const bar = () => walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__progress"));
+      railDetail(patch, {}, "paused");
+      assert.equal(bar().dataset.lifecycle, "paused", `${name}: a paused run's rail bar is paused`);
+      railDetail(patch, {});
+      assert.equal(bar().dataset.lifecycle, undefined, `${name}: a running run's rail bar keeps the active fill`);
+      assert.equal(bar().style.getPropertyValue("--nami-progress-value"), "30%", `${name}: the rail bar shows the value`);
+    }
+    {
+      // The shared painter (render.js paintProgress): a rising value glides over
+      // the time since its last change, clamped to 50-400 ms; a first paint, a
+      // falling value or a new subject jumps; an unchanged value is not repainted.
+      const { paintProgress } = await realModules.load("render.js");
+      const track = new ElementFake("div");
+      const step = () => track.style.getPropertyValue("--nami-progress-step");
+      const paint = (value, key = "run") => paintProgress(track, {value, indeterminate: false, lifecycle: null}, key);
+      const start = clock;
+      paint(10);
+      assert.equal(step(), "0ms", "a first paint jumps");
+      clock = start + 100; paint(20);
+      assert.equal(step(), "100ms", "a rising value glides over the update gap");
+      assert.equal(track.style.getPropertyValue("--nami-progress-value"), "20%");
+      clock = start + 110; paint(25);
+      assert.equal(step(), "50ms", "a burst glides no faster than the floor");
+      clock = start + 5110; paint(30);
+      assert.equal(step(), "400ms", "a long gap glides no slower than the ceiling");
+      clock = start + 5200; paint(30);
+      assert.equal(step(), "400ms", "an unchanged value is not repainted");
+      clock = start + 5300; paint(5);
+      assert.equal(step(), "0ms", "a falling value jumps");
+      clock = start + 5400; paint(50, "other");
+      assert.equal(step(), "0ms", "a new subject jumps");
+      paintProgress(track, {value: 50, indeterminate: true, lifecycle: "canceled"}, "other");
+      assert.equal(track.classList.values.has("nami-progress--indeterminate"), true);
+      assert.equal(track.dataset.lifecycle, "canceled");
+      paintProgress(track, {value: 50, indeterminate: false, lifecycle: null}, "other");
+      assert.equal(track.classList.values.has("nami-progress--indeterminate"), false);
+      assert.equal(track.dataset.lifecycle, undefined);
+      clock = start;
+    }
+    // The cards' formatter omits each unknown part, a label leads, and nothing known yields null;
+    // the rail's variant drops percent and puts time remaining ahead of rate.
+    const progress = {done: 3, total: 10, determinate: true, value: 29.6, throughputBytesPerSecond: 2048, etaSeconds: 3660};
+    assert.equal(progressFacts(progress, "Verifying"),
+      "Verifying · 3 of 10 items · 30% · 2.00 KiB/s · 1 hour 1 minute remaining");
+    assert.equal(progressFacts({...progress, throughputBytesPerSecond: null, etaSeconds: undefined}), "3 of 10 items · 30%");
+    assert.equal(progressFacts({...progress, determinate: false, done: null, total: null}), "2.00 KiB/s · 1 hour 1 minute remaining");
+    assert.equal(progressFacts({determinate: false, value: 0}), null);
+    assert.equal(progressFacts({determinate: false, value: 0}, "Executing"), "Executing");
+    assert.equal(railProgressFacts(progress), "3 of 10 · 1h 1m · 2.00 KiB/s");
+    assert.equal(railProgressFacts({determinate: true, value: 50}), null);
+    // A live run's degraded audit leads its rail line in the short words and the
+    // tooltip in full (task_status.js liveWarnings), for a sync execution and an
+    // integrity run alike; title and state are unchanged. The reducer drops the
+    // field at the terminal state, so a finishing session shows none.
+    const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+    const liveRail = (patch, degraded, lifecycle = "running") => {
+      const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
+        ...patch, snapshot: {...counted({eta_seconds: 65}), lifecycle_state: lifecycle,
+          can_resume: lifecycle === "paused", live_audit_degraded: degraded}});
+      headlineRail.render([value], value.id, null);
+      const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+      const digest = taskStatusDigest(value);
+      return [status.textContent, status.title, digest.title, digest.state, digest.detail];
+    };
+    for (const [name, patch] of kinds) {
+      for (const lifecycle of ["running", "paused"]) {
+        const [line, tooltip, title, state, detail] = liveRail(patch, true, lifecycle);
+        const quiet = liveRail(patch, false, lifecycle);
+        assert.deepEqual([title, state], quiet.slice(2, 4), `${name} ${lifecycle}: no title or state change`);
+        assert.equal(line, `History recording degraded. ${quiet[0]}`, `${name} ${lifecycle}: the warning leads the line`);
+        assert.equal(tooltip, `${AUDIT} ${detail}`, `${name} ${lifecycle}: the tooltip states it in full`);
+      }
+      assert.equal(liveRail(patch, true)[0], "History recording degraded. 3 of 10 · 1min 5s.", name);
+      const finishing = liveRail({...patch}, false, "completed");
+      assert.doesNotMatch(finishing[0] + finishing[1], /History recording degraded/, `${name}: none once finishing`);
+    }
+  }
+  {
+    // The rail words an unread Plan and a failed first read by whether the card is current.
+    const unreadRail = createTaskRail(Object.fromEntries(
+      ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
+    const unread = taskFixture({taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
+      sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionExists: false,
+      review: null, reviewLoading: false, error: null, workPane: "plan"});
+    const card = (value, selectedTaskId, page) => {
+      unreadRail.render([value], selectedTaskId, null, page);
+      const select = walk(unreadRail.element).find(element => element.dataset?.taskLabel === "Unread");
+      return [select.children[0].textContent, select.children[1].textContent, select.children[1].title];
+    };
+    assert.deepEqual(card(unread, "unread", "task").slice(0, 2), ["Plan ready", "Loading the plan…"],
+      "the current card awaiting its release-time read is never told to select itself");
+    assert.deepEqual(card(unread, "unread", "settings").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
+      "with Settings open, selecting the task reads its Plan");
+    assert.deepEqual(card(unread, "unread", "history").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
+      "with History open, selecting the task reads its Plan");
+    assert.deepEqual(card(unread, null, "task").slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
+    const failed = taskWith(unread, { sessionReleased: true, error: cause("plan_unavailable")});
+    const retry = "Plan unavailable. Select the task to retry.";
+    assert.deepEqual(card(failed, "unread", "task"), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
+      "the current task's page offers Reload view");
+    assert.deepEqual(card(failed, null, "task"), ["Error", retry, retry], "selecting another task's card retries its read");
+    assert.deepEqual(card(failed, "unread", "settings"), ["Error", retry, retry]);
+    assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
+    assert.equal(taskStatusDigest(failed, true).detail, retry);
+    const onIntegrity = taskWith(failed, { executionExists: true, workPane: "verify" });
+    const linked = taskWith(onIntegrity, { sessionKind: "sync-execution", sessionReleased: false });
+    assert.equal(card(linked, null, "task")[1], retry, "linked verification still reads the Plan on selection");
+    for (const selected of ["unread", null]) {
+      const openSync = "Plan unavailable. Open this task’s Sync page to retry.";
+      assert.deepEqual(card(onIntegrity, selected, "task").slice(1), [openSync, openSync],
+        "a Sync task left on Integrity reads its Plan only on switching to Sync");
+    }
+    // A failed first Inventory read is retried by selecting its task too (U10).
+    const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
+      workPane: "verify", inventoryError: cause("inventory_unavailable") });
+    assert.equal(card(inventoryFailed, null, "task")[1], "Inventory unavailable. Select the task to retry.",
+      "selecting another task's card retries its Inventory read");
+    // A card names no control of the task's page, which alone offers Reload view and Refresh inventory.
+    assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable.", "its page offers Reload view");
+    const changed = taskWith(inventoryFailed, { inventoryError: cause("inventory_changed") });
+    assert.deepEqual([card(changed, "unread", "task")[1], card(changed, null, "task")[1]],
+      ["Inventory changed.", "Inventory changed. Select the task to continue."]);
+    const refusedScan = "Inventory unavailable for the refused scan. Check the location and reconnect its drive if needed.";
+    for (const selected of ["unread", null]) {
+      assert.deepEqual(card(taskWith(inventoryFailed, { sessionState: "refused",
+        inventoryError: cause("inventory_refused_scan") }), selected, "task").slice(1), [refusedScan, refusedScan]);
+    }
+    // A sync task reads Inventory on selection only from its Integrity pane.
+    const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
+      inventoryError: cause("inventory_unavailable") });
+    assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, "task")[1],
+      "Inventory unavailable. Select the task to retry.");
+    assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable.",
+      "a sync task left on its Sync pane reads no Inventory when selected");
+  }
 }
+
 const setupSource = `
   export function createSetupPanel() {
     const element = new HTMLElement("div");
@@ -1105,7 +1109,6 @@ function planWindow(summary, offset = 0) {
 
 const imported = appModules.load("app.js").then(({ reviewProbe }) => Object.assign(globalThis.taskHarness, reviewProbe));
 await until(() => lists.length === 1);
-const startupScenario = process.argv[5];
 if (startupScenario !== undefined) {
   const emptyButton = () => walk(app).find((element) =>
     element.classList.values.has("nami-task-rail__empty-slot"));

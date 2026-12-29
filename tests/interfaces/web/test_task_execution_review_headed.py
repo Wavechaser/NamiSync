@@ -290,6 +290,14 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
         commands = phase.wrap(base_commands)
         context = ReadinessContext(CommandPhase.OPEN, 1)
         phase.bind(registry)
+        task, = registry.list_tasks().tasks
+        phase.bind_visible_label("Observed task")
+        assert phase.plan == {
+            "task_id": task.task_id, "request_id": task.request_id,
+            "session_id": task.session_id, "task_label": "Observed task",
+        }
+        assert (phase.source / "one.txt").read_bytes() == child._BYTES
+        assert not any(phase.target.iterdir())
         deadline = time.monotonic() + 10
         def present_terminal(session_id: str) -> None:
             revision = None
@@ -317,7 +325,7 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
             "command_id": "b" * 32, "expected_revision": opened["selection_revision"],
             "destructive_acknowledged": False,
         }, context=context)
-        assert execution.request_id != phase.plan["request_id"]
+        assert phase.execution["request_id"] == execution.request_id != phase.plan["request_id"]
         saved, = store.read()
         assert saved.execution.plan_request_id == phase.plan["request_id"]
         assert saved.request_id == execution.request_id and saved.session_id == execution.session_id
@@ -336,43 +344,10 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
         }, context=context)
         assert phase.review_ready() is True
         phase.verify_files()
+        assert (phase.source / "one.txt").read_bytes() == child._BYTES
         assert not any(path.name != "one.txt" for path in phase.target.iterdir())
     finally:
         service.close()
-
-
-def test_execution_review_phase_uses_distinct_plan_and_run_identities_and_real_bytes(
-    tmp_path: Path,
-) -> None:
-    phase = child._ExecutionReviewPhase(tmp_path / "source", tmp_path / "target")
-    started = SimpleNamespace(task_id="1" * 32, request_id="2" * 32, session_id="3" * 32)
-    registry = SimpleNamespace(
-        create_task_shell=lambda _command_id: SimpleNamespace(task_id=started.task_id),
-        _lifecycle=SimpleNamespace(read_setup_options=lambda: None),
-        start_setup_plan=lambda *_args, **_kwargs: started,
-        list_tasks=lambda: SimpleNamespace(tasks=(SimpleNamespace(
-            task_id=started.task_id, session_released=True,
-        ),)),
-    )
-    phase.bind(registry)
-    phase.bind_visible_label("Observed task")
-    assert phase.plan == {
-        "task_id": "1" * 32, "request_id": "2" * 32, "session_id": "3" * 32,
-        "task_label": "Observed task",
-    }
-    assert (phase.source / "one.txt").read_bytes() == child._BYTES
-    assert not (phase.target / "one.txt").exists()
-    execution = SimpleNamespace(
-        task_id=started.task_id, request_id="4" * 32, session_id="5" * 32,
-    )
-    phase.record(
-        "start_execution", 1, 2,
-        SimpleNamespace(task_id=started.task_id, request_id=started.request_id), execution,
-    )
-    assert phase.execution["request_id"] != phase.plan["request_id"]
-    (phase.target / "one.txt").write_bytes(child._BYTES)
-    phase.verify_files()
-    assert (phase.source / "one.txt").read_bytes() == child._BYTES
 
 
 def test_journey_defers_blocked_file_verification_until_final_completion(

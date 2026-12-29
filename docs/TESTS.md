@@ -392,6 +392,9 @@ wheel and installations bind later evidence to the source manifest and artifact
 hash without making generated build or cache files package inputs.
 Verify populations at build/install boundaries and revalidate recorded artifacts
 on reuse; identity-record serialization does not require a second population scan.
+The web asset list independently pins the expected icons, registry and notices.
+Check repository tool exclusions against the whole archive, since the package
+identity check covers only `namisync/`.
 
 ### Browser witnesses
 
@@ -415,6 +418,10 @@ attempt, and every key of a task's `causes` part, is null or a frozen cause from
 under a fixed list of host-data keys, including the task record's `snapshot`
 part, which holds only host facts and page bookkeeping; a new key that holds a
 page message must not reuse one of those names.
+
+Run the digest, status and rail identity checks once in the full task-shell
+probe. Keep each startup scenario in its own process so the first task list,
+pending creations and early manual Close start from a fresh page.
 
 Require usable text for each cause in `causes_probe.mjs`. Pin parameters,
 context variants, confirmation, outcomes and recovery guidance there or
@@ -500,6 +507,8 @@ persisted shape. Private helper names are not test authority.
 For SH-G-11, check authored token references and non-color cues by
 control and state in `test_design_tokens.py`. Grouping equivalent selectors
 and moving independent declarations must leave these checks unchanged.
+Check stylesheet order on the wheel's parsed page. Keep mask counts, local
+URLs and per-glyph assignments together in `test_icons.py`.
 Use the installed component gallery for computed styles and geometry.
 The calendar specimens exercise local today, flyout bounds, Gregorian leap
 February, weekday placement, partial-row and long scrolls at all three
@@ -706,6 +715,10 @@ Mica and button glyph color across Windows dark and light and the app Theme
 setting.
 
 #### Execution review completion trace
+
+The ordinary composed command test binds the observed task label and plan
+IDs, checks the source and empty target, then verifies the real copy. The
+installed journey observes the label on the page at both window sizes.
 
 When the installed execution review fails its final host receipt check,
 retain `completion-receipt-trace.json` alongside `completion-checks.json`,
