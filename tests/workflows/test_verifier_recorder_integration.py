@@ -53,6 +53,7 @@ from namisync.modules.executor import NativeCopyBackend, NativeFileSystem
 from namisync.modules.verifier import WindowsUnbufferedReader, verify
 
 from _db_fixtures import NOW, operation, plan, setup_recorder
+from _verifier_fixtures import _integrity_events
 
 
 class _Clock:
@@ -211,8 +212,9 @@ def test_copy_record_then_unbuffered_verify_round_trips_one_factory(
             baseline=copied_attestation,
             scope_token=str(before["scope_token"]),
         )
+        events: list[object] = []
         context = VerifierContext(
-            run=RunContext(lambda _event: None, lambda: None),
+            run=RunContext(events.append, lambda: None),
             clock=_Clock(),
             hasher_factory=factory,
             root_authority=RootAuthority(
@@ -223,18 +225,16 @@ def test_copy_record_then_unbuffered_verify_round_trips_one_factory(
         )
         assert backend._hasher_factory is context.hasher_factory is factory
 
-        result = verify(
+        verify(
             IntegritySelection((item,)),
             context,
             setup.recorder,
             WindowsUnbufferedReader(),
         )
 
-        assert result.outcomes[0].result is IntegrityResult.VERIFIED
-        assert (
-            result.outcomes[0].read_strategy
-            is ReadStrategy.WINDOWS_UNBUFFERED
-        )
+        (outcome,) = _integrity_events(events)
+        assert outcome.result is IntegrityResult.VERIFIED
+        assert outcome.read_strategy is ReadStrategy.WINDOWS_UNBUFFERED
         connection = connect_ledger_reader(setup.recorder.path)
         try:
             after = connection.execute(
@@ -323,8 +323,9 @@ def test_reappeared_baseline_and_clear_are_atomic_across_recorder_rollback(
             scope_token="scope-reappeared",
             reappeared_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
+        events: list[object] = []
         context = VerifierContext(
-            run=RunContext(emit=lambda event: None, checkpoint=lambda: None),
+            run=RunContext(events.append, lambda: None),
             clock=_Clock(),
             hasher_factory=xxh3_128,
             root_authority=RootAuthority(
@@ -344,11 +345,12 @@ def test_reappeared_baseline_and_clear_are_atomic_across_recorder_rollback(
         finally:
             writer.close()
 
-        failed = verify(
+        verify(
             IntegritySelection((item,)), context, setup.recorder, reader
         )
-        assert failed.outcomes[0].result is IntegrityResult.BASELINED
-        assert failed.outcomes[0].reason is IntegrityReason.RECORDING_ERROR
+        (failed,) = _integrity_events(events)
+        assert failed.result is IntegrityResult.BASELINED
+        assert failed.reason is IntegrityReason.RECORDING_ERROR
         assert failed.recording is RecordingStatus.DEGRADED
 
         rolled_back = _row(setup.recorder.path, key)
@@ -361,10 +363,11 @@ def test_reappeared_baseline_and_clear_are_atomic_across_recorder_rollback(
         finally:
             writer.close()
 
-        applied = verify(
+        verify(
             IntegritySelection((item,)), context, setup.recorder, reader
         )
-        assert applied.outcomes[0].result is IntegrityResult.BASELINED
+        _, applied = _integrity_events(events)
+        assert applied.result is IntegrityResult.BASELINED
         assert applied.recording is RecordingStatus.OK
 
         committed = _row(setup.recorder.path, key)

@@ -7,7 +7,6 @@ event, evidence, filesystem-stat, and path contracts live in their respective
 
 from __future__ import annotations
 
-from collections import Counter
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -1011,82 +1010,6 @@ def snapshot_integrity_outcome(
         phase=phase,
         detail_omitted_count=omitted,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class IntegrityRunResult:
-    """Verifier-owned aggregate derived only from emitted item outcomes."""
-
-    outcomes: tuple[IntegrityOutcome, ...]
-    recording: RecordingStatus
-
-    def __post_init__(self) -> None:
-        if type(self.outcomes) is not tuple:
-            raise TypeError("run outcomes must be an exact tuple")
-        if any(not isinstance(outcome, IntegrityOutcome) for outcome in self.outcomes):
-            raise TypeError("run outcomes must contain IntegrityOutcome values")
-        if type(self.recording) is not RecordingStatus:
-            raise TypeError("run recording status has the wrong type")
-        expected = (
-            RecordingStatus.DEGRADED
-            if any(
-                outcome.recording is RecordingStatus.DEGRADED
-                for outcome in self.outcomes
-            )
-            else RecordingStatus.OK
-        )
-        if self.recording is not expected:
-            raise ValueError("run recording status must derive from item outcomes")
-
-    @property
-    def counts(self) -> Mapping[IntegrityResult, int]:
-        return dict(Counter(outcome.result for outcome in self.outcomes))
-
-
-def validate_integrity_run_result(
-    value: object,
-    emitted_outcomes: list[ResultItem] | tuple[ResultItem, ...],
-    *,
-    start: int = 0,
-) -> RecordingStatus:
-    """Validate one verifier aggregate against accepted reliable outcomes."""
-
-    if not isinstance(value, IntegrityRunResult):
-        raise TypeError("integrity runner must return IntegrityRunResult")
-    if type(emitted_outcomes) not in {list, tuple}:
-        raise TypeError("emitted integrity outcomes require an owned sequence")
-    if type(start) is not int:
-        raise TypeError("integrity outcome start must be an integer")
-    if start < 0 or start > len(emitted_outcomes):
-        raise ValueError("integrity outcome start is outside the owned sequence")
-    outcomes = value.outcomes
-    recording = value.recording
-    if type(outcomes) is not tuple:
-        raise TypeError("integrity runner outcomes must be a tuple")
-    if type(recording) is not RecordingStatus:
-        raise TypeError("integrity runner recording has the wrong type")
-    if len(outcomes) != len(emitted_outcomes) - start:
-        raise ValueError("integrity runner outcomes must match emitted outcomes")
-    expected_recording = RecordingStatus.OK
-    for offset, source in enumerate(outcomes):
-        if not isinstance(source, IntegrityOutcome):
-            raise TypeError("integrity runner outcomes have the wrong type")
-        authoritative = emitted_outcomes[start + offset]
-        snapshot = snapshot_integrity_outcome(
-            source,
-            item_id=source.item_id,
-            row_id=source.row_id,
-            location_id=source.location_id,
-            path=source.path,
-            phase=source.phase,
-        )
-        if type(authoritative) is not IntegrityOutcome or snapshot != authoritative:
-            raise ValueError("integrity runner outcomes must match emitted outcomes")
-        if authoritative.recording is RecordingStatus.DEGRADED:
-            expected_recording = RecordingStatus.DEGRADED
-    if recording is not expected_recording:
-        raise ValueError("integrity runner recording must derive from emitted outcomes")
-    return recording
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,7 +36,6 @@ from namisync.core.execution import (
 from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityRecorder,
-    IntegrityRunResult,
     PostCopyCandidate,
     PostCopyRecordIdentity,
     PostCopySelection,
@@ -46,7 +45,6 @@ from namisync.core.integrity import (
     revalidate_post_copy_selection_authority,
     snapshot_integrity_outcome,
     snapshot_post_copy_selection_authority,
-    validate_integrity_run_result,
 )
 from namisync.core.models import (
     IgnoreSet,
@@ -292,7 +290,7 @@ Executor = Callable[
 ]
 PostCopyVerifier = Callable[
     [PostCopySelection, VerifierContext, IntegrityRecorder],
-    IntegrityRunResult,
+    None,
 ]
 
 
@@ -1624,7 +1622,6 @@ def _run_execution(
             result_items.clear()
             return owned
 
-        verification_item_start = len(result_items)
         observed_recording = current.recording
         if retained_verification_authority is None:
             raise RuntimeError("verification continuation snapshot is missing")
@@ -1929,26 +1926,17 @@ def _run_execution(
             )
             del raw_verification_context
             verifier_invoked = True
-            returned_verification = deps.verifier(
+            deps.verifier(
                 current.candidates,
                 verification_context,
                 recording.recorder,
             )
-            try:
-                verification_recording = validate_integrity_run_result(
-                    returned_verification,
-                    result_items,
-                    start=verification_item_start,
-                )
-                reconcile_verification(complete=True)
-            finally:
-                del returned_verification
+            reconcile_verification(complete=True)
             verification_candidates.clear()
             observed_verification_ids.clear()
             current_recording = _combined_recording(
                 current.recording,
                 observed_recording,
-                verification_recording,
             )
             if current_recording is not current.recording:
                 current = replace(current, recording=current_recording)

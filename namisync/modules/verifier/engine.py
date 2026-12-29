@@ -33,7 +33,6 @@ from namisync.core.integrity import (
     IntegrityRecorder,
     IntegrityRecordCommand,
     IntegrityResult,
-    IntegrityRunResult,
     IntegritySelection,
     IntegritySelectionItem,
     InventoryState,
@@ -127,10 +126,10 @@ def baseline(
     ctx: VerifierContext,
     recorder: IntegrityRecorder,
     reader: VerificationReader | None = None,
-) -> IntegrityRunResult:
+) -> None:
     """Create evidence only for freshly selected rows without a baseline."""
 
-    return _run(selection, ctx, recorder, reader, IntegrityMode.BASELINE)
+    _run(selection, ctx, recorder, reader, IntegrityMode.BASELINE)
 
 
 def verify(
@@ -138,10 +137,10 @@ def verify(
     ctx: VerifierContext,
     recorder: IntegrityRecorder,
     reader: VerificationReader | None = None,
-) -> IntegrityRunResult:
+) -> None:
     """Classify selected rows against retained stat and XXH3-128 evidence."""
 
-    return _run(selection, ctx, recorder, reader, IntegrityMode.VERIFY)
+    _run(selection, ctx, recorder, reader, IntegrityMode.VERIFY)
 
 
 def rebaseline(
@@ -149,10 +148,10 @@ def rebaseline(
     ctx: VerifierContext,
     recorder: IntegrityRecorder,
     reader: VerificationReader | None = None,
-) -> IntegrityRunResult:
+) -> None:
     """Explicitly accept freshly inventoried current content as new evidence."""
 
-    return _run(selection, ctx, recorder, reader, IntegrityMode.REBASELINE)
+    _run(selection, ctx, recorder, reader, IntegrityMode.REBASELINE)
 
 
 def verify_post_copy(
@@ -160,10 +159,9 @@ def verify_post_copy(
     ctx: VerifierContext,
     recorder: IntegrityRecorder,
     reader: VerificationReader | None = None,
-) -> IntegrityRunResult:
+) -> None:
     """Read back transient published targets without requiring ledger rows."""
 
-    emitted: list[IntegrityOutcome] = []
     items_total = (
         len(selection.candidates)
         if ctx.post_copy_items_total is None
@@ -196,9 +194,7 @@ def verify_post_copy(
                 processed = _process_post_copy_candidate(
                     candidate, ctx, recorder, actual_reader, reporter, root_invocation
                 )
-                _emit_and_complete(
-                    selection, ctx, reporter, processed, emitted
-                )
+                _emit_and_complete(selection, ctx, reporter, processed)
         except PauseRequested:
             reporter.pause_completed()
             raise
@@ -222,7 +218,6 @@ def verify_post_copy(
                         ctx,
                         reporter,
                         processed,
-                        emitted,
                         emit_progress=False,
                     )
                 reporter.cancellation_completed()
@@ -235,12 +230,6 @@ def verify_post_copy(
             raise
 
         reporter.run_completed()
-        recording = (
-            RecordingStatus.DEGRADED
-            if any(outcome.recording is RecordingStatus.DEGRADED for outcome in emitted)
-            else RecordingStatus.OK
-        )
-        return IntegrityRunResult(tuple(emitted), recording)
 
 
 @dataclass(frozen=True)
@@ -501,12 +490,11 @@ def _run(
     recorder: IntegrityRecorder,
     reader: VerificationReader | None,
     mode: IntegrityMode,
-) -> IntegrityRunResult:
+) -> None:
     if ctx.post_copy_items_total is not None:
         raise ValueError(
             "post-copy progress admission cannot be used for standalone verification"
         )
-    emitted: list[IntegrityOutcome] = []
     reporter = _ProgressReporter(
         selection,
         ctx,
@@ -531,7 +519,7 @@ def _run(
                 processed = _process_item(
                     item, mode, ctx, recorder, actual_reader, reporter, root_invocation
                 )
-                _emit_and_complete(selection, ctx, reporter, processed, emitted)
+                _emit_and_complete(selection, ctx, reporter, processed)
         except PauseRequested:
             # Pending and in-flight items stay pending.  Their reliable outcomes are
             # emitted only when a resumed pass actually settles them.
@@ -555,7 +543,6 @@ def _run(
                         ctx,
                         reporter,
                         processed,
-                        emitted,
                         emit_progress=False,
                     )
                 reporter.cancellation_completed()
@@ -568,12 +555,6 @@ def _run(
             raise
 
         reporter.run_completed()
-        recording = (
-            RecordingStatus.DEGRADED
-            if any(outcome.recording is RecordingStatus.DEGRADED for outcome in emitted)
-            else RecordingStatus.OK
-        )
-        return IntegrityRunResult(tuple(emitted), recording)
 
 
 def _emit_and_complete(
@@ -581,7 +562,6 @@ def _emit_and_complete(
     ctx: VerifierContext,
     reporter: _ProgressReporter,
     processed: _ProcessedItem,
-    emitted: list[IntegrityOutcome],
     *,
     emit_progress: bool = True,
 ) -> None:
@@ -593,7 +573,6 @@ def _emit_and_complete(
     reporter.item_settlement_recorded(
         processed.outcome.item_id, processed.bytes_read
     )
-    emitted.append(processed.outcome)
     if emit_progress:
         reporter.item_completed(processed.outcome.item_id)
 

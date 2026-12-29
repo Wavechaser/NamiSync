@@ -25,8 +25,8 @@ from namisync.core.events import Progress
 from namisync.core.execution import PublishedCopyEvidence
 from namisync.core.integrity import (
     IntegrityMode,
+    IntegrityOutcome,
     IntegrityResult,
-    IntegrityRunResult,
     IntegritySelection,
     IntegritySelectionItem,
     InventoryState,
@@ -93,7 +93,6 @@ def _root_authority(root: Path) -> RootAuthority:
 class VerifierRun:
     """One measured integrity pass plus its recorded commands."""
 
-    result: IntegrityRunResult
     mode: IntegrityMode
     tape: Tape
     recorder: CapturingIntegrityRecorder
@@ -114,9 +113,19 @@ class VerifierRun:
         return progress[-1].bytes_done if progress else 0
 
     @property
+    def outcomes(self) -> tuple[IntegrityOutcome, ...]:
+        return self.tape.of_type(IntegrityOutcome)
+
+    @property
+    def recording(self) -> RecordingStatus:
+        if any(item.recording is RecordingStatus.DEGRADED for item in self.outcomes):
+            return RecordingStatus.DEGRADED
+        return RecordingStatus.OK
+
+    @property
     def results(self) -> dict[str, int]:
         counts: dict[str, int] = {}
-        for outcome in self.result.outcomes:
+        for outcome in self.outcomes:
             counts[outcome.result.value] = counts.get(outcome.result.value, 0) + 1
         return counts
 
@@ -259,11 +268,10 @@ def run_verifier(
     recorder = CapturingIntegrityRecorder()
 
     started = perf_counter()
-    result = RUNNERS[mode](selection, context, recorder, reader)
+    RUNNERS[mode](selection, context, recorder, reader)
     run_seconds = perf_counter() - started
 
     return VerifierRun(
-        result=result,
         mode=mode,
         tape=tape,
         recorder=recorder,
@@ -352,7 +360,7 @@ def prime_baselines(
         tap_reader=False,
     )
     evidence = run.attestations()
-    outcomes = run.result.outcomes
+    outcomes = run.outcomes
     commands = run.recorder.commands
     successful = tuple(
         outcome
@@ -374,7 +382,7 @@ def prime_baselines(
     )
     if not (
         expected > 0
-        and run.result.recording is RecordingStatus.OK
+        and run.recording is RecordingStatus.OK
         and complete_progress
         and len(outcomes) == expected
         and outcome_ids == run.expected_item_ids
@@ -462,11 +470,10 @@ def run_post_copy(
     recorder = CapturingIntegrityRecorder()
 
     started = perf_counter()
-    result = verify_post_copy(selection, context, recorder, reader)
+    verify_post_copy(selection, context, recorder, reader)
     run_seconds = perf_counter() - started
 
     return VerifierRun(
-        result=result,
         mode=IntegrityMode.VERIFY,
         tape=tape,
         recorder=recorder,

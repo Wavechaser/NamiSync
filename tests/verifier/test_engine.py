@@ -171,22 +171,22 @@ def test_verifier_public_facade_preserves_exact_exports_and_signatures() -> None
         "baseline": (
             "(selection: 'IntegritySelection', ctx: 'VerifierContext', "
             "recorder: 'IntegrityRecorder', reader: 'VerificationReader | None' "
-            "= None) -> 'IntegrityRunResult'"
+            "= None) -> 'None'"
         ),
         "rebaseline": (
             "(selection: 'IntegritySelection', ctx: 'VerifierContext', "
             "recorder: 'IntegrityRecorder', reader: 'VerificationReader | None' "
-            "= None) -> 'IntegrityRunResult'"
+            "= None) -> 'None'"
         ),
         "verify": (
             "(selection: 'IntegritySelection', ctx: 'VerifierContext', "
             "recorder: 'IntegrityRecorder', reader: 'VerificationReader | None' "
-            "= None) -> 'IntegrityRunResult'"
+            "= None) -> 'None'"
         ),
         "verify_post_copy": (
             "(selection: 'PostCopySelection', ctx: 'VerifierContext', "
             "recorder: 'IntegrityRecorder', reader: 'VerificationReader | None' "
-            "= None) -> 'IntegrityRunResult'"
+            "= None) -> 'None'"
         ),
     }
 
@@ -228,15 +228,15 @@ def test_verify_classifies_stat_drift_before_digest_mismatch(
     recorder = _Recorder()
     events: list[object] = []
 
-    result = verify(
+    verify(
         selection,
         replace(_context(events), progress_interval_seconds=0),
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is expected_result
-    assert len(_integrity_events(events)) == 1
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is expected_result
     assert len(recorder.commands) == (1 if expected_result is IntegrityResult.VERIFIED else 0)
     if expected_result is IntegrityResult.VERIFIED:
         assert recorder.commands[0].attestation.content.provenance is Provenance.VERIFY_ATTESTED
@@ -335,14 +335,16 @@ def test_verifier_refuses_remount_before_first_native_read(
     )
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _reviewed_context([], root, reviewed_anchor, reviewed_volume),
+        _reviewed_context(events, root, reviewed_anchor, reviewed_volume),
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is IntegrityResult.UNSUPPORTED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.UNSUPPORTED
     assert reader.opened == []
     assert recorder.commands == []
 
@@ -385,14 +387,16 @@ def test_verifier_revalidates_reviewed_mount_between_items(
     )
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((first, second)),
-        _reviewed_context([], root, reviewed_anchor, reviewed_volume),
+        _reviewed_context(events, root, reviewed_anchor, reviewed_volume),
         recorder,
         reader,
     )
 
-    assert [outcome.result for outcome in result.outcomes] == [
+    outcomes = _integrity_events(events)
+    assert [outcome.result for outcome in outcomes] == [
         IntegrityResult.VERIFIED,
         IntegrityResult.UNSUPPORTED,
     ]
@@ -424,14 +428,16 @@ def test_verifier_refuses_opened_handle_on_foreign_volume(
     )
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _reviewed_context([], root, reviewed_anchor, reviewed_volume),
+        _reviewed_context(events, root, reviewed_anchor, reviewed_volume),
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is IntegrityResult.UNSUPPORTED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.UNSUPPORTED
     assert len(reader.opened) == 1
     assert recorder.commands == []
 
@@ -452,22 +458,24 @@ def test_verifier_binds_volume_when_reviewed_anchor_is_unavailable(
         {item.display_path: _StreamSpec(live, (b"abc",), live)}
     )
     recorder = _Recorder()
+    events: list[object] = []
     context = replace(
-        _context([]),
+        _context(events),
         root_authority=RootAuthority(
             logical_root=str(tmp_path),
             expected_volume_id=reviewed_volume,
         ),
     )
 
-    result = verify(
+    verify(
         IntegritySelection((item,)),
         context,
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is IntegrityResult.VERIFIED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.VERIFIED
     assert reader.opened == [(tmp_path, item.display_path)]
     assert len(recorder.commands) == 1
 
@@ -489,14 +497,16 @@ def test_verifier_refuses_reviewed_open_without_volume_identity(
     )
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _reviewed_context([], tmp_path, tmp_path, reviewed_volume),
+        _reviewed_context(events, tmp_path, tmp_path, reviewed_volume),
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is IntegrityResult.UNSUPPORTED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.UNSUPPORTED
     assert len(reader.opened) == 1
     assert recorder.commands == []
 
@@ -561,10 +571,11 @@ def test_verifier_root_and_path_admission_precede_state_shortcuts(
     )
 
     runner = baseline if mode is IntegrityMode.BASELINE else verify
-    result = runner(IntegritySelection((item,)), context, recorder, reader)
+    runner(IntegritySelection((item,)), context, recorder, reader)
 
-    assert result.outcomes[0].result is expected_result
-    assert result.outcomes[0].reason is expected_reason
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is expected_result
+    assert outcome.reason is expected_reason
     assert reader.opened == []
     assert recorder.commands == []
     assert recorder.invalidation_commands == []
@@ -611,15 +622,16 @@ def test_post_copy_root_and_path_admission_precede_side_effects(
         lambda _authority: pytest.fail(admission_message),
     )
 
-    result = verify_post_copy(
+    verify_post_copy(
         PostCopySelection((candidate,)),
         context,
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is expected_result
-    assert result.outcomes[0].reason is expected_reason
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is expected_result
+    assert outcome.reason is expected_reason
     assert reader.opened == []
     assert recorder.commands == []
     assert recorder.invalidation_commands == []
@@ -801,7 +813,8 @@ def test_native_reader_preserves_relative_admission_outcomes(
     expected_reason: IntegrityReason,
 ) -> None:
     authority = RootAuthority(str(tmp_path))
-    context = replace(_context([]), root_authority=authority)
+    events: list[object] = []
+    context = replace(_context(events), root_authority=authority)
     item = _item(
         tmp_path,
         path=r"folder\payload.bin",
@@ -841,32 +854,35 @@ def test_native_reader_preserves_relative_admission_outcomes(
         lambda: pytest.fail("relative refusal reached Windows API setup"),
     )
 
-    result = verify(
+    verify(
         IntegritySelection((item,)),
         context,
         _Recorder(),
         WindowsUnbufferedReader(),
     )
 
-    assert result.outcomes[0].result is expected_result
-    assert result.outcomes[0].reason is expected_reason
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is expected_result
+    assert outcome.reason is expected_reason
 
 
 def test_valid_different_xxh3_digest_remains_a_hash_mismatch(tmp_path: Path) -> None:
     item = _item(tmp_path)
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader(
             {item.display_path: _StreamSpec(item.expected_stat, (b"abd",))}  # type: ignore[arg-type]
         ),
     )
 
-    assert result.outcomes[0].result is IntegrityResult.MISMATCHED
-    assert result.outcomes[0].reason is IntegrityReason.HASH_MISMATCH
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.MISMATCHED
+    assert outcome.reason is IntegrityReason.HASH_MISMATCH
     assert recorder.commands == []
     assert len(recorder.invalidation_commands) == 1
     assert (
@@ -920,7 +936,7 @@ def test_outcomes_carry_the_active_integrity_phase(
     item = _item(tmp_path, baseline_evidence=baseline_evidence)
     events: list[object] = []
 
-    result = runner(
+    runner(
         IntegritySelection((item,)),
         replace(_context(events), progress_interval_seconds=0),
         _Recorder(),
@@ -929,7 +945,8 @@ def test_outcomes_carry_the_active_integrity_phase(
         ),
     )
 
-    assert result.outcomes[0].phase == mode.value
+    (outcome,) = _integrity_events(events)
+    assert outcome.phase == mode.value
     progress = [event for event in events if isinstance(event, Progress)]
     assert all(event.phase == mode.value for event in progress)
     assert [
@@ -964,7 +981,7 @@ def test_outcomes_carry_the_active_integrity_phase(
     }
     assert progress[1].item_attempt_id is None
     assert progress[-1].item_attempt_id is None
-    outcome_index = events.index(result.outcomes[0])
+    outcome_index = events.index(outcome)
     assert events[outcome_index + 1] is progress[-2]
     assert events[-1] is progress[-1]
 
@@ -977,7 +994,7 @@ def test_post_copy_progress_uses_operation_identity_and_clears_after_outcome(
     candidate = _post_copy_candidate(tmp_path, recorded=recorded)
     events: list[object] = []
 
-    result = verify_post_copy(
+    verify_post_copy(
         PostCopySelection((candidate,)),
         replace(_context(events), progress_interval_seconds=0),
         _Recorder(),
@@ -1013,7 +1030,8 @@ def test_post_copy_progress_uses_operation_identity_and_clears_after_outcome(
         (None, None, None, None),
         (None, None, None, None),
     ]
-    assert result.outcomes[0].item_type == "integrity"
+    (outcome,) = _integrity_events(events)
+    assert outcome.item_type == "integrity"
     assert progress[1].item_attempt_id is None
     assert progress[2].item_attempt_id is not None
     assert progress[2].item_attempt_id == progress[3].item_attempt_id
@@ -1022,7 +1040,7 @@ def test_post_copy_progress_uses_operation_identity_and_clears_after_outcome(
     assert all(
         event.current_path == candidate.display_path for event in progress[1:]
     )
-    outcome_index = events.index(result.outcomes[0])
+    outcome_index = events.index(outcome)
     assert events[outcome_index + 1] is progress[-2]
     assert events[-1] is progress[-1]
 
@@ -1077,9 +1095,11 @@ def test_null_hash_verify_baselines_with_verify_provenance_atomically(
     )
     recorder = _Recorder()
 
-    result = verify(IntegritySelection((item,)), _context([]), recorder, reader)
+    events: list[object] = []
+    verify(IntegritySelection((item,)), _context(events), recorder, reader)
 
-    assert result.outcomes[0].result is IntegrityResult.BASELINED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.BASELINED
     command = recorder.commands[0]
     assert command.mode is IntegrityMode.BASELINE
     assert command.attestation.content.provenance is Provenance.VERIFY_ATTESTED
@@ -1118,9 +1138,10 @@ def test_post_copy_readback_classifies_without_a_ledger_identity(
     selection = PostCopySelection((candidate,))
     recorder = _Recorder()
 
-    result = verify_post_copy(
+    events: list[object] = []
+    verify_post_copy(
         selection,
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader(
             {
@@ -1131,7 +1152,7 @@ def test_post_copy_readback_classifies_without_a_ledger_identity(
         ),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.VERIFIED
     assert outcome.row_id is None
     assert outcome.location_id is None
@@ -1139,7 +1160,6 @@ def test_post_copy_readback_classifies_without_a_ledger_identity(
     assert outcome.reason is IntegrityReason.RECORDING_ERROR
     assert outcome.detail == "copy evidence was not durably recorded"
     assert outcome.record_disposition is None
-    assert result.recording is RecordingStatus.DEGRADED
     assert selection.completed_bytes == {candidate.item_id: 3}
     assert recorder.commands == []
     assert recorder.invalidation_commands == []
@@ -1151,9 +1171,10 @@ def test_post_copy_match_uses_readback_provenance_and_degrades_stale_recording(
     candidate = _post_copy_candidate(tmp_path)
     recorder = _Recorder(RecordDisposition.STALE)
 
-    result = verify_post_copy(
+    events: list[object] = []
+    verify_post_copy(
         PostCopySelection((candidate,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader(
             {
@@ -1164,7 +1185,7 @@ def test_post_copy_match_uses_readback_provenance_and_degrades_stale_recording(
         ),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.VERIFIED
     assert outcome.reason is IntegrityReason.RECORDING_STALE
     assert outcome.recording is RecordingStatus.DEGRADED
@@ -1205,9 +1226,10 @@ def test_post_copy_stat_drift_precedes_stable_digest_mismatch(
     candidate = _post_copy_candidate(tmp_path)
     recorder = _Recorder()
 
-    result = verify_post_copy(
+    events: list[object] = []
+    verify_post_copy(
         PostCopySelection((candidate,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader(
             {
@@ -1218,7 +1240,7 @@ def test_post_copy_stat_drift_precedes_stable_digest_mismatch(
         ),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is expected_result
     assert outcome.reason is expected_reason
     assert recorder.commands == []
@@ -1236,14 +1258,15 @@ def test_post_copy_missing_subject_records_verification_invalidation(
     candidate = _post_copy_candidate(tmp_path)
     recorder = _Recorder()
 
-    result = verify_post_copy(
+    events: list[object] = []
+    verify_post_copy(
         PostCopySelection((candidate,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({candidate.display_path: FileNotFoundError("gone")}),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.MISSING
     assert outcome.reason is IntegrityReason.NOT_FOUND
     assert outcome.read_strategy is None
@@ -1311,12 +1334,10 @@ def test_post_copy_pause_resume_preserves_completed_candidates_without_duplicate
         paused_progress[-1].item_bytes_total,
     ) == (1, None, None, None, None)
 
-    resumed = verify_post_copy(selection, _context(events), recorder, reader)
+    verify_post_copy(selection, _context(events), recorder, reader)
 
     outcomes = _integrity_events(events)
-    assert len(outcomes) == len(candidates)
-    assert len({outcome.item_id for outcome in outcomes}) == len(candidates)
-    assert len(resumed.outcomes) == 2
+    assert [outcome.item_id for outcome in outcomes] == [item.item_id for item in candidates]
     assert selection.completed_count == len(candidates)
     assert selection.processed_bytes == 9
     assert recorder.commands == []
@@ -1334,14 +1355,16 @@ def test_untrusted_filesystem_identity_is_not_promoted_from_reader_handle(
     )
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({item.display_path: _StreamSpec(handle_stat, (b"abc",))}),
     )
 
-    assert result.outcomes[0].result is IntegrityResult.VERIFIED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.VERIFIED
     assert recorder.commands[0].attestation.subject.file_identity is None
 
 
@@ -1350,10 +1373,12 @@ def test_baseline_refuses_to_overwrite_established_evidence(tmp_path: Path) -> N
     reader = _FakeReader({})
     recorder = _Recorder()
 
-    result = baseline(IntegritySelection((item,)), _context([]), recorder, reader)
+    events: list[object] = []
+    baseline(IntegritySelection((item,)), _context(events), recorder, reader)
 
-    assert result.outcomes[0].result is IntegrityResult.ERROR
-    assert result.outcomes[0].reason is IntegrityReason.BASELINE_EXISTS
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.ERROR
+    assert outcome.reason is IntegrityReason.BASELINE_EXISTS
     assert reader.opened == []
     assert recorder.commands == []
 
@@ -1378,14 +1403,16 @@ def test_rebaseline_accepts_fresh_current_stat_without_calling_it_verified(
     )
     recorder = _Recorder()
 
-    result = rebaseline(
+    events: list[object] = []
+    rebaseline(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({item.display_path: _StreamSpec(current_stat, (b"new",))}),
     )
 
-    assert result.outcomes[0].result is IntegrityResult.BASELINED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.BASELINED
     command = recorder.commands[0]
     assert command.mode is IntegrityMode.REBASELINE
     assert command.expected_baseline == item.baseline
@@ -1417,16 +1444,16 @@ def test_missing_invalidates_while_unsupported_and_read_errors_do_not(
     recorder = _Recorder()
     events: list[object] = []
 
-    result = verify(
+    verify(
         IntegritySelection((item,)),
         _context(events),
         recorder,
         _FakeReader({item.display_path: entry}),
     )
 
-    assert result.outcomes[0].result is expected
-    assert result.outcomes[0].reason is reason
-    assert len(_integrity_events(events)) == 1
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is expected
+    assert outcome.reason is reason
     assert recorder.commands == []
     assert len(recorder.invalidation_commands) == (
         1 if expected is IntegrityResult.MISSING else 0
@@ -1443,14 +1470,16 @@ def test_expected_missing_and_unsupported_rows_are_never_opened(tmp_path: Path) 
     unsupported = _item(tmp_path, number=2, expected_state=InventoryState.UNSUPPORTED)
     reader = _FakeReader({})
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((missing, unsupported)),
-        _context([]),
+        _context(events),
         _Recorder(),
         reader,
     )
 
-    assert [outcome.result for outcome in result.outcomes] == [
+    outcomes = _integrity_events(events)
+    assert [outcome.result for outcome in outcomes] == [
         IntegrityResult.MISSING,
         IntegrityResult.UNSUPPORTED,
     ]
@@ -1463,15 +1492,17 @@ def test_read_drift_records_verification_invalidation(tmp_path: Path) -> None:
     item = _item(tmp_path, expected_stat=before)
     recorder = _Recorder()
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({item.display_path: _StreamSpec(before, (b"abc",), after)}),
     )
 
-    assert result.outcomes[0].result is IntegrityResult.MODIFIED
-    assert result.outcomes[0].reason is IntegrityReason.READ_DRIFT
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.MODIFIED
+    assert outcome.reason is IntegrityReason.READ_DRIFT
     assert recorder.commands == []
     assert len(recorder.invalidation_commands) == 1
     assert (
@@ -1489,14 +1520,15 @@ def test_empty_subject_reports_a_bounded_zero_byte_stream(tmp_path: Path) -> Non
     )
     events: list[object] = []
 
-    result = verify(
+    verify(
         IntegritySelection((item,)),
         replace(_context(events), progress_interval_seconds=0),
         _Recorder(),
         _FakeReader({item.display_path: _StreamSpec(stat, ())}),
     )
 
-    assert result.outcomes[0].result is IntegrityResult.VERIFIED
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.VERIFIED
     determinate = [
         event
         for event in events
@@ -1529,7 +1561,7 @@ def test_growing_subject_suppresses_item_fraction_and_expands_physical_total(
     )
     events: list[object] = []
 
-    result = verify(
+    verify(
         IntegritySelection((growing, pending)),
         replace(_context(events), progress_interval_seconds=0),
         _Recorder(),
@@ -1545,11 +1577,12 @@ def test_growing_subject_suppresses_item_fraction_and_expands_physical_total(
         ),
     )
 
-    assert [outcome.result for outcome in result.outcomes] == [
+    outcomes = _integrity_events(events)
+    assert [outcome.result for outcome in outcomes] == [
         IntegrityResult.MODIFIED,
         IntegrityResult.VERIFIED,
     ]
-    assert result.outcomes[0].reason is IntegrityReason.READ_DRIFT
+    assert outcomes[0].reason is IntegrityReason.READ_DRIFT
     growing_progress = [
         event
         for event in events
@@ -1587,7 +1620,7 @@ def test_growing_subject_suppresses_item_fraction_and_expands_physical_total(
     assert all(event.bytes_done <= event.bytes_total for event in progress)
     assert (progress[-1].bytes_done, progress[-1].bytes_total) == (9, 9)
 
-    outcome_index = events.index(result.outcomes[0])
+    outcome_index = events.index(outcomes[0])
     cleared = events[outcome_index + 1]
     assert isinstance(cleared, Progress)
     assert (
@@ -1748,20 +1781,20 @@ def test_negative_recording_error_preserves_modified_truth_and_degrades(
     item = _item(tmp_path, expected_stat=before)
     recorder = _Recorder(error=OSError("sqlite unavailable"))
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({item.display_path: _StreamSpec(before, (b"abc",), after)}),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.MODIFIED
     assert outcome.reason is IntegrityReason.RECORDING_ERROR
     assert outcome.detail == "OSError: sqlite unavailable"
     assert outcome.recording is RecordingStatus.DEGRADED
     assert outcome.record_disposition is None
-    assert result.recording is RecordingStatus.DEGRADED
     assert len(recorder.invalidation_commands) == 1
     assert recorder.commands == []
 
@@ -1772,20 +1805,20 @@ def test_conditional_stale_recording_degrades_only_recording_axis(
     item = _item(tmp_path)
     recorder = _Recorder(RecordDisposition.STALE)
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _context([]),
+        _context(events),
         recorder,
         _FakeReader({item.display_path: _StreamSpec(item.expected_stat, (b"abc",))}),  # type: ignore[arg-type]
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.VERIFIED
     assert outcome.recording is RecordingStatus.DEGRADED
     assert outcome.reason is IntegrityReason.RECORDING_STALE
     assert outcome.detail is None
     assert outcome.record_disposition is RecordDisposition.STALE
-    assert result.recording is RecordingStatus.DEGRADED
     assert len(recorder.commands) == 1
     assert recorder.invalidation_commands == []
 
@@ -1797,11 +1830,13 @@ def test_canonical_key_validation_prevents_wrong_target_open(tmp_path: Path) -> 
     )
     reader = _FakeReader({})
 
-    result = verify(
-        IntegritySelection((item,)), _context([]), _Recorder(), reader
+    events: list[object] = []
+    verify(
+        IntegritySelection((item,)), _context(events), _Recorder(), reader
     )
 
-    assert result.outcomes[0].reason is IntegrityReason.PATH_INVALID
+    (outcome,) = _integrity_events(events)
+    assert outcome.reason is IntegrityReason.PATH_INVALID
     assert reader.opened == []
 
 
@@ -1851,8 +1886,7 @@ def test_cancellation_emits_exactly_one_outcome_for_every_selected_row(
         verify(selection, _context(events, checkpoint), recorder, reader)
 
     outcomes = _integrity_events(events)
-    assert len(outcomes) == len(items)
-    assert len({outcome.item_id for outcome in outcomes}) == len(items)
+    assert [outcome.item_id for outcome in outcomes] == [item.item_id for item in items]
     assert [outcome.result for outcome in outcomes[:completed_before_cancel]] == [
         IntegrityResult.VERIFIED
     ] * completed_before_cancel
@@ -1894,12 +1928,10 @@ def test_pause_resume_preserves_completed_rows_without_duplicates(tmp_path: Path
         paused_progress[-1].item_bytes_total,
     ) == (1, None, None, None, None)
 
-    resumed = verify(selection, _context(events), recorder, reader)
+    verify(selection, _context(events), recorder, reader)
 
     outcomes = _integrity_events(events)
-    assert len(outcomes) == len(items)
-    assert len({outcome.item_id for outcome in outcomes}) == len(items)
-    assert len(resumed.outcomes) == 2
+    assert [outcome.item_id for outcome in outcomes] == [item.item_id for item in items]
     assert selection.completed_count == len(items)
     assert len(recorder.commands) == len(items)
 
@@ -1963,10 +1995,12 @@ def test_cancellation_during_hash_marks_in_flight_item_canceled(tmp_path: Path) 
     assert (final_progress.bytes_done, final_progress.bytes_total) == (1, 4)
 
 
+@pytest.mark.parametrize("recorded", [False, True])
 def test_post_copy_cancellation_clears_progress_after_reliable_outcome(
     tmp_path: Path,
+    recorded: bool,
 ) -> None:
-    candidate = _post_copy_candidate(tmp_path, recorded=False)
+    candidate = _post_copy_candidate(tmp_path, recorded=recorded)
     selection = PostCopySelection((candidate,))
     events: list[object] = []
     calls = 0
@@ -1993,10 +2027,17 @@ def test_post_copy_cancellation_clears_progress_after_reliable_outcome(
             ),
         )
 
-    outcomes = _integrity_events(events)
-    assert [outcome.result for outcome in outcomes] == [IntegrityResult.CANCELED]
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.CANCELED
+    assert (outcome.item_id, outcome.path) == (candidate.item_id, candidate.display_path)
+    assert (outcome.row_id, outcome.location_id) == (
+        ("row-1", "location-1") if recorded else (None, None)
+    )
+    assert outcome.recording is (
+        RecordingStatus.OK if recorded else RecordingStatus.DEGRADED
+    )
     final_progress = events[-1]
-    assert events.index(outcomes[0]) < len(events) - 1
+    assert events.index(outcome) < len(events) - 1
     assert isinstance(final_progress, Progress)
     assert (
         final_progress.item_id,
@@ -2062,15 +2103,15 @@ def test_pause_during_hash_restarts_pending_item_without_outcome_or_progress_reg
     ) == (item.item_id, "integrity", 1, 3)
 
     resume_start = len(events)
-    result = verify(
+    verify(
         selection,
         replace(_context(events), progress_interval_seconds=0),
         recorder,
         reader,
     )
 
-    assert result.outcomes[0].result is IntegrityResult.VERIFIED
-    assert len(_integrity_events(events)) == 1
+    (outcome,) = _integrity_events(events)
+    assert outcome.result is IntegrityResult.VERIFIED
     progress = [event for event in events if isinstance(event, Progress)]
     assert [event.bytes_done for event in progress] == sorted(
         event.bytes_done for event in progress
@@ -2676,7 +2717,7 @@ def test_runner_retains_verifier_outcomes_across_pause_then_cancel(
     )
 
     def work(run_ctx: RunContext) -> OperationResult:
-        integrity = verify(
+        verify(
             selection,
             VerifierContext(
                 run=run_ctx,
@@ -2687,13 +2728,7 @@ def test_runner_retains_verifier_outcomes_across_pause_then_cancel(
             recorder,
             reader,
         )
-        return OperationResult(
-            status=SessionState.COMPLETED,
-            recording=integrity.recording,
-            items=integrity.outcomes,
-            bytes_done=selection.processed_bytes,
-            bytes_total=selection.processed_bytes,
-        )
+        raise AssertionError("pause or cancellation must unwind the verifier")
 
     def pause_after_one() -> None:
         if len(_integrity_events(emitted)) >= 1:
@@ -2859,7 +2894,7 @@ def test_fast_items_have_constant_progress_boundaries(
         }
     )
 
-    result = verify(
+    verify(
         IntegritySelection(items),
         _context(events, monotonic=lambda: 0.0),
         _Recorder(),
@@ -2871,7 +2906,7 @@ def test_fast_items_have_constant_progress_boundaries(
     assert len(progress) == 2
     assert len(outcomes) == len(items)
     assert len(events) == len(items) + 2
-    assert result.outcomes == tuple(outcomes)
+    assert [item.item_id for item in outcomes] == [item.item_id for item in items]
     assert all(event.item_id is None for event in progress)
     assert (progress[0].items_done, progress[-1].items_done) == (0, len(items))
     assert events[0] is progress[0]
@@ -2887,7 +2922,7 @@ def test_fast_post_copy_items_have_constant_progress_boundaries(
     )
     events: list[object] = []
 
-    result = verify_post_copy(
+    verify_post_copy(
         PostCopySelection(candidates),
         _context(events, monotonic=lambda: 0.0),
         _Recorder(),
@@ -2906,7 +2941,7 @@ def test_fast_post_copy_items_have_constant_progress_boundaries(
     assert len(progress) == 2
     assert len(outcomes) == len(candidates)
     assert len(events) == len(candidates) + 2
-    assert result.outcomes == tuple(outcomes)
+    assert [item.item_id for item in outcomes] == [item.item_id for item in candidates]
     assert all(event.item_id is None for event in progress)
     assert (progress[0].items_done, progress[-1].items_done) == (
         0,
@@ -2933,7 +2968,7 @@ def test_empty_successful_selection_has_two_inactive_progress_boundaries(
         result = verify(IntegritySelection(()), context, recorder, reader)
 
     progress = [event for event in events if isinstance(event, Progress)]
-    assert result.outcomes == ()
+    assert result is None
     assert _integrity_events(events) == []
     assert len(progress) == 2
     assert len(events) == 2
@@ -3153,7 +3188,10 @@ def test_native_verifier_holds_lazy_roots_preserves_checks_and_releases(
             child.mkdir()
             child.rmdir()
 
+    events: list[object] = []
+
     def emit(event):
+        events.append(event)
         if isinstance(event, Progress) and verifier_native._ROOT_INVOCATION.get() is not None:
             with pytest.raises(OSError) as refused:
                 root.rename(root.with_name(root.name + "-moved"))
@@ -3169,10 +3207,12 @@ def test_native_verifier_holds_lazy_roots_preserves_checks_and_releases(
     monkeypatch.setattr(root_authority_module.RootHold, "require_ordinary", guard)
     reader = AuthorityBoundTappedReader(WindowsUnbufferedReader()) if tap else None
     recorder = _Recorder()
-    result = runner(selection, context, recorder, reader)
+    runner(selection, context, recorder, reader)
+    outcomes = _integrity_events(events)
     expected = IntegrityResult.BASELINED if mode in {"baseline", "rebaseline"} else IntegrityResult.VERIFIED
-    assert [outcome.result for outcome in result.outcomes] == [expected, expected]
-    assert len(recorder.commands) == 2 and result.recording is RecordingStatus.OK
+    assert [outcome.result for outcome in outcomes] == [expected, expected]
+    assert len(recorder.commands) == 2
+    assert all(item.recording is RecordingStatus.OK for item in outcomes)
     assert admissions == [context.root_authority]
     assert relative_stats == [str(root / f"file-{number}.bin") for number in (1, 2)]
     assert final_paths == [f"file-{number}.bin" for number in (1, 2)]
@@ -3217,9 +3257,12 @@ def test_unholdable_native_verifier_keeps_admission_and_override_dispatch(
     monkeypatch.setattr(verifier_engine, "admit_root", admit)
     try:
         recorder = _Recorder()
-        result = runner(selection, context, recorder, SwappingReader())
-        assert [outcome.result for outcome in result.outcomes] == [IntegrityResult.VERIFIED, IntegrityResult.UNSUPPORTED]
-        assert result.outcomes[1].reason is IntegrityReason.UNSUPPORTED_READ
+        events: list[object] = []
+        context = replace(context, run=RunContext(events.append, lambda: None))
+        runner(selection, context, recorder, SwappingReader())
+        outcomes = _integrity_events(events)
+        assert [outcome.result for outcome in outcomes] == [IntegrityResult.VERIFIED, IntegrityResult.UNSUPPORTED]
+        assert outcomes[1].reason is IntegrityReason.UNSUPPORTED_READ
         assert admissions == [context.root_authority, context.root_authority]
         assert opened == ["file-1.bin"] and len(recorder.commands) == 1
     finally:

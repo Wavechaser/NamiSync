@@ -23,7 +23,6 @@ from namisync.core.execution import (
 from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityResult,
-    IntegrityRunResult,
     PostCopyCandidate,
     PostCopyRecordIdentity,
     PostCopySelection,
@@ -174,11 +173,8 @@ def _post_copy_verifier_with(reader, verifier_recorder=None):
     return verifier
 
 
-def test_verifier_rejects_aggregate_outcome_missing_from_reliable_emission() -> None:
+def test_verifier_detaches_the_accepted_outcome_before_recording_finish() -> None:
     class HiddenIntegrityOutcome(IntegrityOutcome):
-        pass
-
-    class HiddenRunResult(IntegrityRunResult):
         pass
 
     class InspectRecording(_Recording):
@@ -188,13 +184,12 @@ def test_verifier_rejects_aggregate_outcome_missing_from_reliable_emission() -> 
             recording: RecordingStatus,
         ) -> None:
             gc.collect()
-            assert aggregate_refs[-1]() is None
+            assert producer_refs[-1]() is None
             super().finish(status, recording)
 
     operation = _operation(87, 5)
     continuation = _verify_continuation_fixture(operation)
     producer_refs: list[ref[_PrivateWorkflowFrameValue]] = []
-    aggregate_refs: list[ref[HiddenRunResult]] = []
     events: list[object] = []
 
     def verifier(selection, context, recorder):
@@ -216,20 +211,6 @@ def test_verifier_rejects_aggregate_outcome_missing_from_reliable_emission() -> 
         context.run.emit(item)
         object.__setattr__(item, "path", "producer-mutated.txt")
         selection.mark_completed(candidate.item_id, candidate.expected_stat.size)
-        unreported = IntegrityOutcome(
-            item_id="unreported",
-            row_id=None,
-            location_id=None,
-            path="unreported.txt",
-            result=IntegrityResult.ERROR,
-            recording=RecordingStatus.DEGRADED,
-        )
-        aggregate = HiddenRunResult(
-            (unreported,),
-            RecordingStatus.DEGRADED,
-        )
-        aggregate_refs.append(ref(aggregate))
-        return aggregate
 
     recordings: list[_Recording] = []
     dependencies = _deps(
@@ -263,18 +244,15 @@ def test_verifier_rejects_aggregate_outcome_missing_from_reliable_emission() -> 
         identity.location_id,
     )
     assert item.phase == "verify"
-    assert result.phases[-1].status is PhaseStatus.INCOMPLETE
-    assert result.error == FailureDetail(
-        "ValueError",
-        "integrity runner outcomes must match emitted outcomes",
-    )
+    assert result.phases[-1].status is PhaseStatus.COMPLETED
+    assert result.error is None
     assert result.recording is RecordingStatus.OK
     gc.collect()
     assert producer_refs and all(reference() is None for reference in producer_refs)
-    assert aggregate_refs and all(reference() is None for reference in aggregate_refs)
+    assert recordings[0].finishes == [(SessionState.COMPLETED, RecordingStatus.OK)]
 
 
-def test_verifier_aggregate_cannot_erase_emitted_recording_degradation() -> None:
+def test_verifier_mutation_cannot_erase_emitted_recording_degradation() -> None:
     operation = _operation(90, 5)
     continuation = _verify_continuation_fixture(operation)
 
@@ -289,12 +267,7 @@ def test_verifier_aggregate_cannot_erase_emitted_recording_degradation() -> None
         selection.note_bytes_processed(candidate.expected_stat.size)
         context.run.emit(outcome)
         selection.mark_completed(candidate.item_id, candidate.expected_stat.size)
-        aggregate = IntegrityRunResult(
-            (outcome,),
-            RecordingStatus.DEGRADED,
-        )
-        object.__setattr__(aggregate, "recording", RecordingStatus.OK)
-        return aggregate
+        object.__setattr__(outcome, "recording", RecordingStatus.OK)
 
     recordings: list[_Recording] = []
     result = run_execution(
@@ -311,11 +284,8 @@ def test_verifier_aggregate_cannot_erase_emitted_recording_degradation() -> None
     assert len(result.items) == 1
     assert result.items[0].recording is RecordingStatus.DEGRADED
     assert result.recording is RecordingStatus.DEGRADED
-    assert result.phases[-1].status is PhaseStatus.INCOMPLETE
-    assert result.error == FailureDetail(
-        "ValueError",
-        "integrity runner recording must derive from emitted outcomes",
-    )
+    assert result.phases[-1].status is PhaseStatus.COMPLETED
+    assert result.error is None
     assert recordings[0].finishes == [
         (SessionState.COMPLETED, RecordingStatus.DEGRADED)
     ]
@@ -334,10 +304,9 @@ def test_verifier_success_requires_exact_emitted_completion(
         if corruption == "silent-completion":
             selection.note_bytes_processed(candidate.expected_stat.size)
             selection.mark_completed(candidate.item_id, candidate.expected_stat.size)
-            return IntegrityRunResult((), RecordingStatus.OK)
+            return
         outcome = _integrity_outcome(candidate)
         context.run.emit(outcome)
-        return IntegrityRunResult((outcome,), RecordingStatus.OK)
 
     result = run_execution(
         continuation,
@@ -561,6 +530,8 @@ def test_verifier_reliable_outcome_sink_failure_does_not_accept_or_complete(
     assert not any(isinstance(body, IntegrityOutcome) for body in delivered)
     assert not any(isinstance(item, IntegrityOutcome) for item in result.items)
     assert dict(continuation.candidates.completed_bytes) == {}
+    assert result.phases[-1].items_done == 0
+    assert result.phases[-1].bytes_done == operation.content_bytes
     assert result.phases[-1].status is PhaseStatus.INCOMPLETE
     assert result.error == FailureDetail(
         "RuntimeError",
@@ -635,7 +606,6 @@ def test_verifier_checkpoint_allows_an_accepted_pending_completion() -> None:
         context.run.emit(outcome)
         context.run.checkpoint()
         selection.mark_completed(candidate.item_id, candidate.expected_stat.size)
-        return IntegrityRunResult((outcome,), RecordingStatus.OK)
 
     result = run_execution(
         continuation,
@@ -706,7 +676,6 @@ def test_verifier_cannot_launder_unselected_status_into_incomplete_result() -> N
     def verifier(selection, context, recorder):
         del selection, context, recorder
         xset.status[OpId("f" * 32)] = Outcome.FAILED
-        return IntegrityRunResult((), RecordingStatus.OK)
 
     with pytest.raises(ValueError, match="status contains unselected operation ids"):
         run_execution(
@@ -1084,6 +1053,41 @@ def test_partial_execution_still_verifies_every_successful_publish() -> None:
     ]
 
 
+def test_verified_copy_cannot_erase_failed_directory_metadata_restoration() -> None:
+    operation = _operation(5, 4)
+    recordings: list[_Recording] = []
+
+    def executor(xset, context, recorder, policies, fs):
+        copied = _successful_executor(operation)(xset, context, recorder, policies, fs)
+        xset.note_task_recording_issue(
+            TaskRecordingIssueReason.POST_SETTLEMENT_STATE_DIVERGED,
+            "resumed directory metadata restoration failed",
+        )
+        return replace(
+            copied,
+            status=SessionState.FAILED,
+            recording=xset.recording,
+            recording_issues=xset.recording_issues,
+        )
+
+    result = run_execution(
+        ExecuteContinuation(_execution_set(operation), verify_after_execute=True),
+        RunContext(lambda body: None, lambda: None),
+        _deps(executor=executor, verifier=_verify_all, recordings=recordings),
+    )
+
+    copied, verified = result.items
+    assert copied.outcome is Outcome.SUCCEEDED
+    assert verified.result is IntegrityResult.VERIFIED
+    assert [phase.status for phase in result.phases] == [
+        PhaseStatus.FAILED,
+        PhaseStatus.COMPLETED,
+    ]
+    assert result.status is SessionState.FAILED
+    assert result.recording is RecordingStatus.DEGRADED
+    assert recordings[0].finishes == [(SessionState.FAILED, RecordingStatus.DEGRADED)]
+
+
 def test_rowless_matching_readback_keeps_filesystem_success_and_degrades_recording() -> None:
     operation = _operation(5, 4)
     xset = _execution_set(operation)
@@ -1265,10 +1269,10 @@ def test_degraded_outcome_snapshot_failure_keeps_progress_and_phase_aligned() ->
     ("fault", "message"),
     [
         ("context", "verifier context failed"),
-        ("result", "integrity runner must return IntegrityRunResult"),
+        ("missing", "post-copy verifier returned with pending candidates"),
     ],
 )
-def test_verify_setup_and_result_errors_finish_once_with_visible_phase(
+def test_verify_setup_and_coverage_errors_finish_once_with_visible_phase(
     fault: str,
     message: str,
 ) -> None:
@@ -1279,8 +1283,8 @@ def test_verify_setup_and_result_errors_finish_once_with_visible_phase(
     deps = _deps(
         executor=_successful_executor(operation),
         verifier=(
-            (lambda *args: object())
-            if fault == "result"
+            (lambda *args: None)
+            if fault == "missing"
             else lambda *args: pytest.fail("verifier unexpectedly started")
         ),
         recordings=recordings,
@@ -1504,6 +1508,7 @@ def test_xv_4_verify_pause_resumes_remaining_without_duplicates() -> None:
         str(second.op_id),
     ]
     assert resumed.recording is RecordingStatus.DEGRADED
+    assert resumed.phases[1].items_done == resumed.phases[1].items_total == 2
     assert resumed.phases[1].bytes_done == 10
     assert resumed.phases[1].bytes_total == 10
     assert resumed_recordings[0].finishes == [
@@ -1519,7 +1524,6 @@ def test_verify_phase_total_counts_completed_physical_read_overrun() -> None:
 
     def verify_with_physical_reads(selection, context, recorder):
         del recorder
-        outcomes: list[IntegrityOutcome] = []
         for candidate, bytes_read in zip(
             selection.pending,
             (4, 0),
@@ -1529,8 +1533,6 @@ def test_verify_phase_total_counts_completed_physical_read_overrun() -> None:
             outcome = _integrity_outcome(candidate)
             context.run.emit(outcome)
             selection.mark_completed(candidate.item_id, bytes_read)
-            outcomes.append(outcome)
-        return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
     result = run_execution(
         ExecuteContinuation(xset, verify_after_execute=True),
@@ -1577,7 +1579,6 @@ def test_verify_phase_total_retains_abandoned_attempt_work_across_resume() -> No
 
     def verify_with_physical_reads(selection, context, recorder):
         del recorder
-        outcomes: list[IntegrityOutcome] = []
         for candidate, bytes_read in zip(
             selection.pending,
             (4, 0),
@@ -1587,8 +1588,6 @@ def test_verify_phase_total_retains_abandoned_attempt_work_across_resume() -> No
             outcome = _integrity_outcome(candidate)
             context.run.emit(outcome)
             selection.mark_completed(candidate.item_id, bytes_read)
-            outcomes.append(outcome)
-        return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
     resumed = run_execution(
         restored,

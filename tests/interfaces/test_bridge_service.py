@@ -2838,7 +2838,6 @@ def test_br_g_29_folder_verify_continues_past_one_unreadable_frozen_subject(
         IntegrityMode,
         IntegrityOutcome,
         IntegrityResult,
-        IntegrityRunResult,
         InventoryState,
     )
     from namisync.core.models import (
@@ -2921,8 +2920,8 @@ def test_br_g_29_folder_verify_continues_past_one_unreadable_frozen_subject(
             (item.display_path, item.expected_state.value)
             for item in selection.items
         )
-        outcomes = tuple(
-            IntegrityOutcome(
+        for item in selection.items:
+            outcome = IntegrityOutcome(
                 item_id=item.item_id,
                 row_id=item.row_id,
                 location_id=item.location_id,
@@ -2934,17 +2933,10 @@ def test_br_g_29_folder_verify_continues_past_one_unreadable_frozen_subject(
                     else IntegrityResult.VERIFIED
                 ),
             )
-            for item in selection.items
-        )
-        for item, outcome in zip(selection.items, outcomes, strict=True):
             size = 0 if item.expected_stat is None else item.expected_stat.size
             selection.note_bytes_processed(size)
             context.run.emit(outcome)
             selection.mark_completed(item.item_id, size)
-        return IntegrityRunResult(
-            outcomes,
-            RecordingStatus.OK,
-        )
 
     runtime, location_id = _runtime(
         tmp_path,

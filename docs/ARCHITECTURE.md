@@ -845,7 +845,9 @@ See `EXECUTOR.md` and `TOOLS.md`.
 
 **Tier:** Capability · **Status:** Active
 
-`verify|baseline|rebaseline(selection, ctx, recorder, reader) -> IntegrityRunResult`
+The standalone and post-copy entry points emit one reliable
+`IntegrityOutcome` per settled item. Workflows check accepted outcomes against
+the selection and its completion state.
 
 Owns per-item classification, progress, conditional evidence recording, and
 integrity outcome policy. Its native reader owns cache-honest, handle-bound

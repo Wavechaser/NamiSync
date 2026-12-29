@@ -34,7 +34,6 @@ from namisync.core.integrity import (
     IntegrityMode,
     IntegrityOutcome,
     IntegrityResult,
-    IntegrityRunResult,
     IntegritySelection,
     IntegritySelectionItemFact,
     IntegritySelectionItem,
@@ -46,7 +45,6 @@ from namisync.core.integrity import (
     revalidate_integrity_selection_authority,
     snapshot_integrity_selection_authority,
     snapshot_integrity_outcome,
-    validate_integrity_run_result,
 )
 from namisync.core.models import (
     CapabilityProfile,
@@ -1046,7 +1044,7 @@ class Scanner(Protocol):
 
 
 IntegrityRunner = Callable[
-    [IntegritySelection, VerifierContext, LedgerRecorder], IntegrityRunResult
+    [IntegritySelection, VerifierContext, LedgerRecorder], None
 ]
 
 
@@ -2014,8 +2012,6 @@ def run_integrity(
             confirmed_processed_bytes = selection_authority.processed_bytes
             confirmed_bytes_total = selection_authority.bytes_total_high_water
             pending_completion_id: str | None = None
-            full_reconciliation_attempted = False
-            full_reconciliation_error: BaseException | None = None
 
             def reconcile_verification_edge(
                 *,
@@ -2115,34 +2111,23 @@ def run_integrity(
                 confirmed_processed_bytes = processed_bytes
                 confirmed_bytes_total = bytes_total
 
-            def revalidate_runner_authority_once() -> None:
-                nonlocal full_reconciliation_attempted
-                nonlocal full_reconciliation_error
-                if full_reconciliation_attempted:
-                    if full_reconciliation_error is not None:
-                        raise full_reconciliation_error
-                    return
-                full_reconciliation_attempted = True
-                try:
-                    revalidate_integrity_selection_authority(
-                        selection,
-                        selection_authority,
-                        allow_progress=True,
-                    )
-                except BaseException as error:
-                    full_reconciliation_error = error
-                    raise
-
-            def reconcile_runner_completion(*, complete: bool) -> None:
-                revalidate_runner_authority_once()
+            def reconcile_runner_progress(*, allow_pending: bool) -> None:
+                revalidate_integrity_selection_authority(
+                    selection,
+                    selection_authority,
+                    allow_progress=True,
+                )
                 reconcile_verification_edge(
-                    allow_pending=False,
+                    allow_pending=allow_pending,
                     allow_progress=True,
                 )
                 if selection._completed_bytes != confirmed_completion_by_id:
                     raise ValueError(
                         "integrity completion changed after reconciliation"
                     )
+
+            def reconcile_runner_completion(*, complete: bool) -> None:
+                reconcile_runner_progress(allow_pending=False)
                 _validate_integrity_runner_completion(
                     selection,
                     observed_ids,
@@ -2304,8 +2289,7 @@ def run_integrity(
                     )
                     selection.mark_completed(item.item_id, 0)
                     reconcile_verification_edge(allow_pending=False, allow_progress=False)
-                verifier_start = len(observed_outcomes)
-                result = runner(selection, verification_context, recorder)
+                runner(selection, verification_context, recorder)
             except PauseRequested as error:
                 try:
                     reconcile_runner_completion(complete=False)
@@ -2322,31 +2306,12 @@ def run_integrity(
                 raise
             except Exception as error:
                 try:
-                    revalidate_runner_authority_once()
-                    reconcile_verification_edge(
-                        allow_pending=True,
-                        allow_progress=True,
-                    )
-                    if selection._completed_bytes != confirmed_completion_by_id:
-                        raise ValueError(
-                            "integrity completion changed after reconciliation"
-                        )
+                    reconcile_runner_progress(allow_pending=True)
                 except Exception as reconciliation_error:
                     retire_exception_graph(error)
                     raise reconciliation_error
                 raise
-            try:
-                aggregate_recording = validate_integrity_run_result(
-                    result,
-                    observed_outcomes,
-                    start=verifier_start,
-                )
-                reconcile_runner_completion(complete=True)
-            except Exception:
-                revalidate_runner_authority_once()
-                raise
-            finally:
-                del result
+            reconcile_runner_completion(complete=True)
     except PauseRequested:
         recording, recording_issues, omitted_detail_count = (
             _integrity_recording_truth(
@@ -2432,11 +2397,7 @@ def run_integrity(
 
     recording, recording_issues, omitted_detail_count = _integrity_recording_truth(
         request,
-        _integrity_recording(
-            observed_recording,
-            aggregate_recording,
-            has_task_issue=False,
-        ),
+        observed_recording,
         recorder_observation[0],
     )
     return _integrity_terminal_result(
@@ -2559,17 +2520,6 @@ def _integrity_recorder(
             raise
 
 
-def _integrity_recording(
-    *statuses: RecordingStatus,
-    has_task_issue: bool,
-) -> RecordingStatus:
-    if has_task_issue or any(
-        status is RecordingStatus.DEGRADED for status in statuses
-    ):
-        return RecordingStatus.DEGRADED
-    return RecordingStatus.OK
-
-
 def _integrity_terminal_result(
     selection: IntegritySelection,
     status: SessionState,
@@ -2668,10 +2618,7 @@ def _integrity_recording_truth(
         "integrity omitted_detail_count",
     )
     return (
-        _integrity_recording(
-            observed_recording,
-            has_task_issue=bool(recording_issues),
-        ),
+        RecordingStatus.DEGRADED if recording_issues else observed_recording,
         recording_issues,
         omitted_detail_count,
     )

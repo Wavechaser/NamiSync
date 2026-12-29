@@ -19,7 +19,9 @@ from namisync.core.evidence import (
 from namisync.core.events import Progress
 from namisync.core.integrity import (
     AuthorityBoundVerificationReader,
+    IntegrityMode,
     IntegrityResult,
+    PostCopySelection,
     ReadStrategy,
     RecordDisposition,
 )
@@ -36,6 +38,7 @@ from namisync.core.pathing import normalize_relative_path
 from namisync.core.root_authority import RootAuthority
 from tools.harness import sidecar, verifier_rig
 from tools.harness.seams import AuthorityBoundTappedReader, Tape, TappedReader
+from _verifier_fixtures import _post_copy_candidate
 
 
 def _stat(*, identity: bool = True, index: int = 1) -> FileStat:
@@ -460,6 +463,23 @@ def test_scan_stats_refuses_collapsed_canonical_key_cardinality(
         verifier_rig.scan_stats(tmp_path)
 
 
+def test_rig_reports_recording_from_standalone_and_rowless_outcomes(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "file.bin").write_bytes(b"abc")
+    baseline = verifier_rig.run_verifier(tmp_path, IntegrityMode.BASELINE)
+    assert baseline.results == {IntegrityResult.BASELINED.value: 1}
+    assert baseline.recording is RecordingStatus.OK
+
+    (_, stat), = baseline.fixture
+    candidate = _post_copy_candidate(
+        tmp_path, path="file.bin", expected_stat=stat, recorded=False
+    )
+    readback = verifier_rig.run_post_copy(PostCopySelection((candidate,)))
+    assert readback.results == {IntegrityResult.VERIFIED.value: 1}
+    assert readback.recording is RecordingStatus.DEGRADED
+
+
 def _baseline_run(
     *, dispositions: tuple[RecordDisposition, ...], duplicate_key: bool = False
 ) -> SimpleNamespace:
@@ -499,7 +519,8 @@ def _baseline_run(
         items=len(item_ids),
         expected_item_ids=frozenset(item_ids),
         expected_bytes=3 * len(item_ids),
-        result=SimpleNamespace(outcomes=outcomes, recording=RecordingStatus.OK),
+        outcomes=outcomes,
+        recording=RecordingStatus.OK,
         recorder=SimpleNamespace(commands=commands),
         tape=tape,
         attestations=lambda: evidence,

@@ -37,6 +37,7 @@ from _verifier_fixtures import (
     _Clock,
     _Recorder,
     _attestation,
+    _integrity_events,
     _item,
     _native_context,
     _stat,
@@ -143,11 +144,12 @@ def test_windows_reader_preserves_open_and_geometry_failure_precedence(
     assert calls == ["open", "pathname"]
 
     recorder = _Recorder()
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((_item(tmp_path, path=path.name, baseline_evidence=None),)),
-        _native_context([], tmp_path), recorder, reader,
+        _native_context(events, tmp_path), recorder, reader,
     )
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert (outcome.result, outcome.reason) == (
         (IntegrityResult.UNSUPPORTED, IntegrityReason.UNSUPPORTED_READ)
         if geometry_refuses else
@@ -376,14 +378,14 @@ def test_windows_reader_verifies_externally_flushed_file_without_cached_fallback
         baseline_evidence=_attestation(payload, expected),
     )
 
-    result = verify(
+    verify(
         IntegritySelection((item,)),
         context,
         _Recorder(),
         reader,
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.VERIFIED
     assert outcome.reason is None
     assert outcome.read_strategy is ReadStrategy.WINDOWS_UNBUFFERED
@@ -516,14 +518,15 @@ def test_windows_reader_safety_rejections_classify_unsupported_never_verified(
         baseline_evidence=_attestation(payload, expected),
     )
 
-    result = verify(
+    events: list[object] = []
+    verify(
         IntegritySelection((item,)),
-        _native_context([], tmp_path),
+        _native_context(events, tmp_path),
         recorder,
         WindowsUnbufferedReader(),
     )
 
-    outcome = result.outcomes[0]
+    (outcome,) = _integrity_events(events)
     assert outcome.result is IntegrityResult.UNSUPPORTED
     assert outcome.result is not IntegrityResult.VERIFIED
     assert outcome.reason is IntegrityReason.UNSUPPORTED_READ

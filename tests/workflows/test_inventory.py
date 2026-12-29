@@ -26,7 +26,6 @@ from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityReason,
     IntegrityResult,
-    IntegrityRunResult,
     IntegritySelection,
     InventoryState,
     ReadStrategy,
@@ -784,8 +783,7 @@ def _complete_integrity_selection(
     _recorder=None,
     *,
     result_for=None,
-) -> IntegrityRunResult:
-    outcomes = []
+) -> None:
     for item in selection.pending:
         outcome = IntegrityOutcome(
             item_id=item.item_id,
@@ -801,8 +799,6 @@ def _complete_integrity_selection(
         )
         verifier_context.run.emit(outcome)
         selection.mark_completed(item.item_id, 0)
-        outcomes.append(outcome)
-    return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
 
 def _seeded_integrity_case(
@@ -1760,7 +1756,6 @@ def test_targeted_absence_notice_is_retained_only_for_new_missing_rows(
     else:
         mode = IntegrityMode.VERIFY if operation == "verify" else IntegrityMode.BASELINE
         def runner(selection, context, recorder):
-            outcomes = []
             for item in selection.pending:
                 outcome = replace(
                     _integrity_outcome(item), phase=mode.value,
@@ -1768,8 +1763,6 @@ def test_targeted_absence_notice_is_retained_only_for_new_missing_rows(
                 )
                 context.run.emit(outcome)
                 selection.mark_completed(item.item_id, 0)
-                outcomes.append(outcome)
-            return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
         integrity_deps = replace(
             _integrity_dependencies(deps, _complete_integrity_selection),
@@ -2673,7 +2666,6 @@ def test_integrity_outcome_acceptance_window(
             else item.item_id,
             0,
         )
-        return IntegrityRunResult((outcome,), RecordingStatus.OK)
 
     result = run_integrity(
         IntegrityWorkflowRequest(
@@ -2959,10 +2951,10 @@ def test_integrity_rejects_outcome_custody_mismatch(
             raise AssertionError("foreign outcome was accepted")
         if mismatch == "completed-unemitted":
             selection.mark_completed(item.item_id, 0)
-            return IntegrityRunResult((), RecordingStatus.OK)
+            return
         verifier_context.run.emit(outcome)
         if mismatch == "emitted-uncompleted":
-            return IntegrityRunResult((outcome,), RecordingStatus.OK)
+            return
         selection.mark_completed(item.item_id, 0)
         verifier_context.run.emit(outcome)
         raise AssertionError("duplicate outcome was accepted")
@@ -2992,38 +2984,39 @@ def test_integrity_rejects_outcome_custody_mismatch(
 
 
 @pytest.mark.parametrize(
-    ("field_name", "accepted_changes", "returned_changes"),
+    ("field_name", "accepted_changes", "mutation"),
     (
-        (
-            "result",
-            {},
-            {"result": IntegrityResult.BASELINED},
-        ),
+        ("path", {"path": "file.txt"}, "invented.txt"),
+        ("result", {"result": IntegrityResult.VERIFIED}, IntegrityResult.BASELINED),
         (
             "reason",
             {
                 "result": IntegrityResult.ERROR,
                 "reason": IntegrityReason.READ_ERROR,
             },
-            {"reason": IntegrityReason.RECORDING_ERROR},
+            IntegrityReason.RECORDING_ERROR,
         ),
-        (
-            "read_strategy",
-            {"read_strategy": ReadStrategy.WINDOWS_UNBUFFERED},
-            {"read_strategy": None},
-        ),
+        ("read_strategy", {"read_strategy": ReadStrategy.WINDOWS_UNBUFFERED}, None),
         (
             "record_disposition",
             {"record_disposition": RecordDisposition.APPLIED},
-            {"record_disposition": RecordDisposition.NOOP},
+            RecordDisposition.NOOP,
+        ),
+        (
+            "recording",
+            {
+                "recording": RecordingStatus.DEGRADED,
+                "record_disposition": RecordDisposition.STALE,
+            },
+            RecordingStatus.OK,
         ),
     ),
 )
-def test_integrity_returned_aggregate_cannot_replace_accepted_outcome(
+def test_integrity_keeps_accepted_snapshot_after_producer_mutation(
     tmp_path: Path,
     field_name: str,
     accepted_changes: dict[str, object],
-    returned_changes: dict[str, object],
+    mutation: object,
 ) -> None:
     prepared, inventory_deps = _seeded_integrity_case(tmp_path)
     emitted: list[object] = []
@@ -3033,12 +3026,11 @@ def test_integrity_returned_aggregate_cannot_replace_accepted_outcome(
         accepted = replace(_integrity_outcome(item), **accepted_changes)
         verifier_context.run.emit(accepted)
         selection.mark_completed(item.item_id, 0)
-        returned = replace(accepted, **returned_changes)
-        return IntegrityRunResult((returned,), RecordingStatus.OK)
+        object.__setattr__(accepted, field_name, mutation)
 
     result = run_integrity(
         IntegrityWorkflowRequest(
-            f"aggregate-{field_name}",
+            f"snapshot-{field_name}",
             prepared.binding,
             IntegrityMode.VERIFY,
         ),
@@ -3046,61 +3038,13 @@ def test_integrity_returned_aggregate_cannot_replace_accepted_outcome(
         _integrity_dependencies(inventory_deps, runner),
     )
 
-    reliable = [body for body in emitted if isinstance(body, IntegrityOutcome)]
-    assert result.status is SessionState.FAILED
-    assert result.items == tuple(reliable)
-    assert len(result.items) == 1
-    assert getattr(result.items[0], field_name) == getattr(
-        reliable[0], field_name
-    )
-    assert getattr(result.items[0], field_name) != returned_changes[field_name]
-    assert result.error is not None
-    assert (result.error.type_name, result.error.message) == (
-        "ValueError",
-        "integrity runner outcomes must match emitted outcomes",
-    )
-
-
-def test_integrity_aggregate_cannot_erase_accepted_recording_degradation(
-    tmp_path: Path,
-) -> None:
-    prepared, inventory_deps = _seeded_integrity_case(tmp_path)
-
-    def runner(selection, verifier_context, _recorder):
-        item = selection.pending[0]
-        accepted = replace(
-            _integrity_outcome(item),
-            recording=RecordingStatus.DEGRADED,
-            record_disposition=RecordDisposition.STALE,
-        )
-        verifier_context.run.emit(accepted)
-        selection.mark_completed(item.item_id, 0)
-        returned = replace(
-            accepted,
-            recording=RecordingStatus.OK,
-            record_disposition=RecordDisposition.NOOP,
-        )
-        return IntegrityRunResult((returned,), RecordingStatus.OK)
-
-    result = run_integrity(
-        IntegrityWorkflowRequest(
-            "aggregate-recording",
-            prepared.binding,
-            IntegrityMode.VERIFY,
-        ),
-        _context(),
-        _integrity_dependencies(inventory_deps, runner),
-    )
-
-    assert result.status is SessionState.FAILED
-    assert result.recording is RecordingStatus.DEGRADED
-    assert len(result.items) == 1
-    assert result.items[0].recording is RecordingStatus.DEGRADED
-    assert result.error is not None
-    assert (result.error.type_name, result.error.message) == (
-        "ValueError",
-        "integrity runner outcomes must match emitted outcomes",
-    )
+    (reliable,) = [body for body in emitted if isinstance(body, IntegrityOutcome)]
+    assert result.status is SessionState.COMPLETED
+    assert result.disposition is Disposition.RAN
+    assert result.items == (reliable,)
+    assert getattr(reliable, field_name) == accepted_changes[field_name]
+    assert result.recording is accepted_changes.get("recording", RecordingStatus.OK)
+    assert result.error is None
 
 
 def test_integrity_full_validator_call_profile_is_frozen_for_4p7(
@@ -3153,7 +3097,7 @@ def test_integrity_full_validator_call_profile_is_frozen_for_4p7(
     }
 
 
-def test_integrity_invalid_aggregate_does_not_repeat_terminal_full_audit(
+def test_integrity_partial_coverage_fails_with_one_terminal_full_audit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3173,21 +3117,16 @@ def test_integrity_invalid_aggregate_does_not_repeat_terminal_full_audit(
         "revalidate_integrity_selection_authority",
         observe_validation,
     )
-    prepared, inventory_deps = _seeded_integrity_case(tmp_path)
+    prepared, inventory_deps = _seeded_integrity_case(tmp_path, ("a.txt", "b.txt"))
 
     def runner(selection, verifier_context, _recorder):
         item = selection.pending[0]
-        accepted = _integrity_outcome(item)
-        verifier_context.run.emit(accepted)
+        verifier_context.run.emit(_integrity_outcome(item))
         selection.mark_completed(item.item_id, 0)
-        return IntegrityRunResult(
-            (replace(accepted, result=IntegrityResult.BASELINED),),
-            RecordingStatus.OK,
-        )
 
     result = run_integrity(
         IntegrityWorkflowRequest(
-            "invalid-aggregate-one-audit",
+            "partial-coverage-one-audit",
             prepared.binding,
             IntegrityMode.VERIFY,
         ),
@@ -3199,75 +3138,10 @@ def test_integrity_invalid_aggregate_does_not_repeat_terminal_full_audit(
     assert result.error is not None
     assert (result.error.type_name, result.error.message) == (
         "ValueError",
-        "integrity runner outcomes must match emitted outcomes",
+        "integrity runner returned with pending candidates",
     )
-    assert allow_progress_calls == [True]
-
-
-def test_integrity_uses_emitted_snapshot_when_returned_outcome_mutates(
-    tmp_path: Path,
-) -> None:
-    mount = tmp_path / "mount"
-    root = mount / "managed"
-    root.mkdir(parents=True)
-    scanner = _Scanner(records=(_file(),))
-    details: list[InventoryDetails] = []
-    inventory_deps = _dependencies(
-        tmp_path / "ledger.db", scanner, _Resolver(mount), details
-    )
-    prepared = bind_inventory_request(
-        InventoryRequest("seed", root_path=str(root)),
-        ledger_path=inventory_deps.ledger_path,
-        backend=_Backend(root, mount),
-        resolver=inventory_deps.resolver,
-    )
-    run_inventory(prepared, _context(), inventory_deps)
-
-    def runner(selection, verifier_context, _recorder):
-        item = selection.pending[0]
-        outcome = IntegrityOutcome(
-            item_id=item.item_id,
-            row_id=item.row_id,
-            location_id=item.location_id,
-            path=item.display_path,
-            result=IntegrityResult.VERIFIED,
-            phase=IntegrityMode.VERIFY.value,
-        )
-        verifier_context.run.emit(outcome)
-        selection.mark_completed(item.item_id, 0)
-        object.__setattr__(outcome, "path", "invented.txt")
-        return IntegrityRunResult((outcome,), RecordingStatus.OK)
-
-    result = run_integrity(
-        IntegrityWorkflowRequest(
-            "hostile-result",
-            prepared.binding,
-            IntegrityMode.VERIFY,
-        ),
-        _context(),
-        IntegrityDependencies(
-            ledger_path=inventory_deps.ledger_path,
-            scanner=inventory_deps.scanner,
-            resolver=inventory_deps.resolver,
-            clock=inventory_deps.clock,
-            host_key=inventory_deps.host_key,
-            host_name=inventory_deps.host_name,
-            save_details=inventory_deps.save_details,
-            verifier_context=lambda context: VerifierContext(
-                run=context,
-                clock=inventory_deps.clock,
-                hasher_factory=xxh3_128,
-            ),
-            runners={IntegrityMode.VERIFY: runner},
-        ),
-    )
-
-    assert result.status is SessionState.FAILED
-    assert result.disposition is Disposition.RAN
     assert len(result.items) == 1
-    assert result.items[0].path == "file.txt"
-    assert result.error is not None
-    assert result.error.type_name == "ValueError"
+    assert allow_progress_calls == [True]
 
 
 def test_integrity_success_requires_every_pending_outcome(tmp_path: Path) -> None:
@@ -3307,11 +3181,7 @@ def test_integrity_success_requires_every_pending_outcome(tmp_path: Path) -> Non
                 clock=inventory_deps.clock,
                 hasher_factory=xxh3_128,
             ),
-            runners={
-                IntegrityMode.VERIFY: lambda *_args: IntegrityRunResult(
-                    (), RecordingStatus.OK
-                )
-            },
+            runners={IntegrityMode.VERIFY: lambda *_args: None},
         ),
     )
 

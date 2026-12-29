@@ -553,7 +553,7 @@ def _run_verifier_command(args: argparse.Namespace) -> int:
             "open_seconds": run.open_seconds,
             "read_seconds": run.read_seconds,
             "results": run.results,
-            "recording": run.result.recording.value,
+            "recording": run.recording.value,
         }
         records.append(record)
         print(
@@ -672,7 +672,7 @@ def _expected_verifier_result(
 
 
 def _validate_verifier_run(run, expected: IntegrityResult) -> None:
-    outcomes = run.result.outcomes
+    outcomes = run.outcomes
     outcome_ids = {outcome.item_id for outcome in outcomes}
     if (
         len(outcomes) != run.items
@@ -683,7 +683,7 @@ def _validate_verifier_run(run, expected: IntegrityResult) -> None:
             f"invalid benchmark sample: expected {run.items} {expected.value} "
             f"results, observed {run.results}"
         )
-    if run.result.recording is not RecordingStatus.OK:
+    if run.recording is not RecordingStatus.OK:
         raise VerifierRigError(
             "invalid benchmark sample: integrity recording was degraded"
         )
@@ -1164,7 +1164,7 @@ def _readback(run, target: Path) -> dict[str, object]:
         "expected_bytes": expected_bytes,
         "throughput_mib_s": verified.throughput_mib_s,
         "results": verified.results,
-        "recording": verified.result.recording.value,
+        "recording": verified.recording.value,
     }
 
 

@@ -10,8 +10,7 @@ import pytest
 
 import namisync.core.models as models_module
 import namisync.modules.scanner as scanner_module
-from namisync.core.evidence import RecordingStatus
-from namisync.core.integrity import IntegrityMode, IntegrityRunResult
+from namisync.core.integrity import IntegrityMode
 from namisync.core.models import (
     CapabilityProfile,
     DirRecord,
@@ -780,7 +779,7 @@ def test_refresh_and_verify_reuse_admitted_scope_through_scan_and_snapshot(
     scanner = _InventoryScanner(mount, ())
     runtime, location_id = _inventory_runtime(
         tmp_path, _InventoryResolver(mount), scanner,
-        {IntegrityMode.VERIFY: lambda *_: IntegrityRunResult((), RecordingStatus.OK)},
+        {IntegrityMode.VERIFY: lambda *_: None},
     )
     validate = models_module.validate_relative_path
     calls = []

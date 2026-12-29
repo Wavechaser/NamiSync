@@ -867,9 +867,11 @@ Executor advances operation status, recording reason, and transient evidence
 only after reliable item emission returns; a sink failure therefore leaves no
 continuation-only settlement. Candidate completion follows the same ordering.
 Workflow retains the canonical item immediately after that normal emission
-return, before any later reconciliation can fail. Executor and verifier
-aggregate returns may confirm their own terminal axes but cannot contribute
-workflow-owned phases or replace the accepted stream.
+return, before any later reconciliation can fail. Both verification paths
+require one accepted outcome and matching completion for each pending
+candidate on normal return. The executor also reports the filesystem status
+independently. Restoring directory metadata can fail after the last copy
+succeeds, and a successful readback must preserve that failure.
 Execution checkpoints reconcile settlement both before and after invoking the
 caller-owned checkpoint, so an unreported mutation cannot cross a reentrant
 boundary and a returning callback cannot leave new drift unchecked.

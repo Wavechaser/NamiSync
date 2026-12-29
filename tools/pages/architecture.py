@@ -147,7 +147,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("mods.executor.runtime", "Runtime", "Per-operation loop, policy, settlement.", ["modules/executor/runtime.py"], "mods.executor")
     node("mods.executor.native", "Native leaf", "Windows handles, root admission, mutation primitives.", ["modules/executor/native.py"], "mods.executor")
     node("mods.executor.pipeline", "Copy pipeline", "Bounded single-file read, hash, write.", ["modules/executor/pipeline.py"], "mods.executor")
-    node("mods.verifier", "Verifier", "baseline, verify, rebaseline, verify_post_copy → IntegrityRunResult.", ["modules/verifier/__init__.py"], "mods", "modules/verifier", states=["integrity", "invverify"])
+    node("mods.verifier", "Verifier", "baseline, verify, rebaseline, verify_post_copy emit reliable IntegrityOutcome events.", ["modules/verifier/__init__.py"], "mods", "modules/verifier", states=["integrity", "invverify"])
     node("mods.verifier.engine", "Engine", "Classification and conditional recording.", ["modules/verifier/engine.py"], "mods.verifier")
     node("mods.verifier.native", "Unbuffered reader", "Cache-honest, handle-bound Windows reads, XXH3-128.", ["modules/verifier/native.py"], "mods.verifier")
 
@@ -235,7 +235,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("exec", "wf.sync", "mods.executor", "call", "execute(ExecutionSet)", ["execset", "commitment", "opresult"], "Only a commitment-bound selection reaches the executor.")
     edge("vpost", "wf.sync", "mods.verifier", "call", "verify_post_copy", ["integrity"], "The workflow turns executor publication evidence into verifier candidates.")
     edge("iscan", "wf.inventory", "mods.scanner", "call", "scan (inventory)", ["scanresult"], "Inventory scans with a trusted anchor.")
-    edge("iver", "wf.inventory", "mods.verifier", "call", "baseline · verify · rebaseline", ["integrity"], "IntegritySelection in, IntegrityRunResult out.")
+    edge("iver", "wf.inventory", "mods.verifier", "call", "baseline · verify · rebaseline", ["integrity"], "IntegritySelection in, one IntegrityOutcome per settled item.")
     edge("iemit", "wf.inventory", "disp.bus", "event", "RunContext.emit", ["envelope"], "Phase, item outcomes and integrity outcomes.")
     edge("saved", "app.service", "app.recovery", "call", "admit · replace · retire", ["recovery"], "Every desktop start, replacement and Close is saved before it takes effect.")
     edge("savepause", "disp.dispatcher", "app.recovery", "call", "queue change · save pause", ["recovery", "queueinput"], "Callbacks bound at startup, so the dispatcher keeps importing core only. It withdraws a saved start before running it, and saves a pause before showing it.")
@@ -322,7 +322,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("verdict", G4, "Verdict", "core.preflight", ["mods.preflight", "wf.sync"], "core/preflight.py", "Typed per-operation refusals plus the observation judged.",
         ["ok", "refusals: code, op_id, subject, detail", "observed"], ["refusal"])
     con("integrity", G4, "Integrity selection and result", "core.integrity", ["mods.verifier", "wf.inventory", "wf.sync"], "core/integrity.py", "What the verifier is asked to read, and what each item turned out to be.",
-        ["IntegritySelection / PostCopySelection", "IntegrityOutcome: result, reason, read_strategy, record_disposition", "IntegrityRunResult{outcomes, recording}", "content evidence: xxh3_128, digest, bytes, provenance"], ["integrity", "invverify"])
+        ["IntegritySelection / PostCopySelection", "IntegrityOutcome: result, reason, read_strategy, recording, record_disposition", "content evidence: xxh3_128, digest, bytes, provenance"], ["integrity", "invverify"])
     con("browseres", G4, "Browse results", "wf.browse", ["host.browse", "page.browse"], "workflows/comparison.py", "Finished snapshots that belong to one task. Nothing about them is saved.",
         ["ComparisonSnapshot: merged tree, one row per path, ≤ 150,000 rows", "row: both sides, status, differing descendants, checksum verdict when recorded", "StorageSnapshot: folder tree with subtree bytes, files and folders", "StorageListing: the open folder read again, ≤ 32,768 entries in full"], ["comparestatus", "storagelisting"])
     con("rootauth", G4, "RootAuthority and RootHold", "core.root", ["mods.executor", "mods.verifier", "mods.scanner"], "core/root_authority.py", "Ephemeral evidence, never lasting permission. Each consumer admits under its own policy; a hold must be confirmed and its directory re-checked before each access.",

@@ -42,10 +42,10 @@ from the engine policy tests in `tests/verifier/test_engine.py`.
 ## Entry Contracts
 
 ```python
-baseline(selection, ctx, recorder, reader=None) -> IntegrityRunResult
-verify(selection, ctx, recorder, reader=None) -> IntegrityRunResult
-rebaseline(selection, ctx, recorder, reader=None) -> IntegrityRunResult
-verify_post_copy(selection, ctx, recorder, reader=None) -> IntegrityRunResult
+baseline(selection, ctx, recorder, reader=None) -> None
+verify(selection, ctx, recorder, reader=None) -> None
+rebaseline(selection, ctx, recorder, reader=None) -> None
+verify_post_copy(selection, ctx, recorder, reader=None) -> None
 ```
 
 Selections contain immutable inventory row id, location/root, canonical path
@@ -68,9 +68,11 @@ Each file emits a reliable typed `IntegrityOutcome` carrying `IntegrityResult`:
 `canceled`, or `error`. Generic `Outcome` remains the operation-level lifecycle
 vocabulary and is not parsed to recover integrity meaning.
 
-`IntegrityRunResult` is derived from emitted outcomes and carries the
-independent aggregate recording axis. A conditional recorder refusal or error
-degrades recording without rewriting a truthful content verdict.
+Workflows retain accepted outcomes and check completion against the admitted
+selection. Normal return requires coverage of every pending candidate. The
+workflow combines recording degradation from accepted outcomes with prior
+checkpoint state and independent recording failures, including recorder close.
+A conditional recorder refusal or error leaves the content verdict intact.
 
 Verification remains single-stream with no worker-count setting. Any future
 parallel verifier design requires workload evidence and must preserve one
@@ -294,8 +296,7 @@ command. If pause or cancellation interrupts this settlement, the first
 verifier checkpoint delivers the signal before a read. Both paths publish
 inactive progress. Cancellation settles all remaining rows, including
 unavailable ones. A pause leaves them pending.
-The verifier aggregate covers only outcomes it emits. A surviving
-row with a missing file still follows ordinary Missing classification.
+A surviving row with a missing file still follows ordinary Missing classification.
 
 Post-execution verification does not rebuild its immediate candidates from
 ledger rows. The verifier's guarded open/stat/hash/classification body is

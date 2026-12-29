@@ -28,7 +28,6 @@ from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityReason,
     IntegrityResult,
-    IntegrityRunResult,
     PostCopyCandidate,
     PostCopyRecordIdentity,
     PostCopySelection,
@@ -373,9 +372,8 @@ def _deps(
     )
 
 
-def _verify_all(selection, context, recorder) -> IntegrityRunResult:
+def _verify_all(selection, context, recorder) -> None:
     del recorder
-    outcomes: list[IntegrityOutcome] = []
     for candidate in selection.pending:
         selection.note_bytes_processed(candidate.expected_stat.size)
         outcome = _integrity_outcome(
@@ -388,13 +386,6 @@ def _verify_all(selection, context, recorder) -> IntegrityRunResult:
         )
         context.run.emit(outcome)
         selection.mark_completed(candidate.item_id, candidate.expected_stat.size)
-        outcomes.append(outcome)
-    recording = (
-        RecordingStatus.DEGRADED
-        if any(item.recording is RecordingStatus.DEGRADED for item in outcomes)
-        else RecordingStatus.OK
-    )
-    return IntegrityRunResult(tuple(outcomes), recording)
 
 
 def _wait_for_session(

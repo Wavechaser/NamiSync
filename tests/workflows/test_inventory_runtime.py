@@ -29,7 +29,6 @@ from namisync.core.integrity import (
     IntegrityReason,
     IntegrityRecordCommand,
     IntegrityResult,
-    IntegrityRunResult,
     IntegritySelection,
     InventoryState,
     ReadStrategy,
@@ -345,16 +344,13 @@ def _settle_all(
     selection: IntegritySelection,
     context,
     mode: IntegrityMode,
-) -> IntegrityRunResult:
-    outcomes: list[IntegrityOutcome] = []
+) -> None:
     for item in selection.pending:
         size = 0 if item.expected_stat is None else item.expected_stat.size
         selection.note_bytes_processed(size)
         outcome = _outcome(item, mode)
         context.run.emit(outcome)
         selection.mark_completed(item.item_id, size)
-        outcomes.append(outcome)
-    return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
 
 def test_runtime_registers_inventory_and_all_integrity_modes_with_one_factory(
@@ -817,7 +813,6 @@ def test_verify_admits_missing_evidence_and_reports_baselined_incomplete(
 ) -> None:
     def runner(selection, context, recorder):
         del recorder
-        outcomes: list[IntegrityOutcome] = []
         for item in selection.pending:
             result = (
                 IntegrityResult.VERIFIED
@@ -834,8 +829,6 @@ def test_verify_admits_missing_evidence_and_reports_baselined_incomplete(
             )
             context.run.emit(outcome)
             selection.mark_completed(item.item_id, 0)
-            outcomes.append(outcome)
-        return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
     runtime, location_id, _scanner = _mixed_integrity_runtime(
         tmp_path,
@@ -1824,7 +1817,6 @@ def test_paused_baseline_and_rebaseline_resume_without_repeating_or_losing_items
             assert release.wait(2)
             context.run.checkpoint()
             raise AssertionError("pause checkpoint must stop the runner")
-        return IntegrityRunResult((), RecordingStatus.OK)
 
     runtime, location_id, scanner = _mixed_integrity_runtime(
         tmp_path,
@@ -2042,7 +2034,7 @@ def test_pause_during_integrity_context_creation_retains_admitted_total(
     release_context = Event()
     runner_calls = 0
 
-    def runner(*_args) -> IntegrityRunResult:
+    def runner(*_args) -> None:
         nonlocal runner_calls
         runner_calls += 1
         raise AssertionError("runner started after paused context creation")
@@ -2311,7 +2303,6 @@ def test_paused_verify_resumes_without_repeating_or_losing_items(
         nonlocal calls
         del recorder
         calls += 1
-        outcomes: list[IntegrityOutcome] = []
         for item in selection.pending:
             size = 0 if item.expected_stat is None else item.expected_stat.size
             selection.note_bytes_processed(size)
@@ -2355,12 +2346,10 @@ def test_paused_verify_resumes_without_repeating_or_losing_items(
             )
             context.run.emit(outcome)
             selection.mark_completed(item.item_id, size)
-            outcomes.append(outcome)
             if calls == 1:
                 first_completed.set()
                 assert allow_checkpoint.wait(2)
                 context.run.checkpoint()
-        return IntegrityRunResult(tuple(outcomes), RecordingStatus.OK)
 
     runtime, location_id = _runtime(
         tmp_path,
@@ -2493,7 +2482,6 @@ def test_queued_verify_reopens_and_refuses_new_clone_before_scan_or_hash(
         nonlocal hash_calls
         del selection, context, recorder
         hash_calls += 1
-        return IntegrityRunResult((), RecordingStatus.OK)
 
     runtime, location_id = _runtime(
         tmp_path,
