@@ -16,8 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-29).** Segment S has reopened for a
-[sixth pass](#sixth-pass--removing-redundant-work). S43–S53 are proposed.
+**Work order (2026-12-30).** Segment S has reopened for a
+[sixth pass](#sixth-pass--removing-redundant-work). S43–S53 are active.
 [O1–O7](#segment-o--optimization) are complete. O8 and O27 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1623,9 +1623,12 @@ passed on a private Windows desktop.
 #### Sixth pass — Removing redundant work
 
 **Entry.** The two studies examined `7463f610` after S42. The user reopened
-S for planning on 2026-12-29. Each row awaits acceptance. Independent rows
-can move. Recheck shared callers when expanding a row under
-[SCOPE](procedures/SCOPE.md#scope-and-completion).
+S for planning on 2026-12-29 and accepted S43–S53 on 2026-12-30 against
+`56bc7842`. Each row below is one atomic commit with its named gate, diff
+review and integrated challenge. Independent rows can move. Serialize shared
+callers and tests. [SCOPE](procedures/SCOPE.md#scope-and-completion) and
+the repository stops apply throughout. No inherited fixes. The listed
+instances are the full migration population.
 
 **Limits.** Remove a representation, path or test only when its remaining
 consumer can still establish every independent guarantee. If that fails,
@@ -1635,95 +1638,133 @@ checks at use and required gates. S47, S49 and S52 name specific internal
 contract retirements. The [unowned decisions](#unowned), defect fixes and
 performance tuning stay outside this pass.
 
-- **M2-S43 Non-task desktop commands** (proposed). Bind Setup defaults,
+- **M2-S43 Non-task desktop commands** (active, accepted 2026-12-30). Bind Setup defaults,
   locations, Presets, History, settings and maintenance commands to the
   existing service at host composition. Retire the 39 pure `TaskRegistry`
   forwards and duplicate protocol declarations. Keep the service surface
   narrow and task custody in the registry.
+  - **Boundary.** Web host, commands, drain and task port, their command,
+    lifecycle and installed doubles, Plan and event drivers, Interfaces and
+    architecture text and page. Challenge the split with a task Setup read
+    that still needs service options and a non-task read after replacement.
   - **Gate.** Exercise production commands through the composed host, including
     a Data read across ledger replacement and maintenance beside a live task.
     Check Setup, Presets and notes, command doubles and performance drivers.
     Preserve service claims and the import boundary.
-- **M2-S44 CLI selection review** (proposed). Reuse the workflow selection
+- **M2-S44 CLI selection review** (active, accepted 2026-12-30). Reuse the workflow selection
   decision and its capacity calculation for CLI Sync review, warnings,
   summary and token request. Stop discarding a returned preview and requesting
   full previews again. Keep the public preview and independent commit checks.
+  - **Boundary.** CLI, service and workflow runtime, CLI selection and
+    service tests, Interfaces. Check that even an unchanged intent can't
+    mix a replaced artifact with the workflow's revision or capacity.
   - **Gate.** Trace default and explicit exclusions through plan-only JSON
     and execution. Match revision, dependency closure, destructive totals,
     required bytes and exported operations. A replaced plan or ledger must
     never authorize an old selection.
-- **M2-S45 Browser command metadata** (proposed). Remove the unread phase
+- **M2-S45 Browser command metadata** (active, accepted 2026-12-30). Remove the unread phase
   and retry columns from the page command table and their mirror assertions.
   Keep response policy, the command allowlist, native admission and the
   wrappers that actually retry or observe a result.
+  - **Boundary.** Web bridge.js and command catalog, command, static and
+    cosmetic tests. Challenge the unread-column assumption through native
+    admission and wrapper behavior under the existing Bridge contract.
   - **Gate.** Check the exposed commands independently. Exercise wrong-phase
     refusal, read retry, a delayed mutation and loss of its reply through
     the real wrappers. Preserve deadlines and recover the original result
     without repeating the effect.
-- **M2-S46 Inventory and integrity path normalization** (proposed).
+- **M2-S46 Inventory and integrity path normalization** (active, accepted 2026-12-30).
   Reuse admitted immutable paths through request binding and workflow
   construction. Retire repeated canonicalization where no input can change.
   Keep independent expected scope across the scanner call.
+  - **Boundary.** Core ScanScope, Inventory request, binding and scan
+    helpers, Comparison caller and queue decode, their scan, inventory,
+    comparison and recovery tests, Core and Inventory docs. Challenge
+    reuse with forged fields and noncanonical saved order.
   - **Gate.** Trace normalization through Refresh and Verify with exact paths
     and folder selections. Check invalid input, aliases, empty selections,
     subtree discovery, frozen subjects and limits. Reject changed scanner
     scope and revalidate decoded work on resume.
-- **M2-S47 Stale integrity candidates** (proposed). Remove the repository's
+- **M2-S47 Stale integrity candidates** (active, accepted 2026-12-30). Remove the repository's
   stale-plus-completed union and its parameter plumbing. Completed ids require
   a frozen selection, which already takes the saved-id path. Reconcile direct
   callers and the [Inventory](INVENTORY.md) and [database](DATABASE.md)
   contracts. Keep the age cutoff and stale listing.
+  - **Boundary.** LedgerRepository, Inventory candidate selection,
+    repository and workflow doubles and tests, Inventory, Database and
+    Workflows docs. Challenge the split with a saved empty selection and
+    stale rows at the batch and result limits.
   - **Gate.** Trace fresh selection by age and resume with empty or partially
     completed frozen selections. An incomplete full scan must still fail
     before selection. Preserve one read snapshot, first-excess refusal, saved
     order, unavailable rows and earlier completions.
     Replace the artificial union case with coverage of the reachable paths.
-- **M2-S48 Verifier item settlement** (proposed). Use one implementation of
+- **M2-S48 Verifier item settlement** (active, accepted 2026-12-30). Use one implementation of
   reliable emission, completion, byte accounting and progress in standalone
   and post-copy [verification](VERIFIER.md). Keep distinct subjects, read
   authority, recording policy and cancellation attribution.
+  - **Boundary.** Verifier engine and its engine and post-copy workflow
+    tests under Verifier's progress contract. Challenge common settlement
+    with an outcome accepted before a failing continuation update.
   - **Gate.** Compare both paths before and after, including a published
     copy without a ledger row, a failed sink, pause, cancellation and resume.
     Completion must follow accepted emission. Keep the return contract here.
-- **M2-S49 One verifier outcome stream** (proposed, after S48). Retire
+- **M2-S49 One verifier outcome stream** (active, accepted 2026-12-30, after S48). Retire
   `IntegrityRunResult`, its second outcome collection and aggregate comparison.
   Standalone integrity and linked Sync consume the accepted reliable outcomes.
   Migrate the verifier rig, direct callers, doubles and contract tests together.
   Keep the executor's independent terminal report and recording-close failures.
+  - **Boundary.** Core integrity, verifier engine, Inventory and Sync,
+    verifier rig, engine, contract, service, workflow tests and fixtures,
+    Verifier, Architecture (including its page) and Workflows. Challenge
+    the stream against independent selection membership and terminal status.
   - **Gate.** Require full coverage on success and exact accepted progress on
     interruption. Challenge missing, duplicate and foreign outcomes, completion
     without emission, sink failure and degraded recording across pause and
     resume. Verify that directory metadata failure after the last successful
     copy still fails execution.
-- **M2-S50 Dispatcher session mirror** (proposed). Remove the write-only
+- **M2-S50 Dispatcher session mirror** (active, accepted 2026-12-30). Remove the write-only
   `_store_failed` flag and redundant default in-memory mapping. Use the live
   session table for dispatcher reads. Preserve checkpoint-free stored records,
   [explicit store diagnostics](DISPATCHER.md#session-store), injected store
   behavior and durable recovery.
+  - **Boundary.** Dispatcher and its session-store documentation, admission,
+    scheduling, dispatcher and saved-session tests. Compare two successive
+    pauses with the default and a stale injected store.
   - **Gate.** Compare default and injected admission, pause, resume, terminal
     retention and Close. Exercise a store that accepts then raises, failed
     cleanup and stale metadata. No unpublished session may run and only the
     live record may supply a continuation.
-- **M2-S51 History prune review at commit** (proposed). Keep the user's initial
+- **M2-S51 History prune review at commit** (active, accepted 2026-12-30). Keep the user's initial
   [review](HISTORY.md#pruning). Replace the two subsequent reviews under
   one exclusive claim with one authoritative check before effects. Bind both
   reviewed dates and the exact receipt set. Keep direct database callers safe.
+  - **Boundary.** Runtime and database prune, History docs, prune, service
+    and CLI tests. Challenge the writer with stable counts and a different
+    receipt, and check the dates before any removal or compaction.
   - **Gate.** Trace manual pruning and enabling automatic pruning. Change a
     date alone and a receipt alone and require refusal before removal. Check
     claim conflicts, interrupted batches and commit notification. Free pages
     alone can justify confirmed manual compaction, but never when enabling.
     Subsequent automatic batches still need no review token.
-- **M2-S52 Development database reset** (proposed). Retire the destructive
+- **M2-S52 Development database reset** (active, accepted 2026-12-30). Retire the destructive
   two-file `reset_databases` helper and its dedicated contract. Use fresh
   schema fixtures for the remaining tests. Leave product reset, restore and
   released migrations separate.
+  - **Boundary.** Database schema, schema tests and Database. Search all
+    callers including tools for reliance on deleting an existing pair.
+    Keep exact metadata and topology assertions on new files.
   - **Gate.** Check callers and tools, then verify exact creation of both
     current schemas and a no-op reopen. Preserve the independent product
     maintenance, migration and refusal tests.
-- **M2-S53 Overlapping test coverage** (proposed). Consolidate repeated
+- **M2-S53 Overlapping test coverage** (active, accepted 2026-12-30). Consolidate repeated
   task-shell assertions, simulated copy success, stylesheet and icon checks,
   wheel byte comparisons and repeated unknown-location CLI cases. S45 and
   S47 own tests tied to their retired contracts.
+  - **Boundary.** Task shell probe, execution review headed test, design
+    token and icon checks, wheel identity and packaging checks, CLI advisory
+    History cases and Tests. Challenge each proposed survivor with the
+    specific missing label, asset, file, guidance or status it must detect.
   - **Gate.** Apply [TESTS](TESTS.md#revising-tests) to each removal. Match
     each consequential failure to a surviving check. Keep isolated startup
     scenarios, transfer unique labels and file assertions to the real copy
