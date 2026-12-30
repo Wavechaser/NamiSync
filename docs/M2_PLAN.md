@@ -1816,6 +1816,41 @@ with evidence that the remaining path preserves the relevant guarantee.
   covering delayed or lost replies, native cleanup and stale interactions.
   S45 covers declarations only.
 
+**Sixth-pass review notes** (2026-12-30, unowned). A review of S43–S53 at
+`33eae44a` found no defects. The items below are its recommendations, not
+accepted work. The native labels it found went to S45.
+
+- **Prune confirmation token (S51).** Recommended as a small cleanup.
+  `commit_history_prune` takes `bind_dates`, which production always sets and
+  only direct database tests leave off. `review_history_prune` already receives
+  both dates, so it could return the dated token itself. That removes the
+  switch and the exported `dated_prune_token`. Keep the refusal when only
+  a date or only a receipt changes. Update the direct callers in the prune and
+  History note tests, and the [HISTORY](HISTORY.md#pruning) sentence that lets
+  them confirm the bare digest.
+- **Session store (S50).** Leave. No production code or tool injects a
+  `SessionStore`, so the protocol, `InMemorySessionStore` and the dispatcher's
+  store branches serve tests only. Removing them means reworking many admission
+  and dispatcher tests that observe or fail through the store.
+- **Inventory request scope (S46).** Leave. Refresh, integrity and bound requests
+  hold the same paths as tuples and as a hidden `_scope`, tied by object
+  identity. One stored `ScanScope` with derived path tuples would be simpler.
+  Both run entry points also validate a scope that rebuilding the request has
+  just validated.
+- **Replaced-plan check in the CLI review (S44).** Leave. The state identity
+  check in `_review_selection` has no test of its own. The runtime refuses a
+  replaced plan again for both the review and the commit token.
+- **Performance drivers.** `plan.py`, `table_loading.py` and the bridge-event
+  child read the registry's private `_lifecycle`. Consider passing them the
+  service when those drivers next change.
+
+The review compared `56bc7842` with `33eae44a` over 97 CLI runs each, 20 prune
+scenarios and 240,000 generated scopes, and found no behavior differences.
+Existing tests caught 21 of 22 deliberate faults; the other is the S44 check
+above. Admitting 150,000 selected inventory paths fell from 1.5–2.0 s to 0.23 s
+on synthetic paths, for that step alone. The review did not rerun the installed
+journeys or issue desktop commands during database maintenance.
+
 **Deferred beyond Segment B** (the former M2-B20 and siblings; user decisions,
 2026-12-16 to 2026-12-24). No later checkpoint is assigned; each is
 reconsidered on its own if the user brings it back.

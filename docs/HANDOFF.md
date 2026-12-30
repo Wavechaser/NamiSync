@@ -19,6 +19,9 @@ Only documentation changed.
 constructors against any intervening [GUI work](M2_PLAN.md#background-task-feedback).
 The [browser retry idea](M2_PLAN.md#browser-read-retries-after-gui-close)
 stays unowned for possible frontend work after GUI close.
+The other findings from the S43–S53 review are
+[unowned notes](M2_PLAN.md#unowned), outside S45. Only the S51 token cleanup
+is recommended, and it still needs the user's acceptance.
 
 The [sibling review](M2_PLAN.md#m2-sibling-review) remains paused with
 BUG-0534–0538 open. Keep root overlap conservative. [BUG-0539](BUGS.md#bug-0539)
