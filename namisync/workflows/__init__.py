@@ -11,6 +11,7 @@ from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.connections import DatabaseLocationError
 from namisync.db.recorder import VisibilityWriteFailed
+from namisync.db.repositories import InventoryPopulationLimitError
 from namisync.db.contracts import is_damage as is_database_damage
 from namisync.workflows.comparison import (
     COMPARISON_KIND, AdoptionRefusal, AdoptionResult, AdoptionReview, ComparisonLocationUnavailable, ComparisonRequest, ComparisonSnapshot,
@@ -231,6 +232,7 @@ __all__ = [
     "RecallSummary",
     "InventoryDetails",
     "InventoryRequest",
+    "InventoryPopulationLimitError",
     "InventoryProjection",
     "InventoryPublication",
     "InventoryProjectionNode",

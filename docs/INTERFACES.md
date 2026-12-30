@@ -1029,6 +1029,9 @@ The service rebuilds the checkpoint and review privately. Only the same
 live task generation and held admission can install progress, results,
 selection, caches and views. Resume and Stop omit the review. A sibling
 save can finish during decoding without changing the opening task.
+If the current Inventory exceeds its read or projection limit while
+opening a saved integrity review, refuse the review and clear that
+opening mark. The saved attempt remains eligible for Resume all.
 
 Exit preparation counts the durable hold or pause immediately. Confirmed
 close signals opening handlers to abandon work at reconstruction checkpoints.

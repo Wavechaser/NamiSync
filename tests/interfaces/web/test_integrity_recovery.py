@@ -6,12 +6,13 @@ from dataclasses import replace
 import pytest
 
 from _db_fixtures import replace_ledger_instance
+from namisync.db import repositories
 from namisync.db.history import HistoryRepository
 from namisync.modules.verifier import native
-from namisync.workflows import RecoveryRefused, inventory
+from namisync.workflows import RecoveryRefused, inventory, inventory_projection
 from tests.interfaces.web import _recovery_child
 from tests.interfaces.web._drain_fixtures import _recovery_desktop, _wait_terminal_snapshot
-from tests.interfaces.web._recovery_child import _await_pause, _pause_after_item, _pause_integrity
+from tests.interfaces.web._recovery_child import _await_pause, _pause_after_item, _pause_execution, _pause_integrity
 
 
 def _paused(root, service, registry, mode="baseline"):
@@ -83,6 +84,57 @@ def test_two_restarts_keep_the_same_attempt_and_pinned_items(tmp_path, mode):
             assert summary.duplicate_item_count == summary.rejected_event_count == 0
             assert summary.earlier_related_run == saved.last_run and summary.later_related_run is None
             assert service.get_history_summary(saved.last_run).later_related_run == saved.request_id
+
+
+@pytest.mark.parametrize("limit", ["repository", "projection"])
+def test_live_inventory_limit_keeps_the_pause_eligible_for_resume_all(tmp_path, monkeypatch, limit):
+    source, target = tmp_path / "other", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        paused = _paused(tmp_path, service, registry)
+        saved, = store.read()
+        assert len(service._runtime.list_inventory(saved.queue.location_id)) == 3
+        neighbor, _ = _pause_execution(service, registry, source, target)
+        rail = store.read()
+        prefix = service.get_history_items(saved.request_id)
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        with monkeypatch.context() as patch:
+            if limit == "repository":
+                patch.setattr(repositories, "INVENTORY_POPULATION_ROW_LIMIT", 2)
+            else:
+                patch.setattr(inventory_projection, "MAX_PLAN_REVIEW_ROWS", 2)
+            with pytest.raises(RecoveryRefused, match="Inventory.*review limit"):
+                registry.open_inventory_view(saved.task_id)
+        assert store.read() == rail
+        assert service.get_history_items(saved.request_id) == prefix
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        assert store.read() == rail
+        assert registry.control_all_tasks("resume").resumed == 2
+        for task in (saved, neighbor):
+            assert _wait_terminal_snapshot(registry, task.task_id, task.session_id)["session_state"] == "completed"
+        history = service.get_history_items(saved.request_id)
+        assert tuple(entry.item.item_id for entry in history.items) == paused.checkpoint.selection_item_ids
+        assert all(task.queue is None for task in store.read())
+
+
+def test_unexpected_inventory_error_keeps_the_opening_mark(tmp_path, monkeypatch):
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        _paused(tmp_path, service, registry)
+        saved, = store.read()
+
+    def unexpected(location):
+        raise ValueError(str(repositories.InventoryPopulationLimitError()))
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        monkeypatch.setattr(service._runtime, "list_inventory", unexpected)
+        with pytest.raises(RecoveryRefused):
+            registry.open_saved_task(saved.task_id, saved.session_id)
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        assert store.read()[0].queue.opening
+        assert registry.control_all_tasks("resume").resumed == 0
 
 
 @pytest.mark.parametrize("stage", ["scan", "read"])

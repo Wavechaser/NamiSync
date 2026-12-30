@@ -2832,17 +2832,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0538"></a>
 
-- MODERATE - OPEN (2026-12-29). Baseline opening mark retention.
+- MODERATE - FIXED (2026-12-30). Baseline opening mark retention.
   When the current location exceeded the Inventory review limit,
   opening a valid paused Baseline called the saved input invalid and
   advised stopping the task. The review reads the whole location,
   including retained missing rows, even for a smaller saved selection.
   After a clean exit, Resume all skipped it. With the limit lifted,
   Open anyway allowed the same attempt to finish. Reproduced with three
-  live ledger rows and a temporary read limit of two. Cause: the adapter translates
-  the current Inventory refusal only after it escapes the recovery
-  boundary that clears the opening mark on handled refusals
-  ([BUG-0502](#bug-0502)).
+  ledger rows and a temporary limit of two. Cause: the task adapter
+  handled the refusal after opening had already failed. It now reports
+  both read and projection limits while recovery can clear the mark
+  ([BUG-0502](#bug-0502)). Resume all completed the original attempt
+  and its neighbor. An unexpected error still retained the mark.
 
 <a id="bug-0521"></a>
 

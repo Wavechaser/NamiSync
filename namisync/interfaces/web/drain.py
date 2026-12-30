@@ -74,6 +74,8 @@ from namisync.workflows import (
     CopiedSubjectScope,
     ExecutionEvidenceResult,
     ExecutionEvidenceWindow,
+    InventoryPopulationLimitError,
+    InventoryProjectionPopulationLimitError,
     PlanSortColumn,
     RememberedLocationReplaced,
     RetainedExecutionItemWindow,
@@ -751,7 +753,11 @@ class TaskRegistry:
                     check()
                     original.add(item)
                 if not release:
-                    publication = self._lifecycle.get_held_inventory(staged.task_id, original.ledger_instance)
+                    try:
+                        publication = self._lifecycle.get_held_inventory(staged.task_id, original.ledger_instance)
+                    except (InventoryPopulationLimitError, InventoryProjectionPopulationLimitError) as error:
+                        # Refuse the live review while recovery still owns the opening mark.
+                        raise RecoveryRefused("The current Inventory exceeds the review limit.") from error
                     projection = publication.projection
                     view = InventoryReviewState(
                         staged.task_id, staged.request_id, projection, staged.setup_folders[-1].display,
