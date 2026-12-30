@@ -371,6 +371,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+[S45](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) reopened for
+unused native command metadata. Browser retry behavior remains unchanged.
+
 The [sixth pass](docs/M2_PLAN.md#sixth-pass--removing-redundant-work)
 simplified desktop command handling, Sync review, verification and History
 pruning. It removed duplicate session state and overlapping tests while

@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Reopen S45 for native command metadata (2026-12-30)
+
+[S45](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) now covers
+four native command declarations and their consumers. The
+[browser retry follow-up](docs/M2_PLAN.md#browser-read-retries-after-gui-close)
+is unowned for consideration after GUI close. Product behavior is unchanged.
+
 #### Remove redundant work across desktop, CLI and workflows (2026-12-29 – 2026-12-30)
 
 [S43–S53](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) connect

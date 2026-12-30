@@ -16,8 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-30).** Segment S is closed after the
-[sixth pass](#sixth-pass--removing-redundant-work). S1–S53 are complete.
+**Work order (2026-12-30).** Segment S reopened for
+[S45](#sixth-pass--removing-redundant-work) alone, covering native command
+metadata. S1–S44 and S46–S53 remain complete.
 [O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1069,7 +1070,9 @@ G29 and G30 can ship separately. Use the desktop's existing session kinds,
 progress and settled results, including tasks on hidden tabs. Keep Windows
 calls off the task and exit paths. Shell failures never change a result,
 delay settlement or require a ledger read. Recheck host and Settings wiring
-against any intervening S43 and S45 changes before building.
+against any intervening S43 and S45 changes before building. The
+[browser read retry follow-up](#browser-read-retries-after-gui-close)
+is for consideration after GUI close and adds no work to G.
 
 - **M2-G29 Taskbar progress and attention** (proposed).
   Show progress on the NamiSync window's taskbar button without registration,
@@ -1427,7 +1430,8 @@ spelling checks. The other three failures have different owners.
 - **Fifth pass** closed on 2026-12-29 after
   [S41–S42](#fifth-pass--database-paths). S1–S42 are complete.
 - **Sixth pass** closed on 2026-12-30 after
-  [S43–S53](#sixth-pass--removing-redundant-work).
+  [S43–S53](#sixth-pass--removing-redundant-work). The user then reopened
+  S45 for the native command fields.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1649,10 +1653,33 @@ unchanged.
   `8a3fd454` reused one selection preview and its capacity calculation for
   [Sync](INTERFACES.md). Review, token and execution check the revision.
   Commit independently checks current authority.
-- **M2-S45 Browser command metadata** (complete, 2026-12-30).
-  `c000b83d` removed unused phase and retry labels from 95 browser rows.
-  The independent command list, response deadlines, native admission and
-  [wrapper retry and observation rules](BRIDGE.md) remain.
+- **M2-S45 Desktop command metadata** (active, accepted 2026-12-30).
+  - **Browser metadata** (complete, 2026-12-30). `c000b83d` removed unused
+    phase and retry labels from 95 browser rows.
+  - **Native metadata** (reopened by the user, 2026-12-30, against
+    `4130e1e4`). Remove
+    `retry`, `access`, `command_id` and `revision` from native `CommandSpec`
+    and retire `CommandRetry`, `CommandAccess` and `FieldRequirement`.
+    Keep validators, handlers, phase admission, work routing and response
+    policy. Command IDs and revisions stay in the wire payloads that require
+    them. Preserve receipt identity, current-state checks and deadlines.
+  - **Boundary.** Migrate production and test command constructors, installed
+    host fixtures, Plan and bridge-event performance drivers and the
+    architecture page in the same change. Update [BRIDGE](BRIDGE.md) and
+    [TESTS](TESTS.md#browser-witnesses). Remove comparisons of the retired
+    labels. Keep the independent ordered command catalog, immutable specs
+    and controls for extra, missing, reordered and wrongly routed commands.
+    If a field governs a production decision, retain it and return that
+    decision for review. Browser [retry consolidation](#browser-read-retries-after-gui-close)
+    is separate.
+  - **Gate.** Compare admission and direct or asynchronous routing before
+    and after through host composition. Exercise valid requests and reject
+    missing, mistyped and unexpected IDs and revisions before handlers run.
+    Check wrong-phase refusal, original-result observation after lost
+    mutation delivery, and read retry versus definitive refusal through
+    the real wrappers. Review the integrated change, run the serial
+    [ordinary suite](TESTS.md#4-ordinary-repository), import contracts and
+    affected [installed journeys](TESTS.md#running-installed-journeys).
 - **M2-S46 Inventory and integrity path normalization** (complete, 2026-12-30).
   `7cd999ab` reused [admitted path tuples](INVENTORY.md) through binding.
   Scanner results still face an independent scope comparison. Saved work
@@ -1689,8 +1716,8 @@ unchanged.
   exact icon tokens and masks, wheel bytes and exclusions, and guidance
   and exit status for five CLI commands.
 
-**Exit.** Independent diff reviews and integrated checks passed at
-`53e01796`. The production tree lost 686 lines net. Tests grew by 83 lines
+**Original sixth-pass exit.** Independent diff reviews and integrated checks
+passed at `53e01796`. The production tree lost 686 lines net. Tests grew by 83 lines
 net across the pass, including new authority and interruption cases.
 The [serial suite](TESTS.md#4-ordinary-repository) passed 12,374 tests on
 D: with 18 skips. All 12 short-name cases passed on C:, for 12,386 passes
@@ -1787,7 +1814,7 @@ with evidence that the remaining path preserves the relevant guarantee.
 - **Desktop transport simplification.** Retain asynchronous command delivery,
   observation, acknowledgments and page reply checks. Revisit with evidence
   covering delayed or lost replies, native cleanup and stale interactions.
-  S45 only removed unused declarations.
+  S45 covers declarations only.
 
 **Deferred beyond Segment B** (the former M2-B20 and siblings; user decisions,
 2026-12-16 to 2026-12-24). No later checkpoint is assigned; each is
@@ -1902,6 +1929,19 @@ reconsidered on its own if the user brings it back.
   `table_gallery_style` once false; Setup's journey once missing hover and
   pointer feedback; one parallel mid-copy restore test refused; two
   `DesktopStartupError` starts.
+
+#### Browser read retries after GUI close
+
+**Unowned** (user, 2026-12-30). If a frontend consolidation pass follows
+GUI close, review the repeated single-retry code in
+[`bridge.js`](../namisync/interfaces/web/assets/bridge.js).
+Start with `inventoryRead` and the seven Plan, execution detail and anchor
+wrappers. Compare task listing, Setup, Presets and cosmetic reads too.
+Keep the existing wrappers until then. A shared read helper must preserve
+each validator and deadline, retry only a transport failure once with the
+same payload and a fresh request ID, and never retry a definitive refusal.
+Check non-retrying reads with the same deadline. Keep startup readiness,
+interactive calls, mutation observation and terminal recovery separate.
 
 ### Set Aside
 

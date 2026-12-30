@@ -5,27 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment S sixth pass — 2026-12-30, against `53e01796`
+## S45 native command metadata planning — 2026-12-30, against `4130e1e4`
 
-**Current state** — [S43–S53](M2_PLAN.md#sixth-pass--removing-redundant-work)
-are complete on `milestone2`. Segment S is closed. Non-task desktop commands
-now bind directly to the service. Verifiers emit reliable outcomes and
-return `None`. No release or push.
+**Current state** — The user reopened [S45](M2_PLAN.md#sixth-pass--removing-redundant-work)
+on `milestone2` for the native fields only. The browser metadata outcome
+and all other S rows remain complete. The original sixth-pass results
+predate this follow-up.
 
-**Verified** — Independent reviews, 41 CLI results, 35 installed journeys
-on a private Windows desktop and all 13 import contracts passed. The serial
-suite passed 12,374 tests on D: and 12 more on C:. Five link-privilege
-cases and one exFAT share case skipped on both.
+**Verified** — Checked the register, plan rendering, links and diff.
+Only documentation changed.
 
-**Next** — [G29–G30](M2_PLAN.md#background-task-feedback) remain proposed.
-Use the host's new service binding and the browser response policies when
-rechecking command wiring. The [sibling review](M2_PLAN.md#m2-sibling-review)
-remains paused with BUG-0534–0538 open. Keep root overlap conservative.
-O8, O27, O28 and release remain proposed. D1 hardware stays with its
-originating thread. The earlier clipboard permission was used.
+**Next** — The builder can take the native S45 outcome. Recheck command
+constructors against any intervening [GUI work](M2_PLAN.md#background-task-feedback).
+The [browser retry idea](M2_PLAN.md#browser-read-retries-after-gui-close)
+stays unowned for possible frontend work after GUI close.
+
+The [sibling review](M2_PLAN.md#m2-sibling-review) remains paused with
+BUG-0534–0538 open. Keep root overlap conservative. [BUG-0539](BUGS.md#bug-0539)
+remains open separately. G29–G30, O8, O27, O28 and release remain proposed.
+D1 hardware stays with its originating thread. Prior clipboard permission was used.
 
 **In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
 
-**Not verified** — The saved work refusal on Restore is open as
-[BUG-0539](BUGS.md#bug-0539), reproduced without a real window. No real
-input-desktop run, portable release or live-database rehearsal in this pass.
+**Not verified** — No native field removal, product tests, installed
+journeys or release gates in this planning session.
