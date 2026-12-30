@@ -1220,9 +1220,12 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   desktop, renderer and replay tests. Update DATABASE, INVENTORY,
   INTERFACES, COMMANDLINE, BRIDGE and DESKTOP_UI where affected.
   Both routes report completed, failed, ledger-replaced or commit-unknown.
-  Preserve success counts. Definite failures and replacement confirm no
-  changes. Unknown means check before retry, all desktop rows unresolved
-  and no CLI counts. Keep CLI v1 fields and add visibility_disposition.
+  User clarification, 2026-12-30. Keep CLI JSON v1 and add
+  `visibility_disposition`. Return detailed counts only on completion.
+  Failed requires writer evidence that nothing committed. Unknown means
+  check before retry, all desktop rows unresolved and no claim of zero
+  changes. Replay the original disposition for a retained command ID,
+  including commit-unknown, without repeating the mutation.
   User decision, 2026-12-29. Acknowledge and Restore should commit each
   action in one ledger transaction, even though that changes how a failure
   reads. Today every row opens its own claim and transaction. First

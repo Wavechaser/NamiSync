@@ -221,6 +221,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0540"></a>
+
+- MINOR - OPEN (2026-12-30). Measurement launcher signature mismatch.
+  At `85656e2a`, `python -m tools performance plan projection_cold_base
+  --json build/plan.json` fails before collecting a sample. The common
+  `tools/performance/_child.py` passes `stdout` and `stderr` to
+  `start_headed_process`, which owns both streams and accepts neither
+  argument. The selected execution receipt, execution UI and table loading
+  drivers also call this helper. The desktop pause gate runs independently.
+
 <a id="bug-0533"></a>
 
 - MINOR - FIXED (2026-12-28). Setup scenario order mismatch. The folder
