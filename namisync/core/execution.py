@@ -31,6 +31,7 @@ from .planning import (
     Plan,
     PlanFingerprint,
     PlanOperation,
+    plan_fingerprint,
 )
 from .scalars import (
     MAX_SAFE_INTEGER,
@@ -227,6 +228,17 @@ def parse_commit_token(text: object) -> CommitToken:
 
 
 @dataclass(frozen=True, slots=True)
+class PlanFingerprintCheck:
+    """One computation bound to the exact immutable plan being opened."""
+
+    plan: Plan
+    calculated: PlanFingerprint = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "calculated", plan_fingerprint(self.plan))
+
+
+@dataclass(frozen=True, slots=True)
 class RecordingSpec:
     """Immutable reviewed inputs exposed to run-recording collaborators."""
 
@@ -234,10 +246,15 @@ class RecordingSpec:
     selection: frozenset[OpId]
     run_id: RunId
     commitment: Commitment | None
+    plan_check: PlanFingerprintCheck | None = None
 
     def __post_init__(self) -> None:
         if type(self.plan) is not Plan:
             raise TypeError("recording spec plan has the wrong type")
+        if self.plan_check is not None and (
+            type(self.plan_check) is not PlanFingerprintCheck or self.plan_check.plan is not self.plan
+        ):
+            raise ValueError("recording spec check must belong to the same plan")
         if type(self.selection) is not frozenset:
             raise TypeError("recording spec selection must be an exact frozenset")
         if type(self.run_id) is not str:

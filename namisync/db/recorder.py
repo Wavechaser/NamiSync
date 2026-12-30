@@ -11,7 +11,7 @@ from pathlib import Path
 
 from namisync.core.clock import Clock
 from namisync.core.evidence import Attestation, ContentEvidence, Provenance, RecordingStatus
-from namisync.core.execution import RecordedCopyIdentity
+from namisync.core.execution import PlanFingerprintCheck, RecordedCopyIdentity
 from namisync.core.integrity import (
     IntegrityMode,
     IntegrityRecordCommand,
@@ -267,7 +267,21 @@ def _invalidation_projection(value: VerificationInvalidation | None) -> dict[str
     return {"at": encode_utc(value.at), "reason": value.reason.value}
 
 
-def _sync_run_projection(value: SyncRunCommand) -> dict[str, object]:
+_FINGERPRINT_START_TAG = b"\x01"
+
+
+def _is_legacy_start(receipt: object) -> bool:
+    if type(receipt) is bytes:
+        if len(receipt) == 32:
+            return True
+        if len(receipt) == 33 and receipt.startswith(_FINGERPRINT_START_TAG):
+            return False
+    raise TokenConflictError("unknown run start receipt format")
+
+
+def _sync_run_projection(
+    value: SyncRunCommand, *, legacy: bool = False,
+) -> dict[str, object]:
     if type(value) is not SyncRunCommand or type(value.selection) is not frozenset:
         raise TypeError("run projection requires SyncRunCommand with frozen selection")
     return {
@@ -276,7 +290,7 @@ def _sync_run_projection(value: SyncRunCommand) -> dict[str, object]:
         "mapping_id": value.mapping_id,
         "source_location_id": value.source_location_id,
         "target_location_id": value.target_location_id,
-        "plan": plan_projection(value.plan),
+        "plan": plan_projection(value.plan) if legacy else value.plan.fingerprint,
         "selection": sorted(value.selection),
         "selection_digest": _bytes_projection(value.selection_digest),
         "started_at": encode_utc(value.started_at),
@@ -587,20 +601,36 @@ class LedgerRecorder:
 
         return self._writer.transact(apply)
 
-    def begin_sync_run(self, command: SyncRunCommand) -> SyncRunRecorder:
-        start_hash = _payload_hash(_sync_run_projection(command))
+    def begin_sync_run(
+        self, command: SyncRunCommand, *, plan_check: PlanFingerprintCheck | None = None,
+    ) -> SyncRunRecorder:
+        if plan_check is None:
+            plan_check = PlanFingerprintCheck(command.plan)
+        if (
+            type(plan_check) is not PlanFingerprintCheck
+            or plan_check.plan is not command.plan
+            or plan_check.calculated != command.plan.fingerprint
+        ):
+            raise ValueError("reviewed plan content does not match its fingerprint")
+        start_hash = _FINGERPRINT_START_TAG + _payload_hash(_sync_run_projection(command))
+        legacy_hash = None
         started = encode_utc(command.started_at)
 
-        def apply(connection: sqlite3.Connection) -> int:
+        def apply(connection: sqlite3.Connection) -> int | None:
             self._validate_run_context(connection, command)
             existing = connection.execute(
                 "SELECT id, start_payload_hash FROM runs WHERE run_token = ?",
                 (command.run_token,),
             ).fetchone()
             if existing is not None:
-                if bytes(existing["start_payload_hash"]) != start_hash:
+                receipt = existing["start_payload_hash"]
+                if _is_legacy_start(receipt) and legacy_hash is None:
+                    return None
+                if receipt != (legacy_hash or start_hash):
                     raise TokenConflictError("run token was reused with different input")
                 return int(existing["id"])
+            if legacy_hash is not None:
+                raise TokenConflictError("run disappeared during legacy receipt validation")
             return int(
                 connection.execute(
                     """INSERT INTO runs(
@@ -623,6 +653,11 @@ class LedgerRecorder:
             )
 
         run_row_id = self._writer.transact(apply)
+        if run_row_id is None:
+            # Only old rows require the full plan. Recheck under the write lock.
+            legacy_hash = _payload_hash(_sync_run_projection(command, legacy=True))
+            run_row_id = self._writer.transact(apply)
+            assert run_row_id is not None
         return SyncRunRecorder(self, command, run_row_id)
 
     def _validate_run_context(
@@ -663,7 +698,7 @@ class LedgerRecorder:
 
         def apply(connection: sqlite3.Connection) -> RecordDisposition:
             row = connection.execute(
-                """SELECT started_at, finish_payload_hash FROM runs
+                """SELECT started_at, start_payload_hash, finish_payload_hash FROM runs
                     WHERE run_token = ?""",
                 (command.run_token,),
             ).fetchone()
@@ -675,6 +710,8 @@ class LedgerRecorder:
                 if bytes(row["finish_payload_hash"]) != finish_hash:
                     raise TokenConflictError("run finish token payload changed")
                 return RecordDisposition.NOOP
+            # A fallback finish after a refused open cannot settle an unknown format.
+            _is_legacy_start(row["start_payload_hash"])
             connection.execute(
                 """UPDATE runs
                       SET ended_at = ?, filesystem_status = ?, recording_status = ?,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass, fields, make_dataclass, replace
 from datetime import timedelta
 import hashlib
@@ -12,6 +13,7 @@ import namisync.db.recorder as recorder_module
 import namisync.core.models as model_contracts
 import namisync.core.recording as recording_module
 from namisync.core.evidence import Provenance, RecordingStatus
+from namisync.core.execution import PlanFingerprintCheck
 from namisync.core.integrity import (
     IntegrityMode,
     IntegrityRecordCommand,
@@ -38,7 +40,7 @@ from namisync.core.recording import (
     VolumeCommand,
 )
 from namisync.db.connections import connect_ledger_reader, connect_ledger_writer
-from namisync.db.recorder import StaleRecordingError, _payload_hash
+from namisync.db.recorder import MappingValidationError, StaleRecordingError, _payload_hash
 from namisync.db.writer import RecordingError, TokenConflictError
 
 from _db_fixtures import (
@@ -230,7 +232,8 @@ def test_recorder_command_projections_match_frozen_fields_and_encodings(
 ) -> None:
     _, inputs = hash_fixtures(with_identity)
     commands = (
-        ("start", recorder_module._sync_run_projection, SyncRunCommand(**inputs["start"])),
+        ("start", lambda value: recorder_module._sync_run_projection(value, legacy=True),
+         SyncRunCommand(**inputs["start"])),
         ("finish", recorder_module._finish_run_projection, inputs["finish"]),
         ("inventory", recorder_module._inventory_projection, inputs["inventory"]),
         ("visibility", recorder_module._visibility_projection, inputs["visibility"]),
@@ -485,6 +488,124 @@ def _seed_captured_guarded_subject(setup, sync_plan, command) -> None:
             command.expected_invalidation.reason, command.expected_invalidation.at,
         )
     ) is RecordDisposition.APPLIED
+
+
+def _set_start_receipt(path: Path, receipt: bytes) -> None:
+    with closing(connect_ledger_writer(path)) as connection, connection:
+        assert connection.execute(
+            "UPDATE runs SET start_payload_hash = ?", (receipt,),
+        ).rowcount == 1
+
+
+@pytest.mark.parametrize(("with_identity", "legacy", "compact"), (
+    # Full-plan SHA-256 values frozen on 85656e2a, before the tagged writer.
+    (False, "7a9baaa8466416e25b5ae028911d998282ab0d1054c10167be78d1beca814ceb",
+     "a2d186fbf81b51616fd0a96834ee58bf961b5b7394dc89d44b21bacacbb7d639"),
+    (True, "c07728c8737ba0ffce13aae053c839eb7b04a12ef734cfb599e304a98e8b07d8",
+     "9fff39934f468d3ebdedc6663748eb5dbb8a20f5449c26d0a2c15b19811c8be7"),
+))
+def test_start_receipt_matches_every_input_and_preserves_both_formats(
+    tmp_path: Path, with_identity: bool, legacy: str, compact: str,
+) -> None:
+    _, inputs = hash_fixtures(with_identity)
+    command = SyncRunCommand(**inputs["start"])
+    path = tmp_path / "ledger.db"
+    setup = setup_recorder(path, command.plan)
+    try:
+        with closing(connect_ledger_reader(path)) as connection:
+            receipt, = connection.execute("SELECT start_payload_hash FROM runs").fetchone()
+        assert receipt == b"\x01" + bytes.fromhex(compact)
+        narrower = frozenset({next(iter(command.selection))})
+        for old in (False, True):
+            if old:
+                _set_start_receipt(path, bytes.fromhex(legacy))
+            before = _ledger_state(path)
+            replay = setup.recorder.begin_sync_run(command)
+            assert replay._run_row_id == setup.run._run_row_id
+            for different in (
+                replace(command, host_id=2),
+                replace(command, started_at=NOW + timedelta(microseconds=1)),
+                replace(command, selection=narrower, selection_digest=selection_digest(narrower)),
+            ):
+                with pytest.raises(TokenConflictError):
+                    setup.recorder.begin_sync_run(different)
+            for different in (
+                replace(command, mapping_id=2),
+                replace(command, source_location_id=3),
+                replace(command, target_location_id=3),
+            ):
+                with pytest.raises(MappingValidationError):
+                    setup.recorder.begin_sync_run(different)
+            assert _ledger_state(path) == before
+    finally:
+        setup.recorder.close()
+
+
+def test_start_rejects_changed_plan_with_old_fingerprint_and_unrelated_check(tmp_path: Path) -> None:
+    _, inputs = hash_fixtures(True)
+    command = SyncRunCommand(**inputs["start"])
+    stale = replace(command, plan=replace(command.plan, trash_on_update=not command.plan.trash_on_update))
+    setup = setup_recorder(tmp_path / "ledger.db", command.plan)
+    try:
+        before = _ledger_state(setup.recorder.path)
+        recomputed = PlanFingerprintCheck(stale.plan)
+        for check in (None, PlanFingerprintCheck(command.plan), recomputed):
+            with pytest.raises(ValueError, match="fingerprint"):
+                setup.recorder.begin_sync_run(stale, plan_check=check)
+        changed = replace(stale.plan, fingerprint=recomputed.calculated)
+        with pytest.raises(TokenConflictError):
+            setup.recorder.begin_sync_run(replace(command, plan=changed))
+        assert _ledger_state(setup.recorder.path) == before
+    finally:
+        setup.recorder.close()
+
+
+@pytest.mark.parametrize("unknown", (b"\x02" + bytes(32), b"\x01", bytes(34)))
+def test_unknown_start_receipts_cannot_open_or_finish(tmp_path: Path, unknown) -> None:
+    _, inputs = hash_fixtures(False)
+    command = SyncRunCommand(**inputs["start"])
+    path = tmp_path / "ledger.db"
+    setup = setup_recorder(path, command.plan)
+    try:
+        _set_start_receipt(path, unknown)
+        before = _ledger_state(path)
+        with pytest.raises(TokenConflictError, match="format"):
+            setup.recorder.begin_sync_run(command)
+        with pytest.raises(TokenConflictError, match="format"):
+            setup.recorder.finish_run(inputs["finish"])
+        assert _ledger_state(path) == before
+    finally:
+        setup.recorder.close()
+
+
+def test_full_plan_projection_only_runs_for_existing_legacy_receipt_outside_write(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    _, inputs = hash_fixtures(True)
+    command = SyncRunCommand(**inputs["start"])
+    path = tmp_path / "ledger.db"
+    original = recorder_module.plan_projection
+    projected = []
+
+    def remove_during_projection(value):
+        projected.append(value)
+        with closing(connect_ledger_writer(path, busy_timeout_ms=0)) as connection, connection:
+            assert connection.execute("DELETE FROM runs").rowcount == 1
+        return original(value)
+
+    monkeypatch.setattr(recorder_module, "plan_projection", remove_during_projection)
+    setup = setup_recorder(path, command.plan)
+    try:
+        setup.recorder.begin_sync_run(command)
+        assert projected == []
+        _set_start_receipt(path, bytes(32))
+        with pytest.raises(TokenConflictError, match="disappeared"):
+            setup.recorder.begin_sync_run(command)
+        assert projected == [command.plan]
+        with closing(connect_ledger_reader(path)) as connection:
+            assert connection.execute("SELECT count(*) FROM runs").fetchone()[0] == 0
+    finally:
+        setup.recorder.close()
 
 
 @pytest.mark.parametrize("with_identity", (False, True), ids=("identityless", "full128"))

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import timedelta
 from threading import Event
@@ -9,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import namisync.core.execution as execution_module
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.execution import (
     Commitment,
@@ -20,7 +23,9 @@ from namisync.core.integrity import PostCopySelection
 from namisync.core.planning import (
     OperationKind,
     OperationReason,
+    canonical_json_bytes,
     plan_fingerprint,
+    plan_projection,
     selection_digest,
 )
 from namisync.core.session import (
@@ -467,6 +472,11 @@ def test_execution_pause_before_workflow_entry_snapshots_custody_for_cancel(
         else:
             pytest.fail("paused worker did not finish")
 
+        checked = []
+        monkeypatch.setattr(
+            execution_module, "plan_fingerprint",
+            lambda value: checked.append(value) or plan_fingerprint(value),
+        )
         if cancel_after_resume:
             assert dispatcher.resume(session_id).accepted
             assert resumed_entered.wait(2)
@@ -495,6 +505,7 @@ def test_execution_pause_before_workflow_entry_snapshots_custody_for_cancel(
     assert row is not None
     assert row[0] is not None
     assert row[1] == SessionState.CANCELED.value
+    assert len(checked) == 1 and checked[0] is decoded.execution_set.plan
 
 
 def test_br_g_10_dispatcher_pause_resume_reopens_the_same_run(
@@ -1067,13 +1078,43 @@ def test_resume_refuses_a_first_use_run_whose_ledger_was_restored(
         assert (target / "payload.bin").read_bytes() == b"first use"
 
 
+def _install_legacy_start(ledger, execution):
+    # A real plan contains temporary roots and native identity. Reproduce the
+    # old preimage independently of the writer for this invocation.
+    with closing(sqlite3.connect(ledger)) as db, db:
+        db.row_factory = sqlite3.Row
+        row = dict(db.execute(
+            "SELECT run_token, host_id, mapping_id, source_location_id, target_location_id, "
+            "started_at FROM runs"
+        ).fetchone())
+        row.update(
+            plan=plan_projection(execution.plan),
+            selection=sorted(execution.selection),
+            selection_digest={"$bytes": execution.commitment.selection_digest.hex()},
+        )
+        digest = hashlib.sha256(canonical_json_bytes(row)).digest()
+        assert db.execute("UPDATE runs SET start_payload_hash = ?", (digest,)).rowcount == 1
+
+
+@pytest.mark.parametrize("legacy", (False, True))
 @pytest.mark.parametrize("phase", ("execute", "verify"))
 def test_first_use_run_resumes_against_the_ledger_it_was_bound_to(
-    tmp_path, phase: str,
+    tmp_path, phase: str, legacy: bool, monkeypatch,
 ) -> None:
     ledger, target = tmp_path / "ledger.db", tmp_path / "target"
+    checked = []
+    monkeypatch.setattr(
+        execution_module, "plan_fingerprint",
+        lambda value: checked.append(value) or plan_fingerprint(value),
+    )
     runtime, dispatcher, session_id, _backup = _first_use_run_paused_in(tmp_path, phase)
     try:
+        carried = dispatcher.get(session_id).checkpoint.materialize().execution_set
+        assert len(checked) == 1 and checked[0] is carried.plan
+        if legacy:
+            _install_legacy_start(ledger, carried)
+        receipt = _ledger_rows(ledger, "runs", "id, start_payload_hash")
+        operations = _ledger_rows(ledger, "operations")
         bound = _stored_instance(ledger)
         assert set(runtime._live_executions) == {"b" * 32}
         assert runtime._execution_binding("b" * 32) == bound
@@ -1088,9 +1129,35 @@ def test_first_use_run_resumes_against_the_ledger_it_was_bound_to(
     assert record.result.recording is RecordingStatus.OK
     assert record.result.error is None
     assert (target / "payload.bin").read_bytes() == b"first use"
+    assert len(checked) == 2 and checked[-1] is carried.plan
+    assert _ledger_rows(ledger, "runs", "id, start_payload_hash") == receipt
+    assert len(_ledger_rows(ledger, "operations")) == 1
+    assert [item.item_type for item in record.result.items] == ["operation", "integrity"]
+    if phase == "verify":
+        assert _ledger_rows(ledger, "operations") == operations
     assert _ledger_rows(ledger, "runs", "run_token, filesystem_status") == [
         ("b" * 32, SessionState.COMPLETED.value)
     ]
+
+
+@pytest.mark.parametrize("phase", ("execute", "verify"))
+def test_unknown_start_format_cannot_finalize_a_paused_run(tmp_path, phase: str) -> None:
+    ledger = tmp_path / "ledger.db"
+    runtime, dispatcher, session_id, _backup = _first_use_run_paused_in(tmp_path, phase)
+    try:
+        with closing(sqlite3.connect(ledger)) as db, db:
+            db.execute("UPDATE runs SET start_payload_hash = ?", (b"\x02" + bytes(32),))
+        before = _ledger_rows(ledger, "runs")
+        operations = _ledger_rows(ledger, "operations")
+        assert dispatcher.resume(session_id).accepted
+        result = _settled(dispatcher, session_id).result
+    finally:
+        dispatcher.shutdown()
+        runtime.close()
+    assert result.recording is RecordingStatus.DEGRADED
+    assert result.error.type_name == "TokenConflictError"
+    assert _ledger_rows(ledger, "runs") == before
+    assert _ledger_rows(ledger, "operations") == operations
 
 
 def test_first_use_resume_recorder_refuses_a_replacement_after_the_resume_check(

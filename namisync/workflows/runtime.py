@@ -4741,7 +4741,8 @@ class _LedgerRunRecording:
                 selection=self._spec.selection,
                 selection_digest=self._spec.commitment.selection_digest,
                 started_at=started_at,
-            )
+            ),
+            plan_check=self._spec.plan_check,
         )
 
     def finish(

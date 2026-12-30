@@ -356,6 +356,12 @@ def test_recorder_replays_existing_run_and_operation_tokens_after_migration(
         setup.run_token, setup.host_id, setup.mapping_id, setup.source_location_id,
         setup.target_location_id, sync_plan, selection, selection_digest(selection), NOW,
     )
+    # This released shape must contain the pre-tag full-plan digest (85656e2a).
+    legacy = bytes.fromhex("9d7fb0b4a27c5feace3eee545d5fb3a6fbe7d037f5ed96b7de2d7993f6642b4c")
+    with closing(sqlite3.connect(setup.recorder.path)) as connection, connection:
+        assert connection.execute(
+            "UPDATE runs SET start_payload_hash = ? WHERE id = ?", (legacy, run_row_id),
+        ).rowcount == 1
     data = tmp_path / "data"
     data.mkdir()
     ledger = _released_shape_ledger(

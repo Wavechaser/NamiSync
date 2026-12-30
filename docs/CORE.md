@@ -180,8 +180,9 @@ without rebuilding the plan, and shares the same plan-ordered
 remaining-operation helper with `ExecutionSet`. `RecordingSpec` is the
 shallower recording projection: it retains the already-admitted plan,
 selection, run id, and optional commitment by identity after exact shallow
-checks, and exposes no mutable status, evidence, progress, or recording
-attribution.
+checks. It can carry a `PlanFingerprintCheck` computed from that plan
+in the current invocation. It exposes no mutable status, evidence,
+progress, or recording attribution.
 `ExecutionSet.bytes_done_high_water` is public continuation state: callers may
 restore it through the dataclass constructor, `replace()` preserves it, and it
 participates in equality because it changes later progress behavior. The

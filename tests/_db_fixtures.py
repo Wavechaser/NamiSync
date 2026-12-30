@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
@@ -38,6 +38,7 @@ from namisync.core.planning import (
     PlanOperation,
     PreservationPolicy,
     deterministic_operation_id,
+    plan_fingerprint,
     selection_digest,
 )
 from namisync.core.recording import (
@@ -277,7 +278,7 @@ def plan(operations: tuple[PlanOperation, ...]) -> Plan:
     source_volume = VolumeId("source-serial", "NTFS")
     target_volume = VolumeId("target-serial", "NTFS")
     profile = CapabilityProfile("NTFS", 100, True, False, 32_767, True, True)
-    return Plan(
+    reviewed = Plan(
         source_root=Root(r"C:\source", "source"),
         target_root=Root(r"D:\target", "target"),
         source_volume_id=source_volume,
@@ -299,6 +300,7 @@ def plan(operations: tuple[PlanOperation, ...]) -> Plan:
         required_bytes=sum(item.content_bytes for item in operations),
         fingerprint=PlanFingerprint("f" * 64),
     )
+    return replace(reviewed, fingerprint=plan_fingerprint(reviewed))
 
 
 def _scan(

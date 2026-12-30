@@ -588,7 +588,7 @@ that depend on absence or stable identity.
 | `ExecutionSetAuthority` | Canonical immutable execution references plus detached prior mutable-overlay baselines; it carries no duplicate plan fingerprint or operation-fact graph. |
 | `ExecutionSetCheckpoint` | Execution-specific detached overlay plus the public constructor's validated immutable structure, shared when reopening fresh invocation state; its read-only `plan` reads that structure's plan without reopening. |
 | `ExecutionReview` | Frozen read-only projection of plan, selection, run id, and privately copied status supplied to observation and judgment. |
-| `RecordingSpec` | Frozen shallow projection of plan, selection, run id, and commitment supplied at run-recording boundaries without exposing mutable execution continuation. |
+| `RecordingSpec` | Frozen run inputs and optional `PlanFingerprintCheck` for the exact plan in this invocation, without mutable execution continuation. |
 | `ObservedWorld` | Fresh, scoped filesystem facts whose mappings and frozen leaves are deeply read-only for pure preflight judgment. |
 | `Verdict` | Typed per-operation refusals plus the observation judged. |
 

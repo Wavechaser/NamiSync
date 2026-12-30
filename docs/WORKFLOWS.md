@@ -590,7 +590,10 @@ never compares admitted intent with newer global defaults.
    its run's first recorder opened
    ([DATABASE](DATABASE.md#ledger-instance-and-ids)). Execution also recomputes
    the checkpoint's plan fingerprint before comparing commitment, so resumed
-   execution cannot hide a changed plan behind retained custody.
+   execution cannot hide a changed plan behind retained custody. It passes
+   this invocation's `PlanFingerprintCheck` to the
+   [recorder](RECORDER.md#idempotency) for the same immutable plan.
+   Checkpoints do not retain the check.
 2. Reacquire required physical-volume custody.
 3. Consume the immutable semantic snapshot bound into the reviewed plan; never
    reread global defaults to decide admitted filesystem behavior.
@@ -753,8 +756,9 @@ execute phase summary.
 ### Recording attribution
 
 Immediately before each recording-open callback, the workflow projects the
-already-admitted execution set to one frozen
-`RecordingSpec(plan, selection, run_id, commitment)`. The open callback receives
+already-admitted execution set to one frozen `RecordingSpec`. Cancellation
+while paused can precede the first execution check, so the recorder
+validates the plan when opening without that check. The open callback receives
 that spec; the production `_LedgerRunRecording` retains the same object through
 `finish` and context exit. An existing-run finish callback captures its required
 finisher once, then constructs that same spec inside its execution-authority

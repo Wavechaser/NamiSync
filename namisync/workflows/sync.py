@@ -22,6 +22,7 @@ from namisync.core.execution import (
     ExecutionSetAuthority,
     ExecutorFileSystem,
     ItemRecordingReason,
+    PlanFingerprintCheck,
     PublishedCopyEvidence,
     Recorder,
     RecordingSpec,
@@ -66,7 +67,6 @@ from namisync.core.planning import (
     Plan,
     PlanOperation,
     SyncOptions,
-    plan_fingerprint,
     selection_digest,
 )
 from namisync.core.preflight import (
@@ -955,12 +955,16 @@ def _run_execution(
             )
             exclusion_items = ()
         else:
-            commitment_error = (
+            checked = (
                 "carried selection does not match the authoritative derived selection"
                 if decision.selection != xset.selection
-                else _commitment_error(xset)
+                else _check_commitment(xset)
             )
-            if commitment_error is None:
+            if isinstance(checked, str):
+                commitment_error = checked
+            else:
+                plan_check = checked
+                commitment_error = None
                 # The definitive refusal; each ledger writer repeats the check
                 # under its maintenance claim before its first write. Only a
                 # resumed run can have a binding; the runtime always supplies
@@ -1124,6 +1128,7 @@ def _run_execution(
                 current,
                 Disposition.RAN,
                 deps,
+                plan_check=plan_check,
             )
         return _settle_fresh_execute_boundary(
             current,
@@ -1165,7 +1170,7 @@ def _run_execution(
     del decision, refusals, verdict, world
 
     recording_factory = open_recording or deps.open_recording
-    with recording_factory(_recording_spec(xset)) as recording:
+    with recording_factory(_recording_spec(xset, plan_check)) as recording:
         revalidate_preflight_authority()
         finished = False
         finished_recording = xset.recording
@@ -2085,6 +2090,8 @@ def _settle_canceled_execution_admitted(
     continuation: ExecutionContinuation,
     disposition: Disposition,
     deps: SyncDependencies,
+    *,
+    plan_check: PlanFingerprintCheck | None = None,
 ) -> OperationResult:
     """Settle cancellation for a continuation admitted by the caller."""
 
@@ -2124,7 +2131,7 @@ def _settle_canceled_execution_admitted(
     recording_failure: _ClosedRecordingFailure | None = None
     integrity_failure: FailureDetail | None = None
     try:
-        with boundary.open(_recording_spec(xset)) as recording:
+        with boundary.open(_recording_spec(xset, plan_check)) as recording:
             finish_authority = snapshot_execution_set_authority(xset)
             try:
                 recording_status = _finish_recording(
@@ -3287,7 +3294,9 @@ def _combined_recording(
     )
 
 
-def _recording_spec(xset: ExecutionSet) -> RecordingSpec:
+def _recording_spec(
+    xset: ExecutionSet, plan_check: PlanFingerprintCheck | None = None,
+) -> RecordingSpec:
     """Project one immutable recording input without rebuilding reviewed facts."""
 
     return RecordingSpec(
@@ -3295,6 +3304,7 @@ def _recording_spec(xset: ExecutionSet) -> RecordingSpec:
         xset.selection,
         xset.run_id,
         xset.commitment,
+        plan_check,
     )
 
 
@@ -3433,20 +3443,20 @@ def _result_with_execution_recording(
     )
 
 
-def _commitment_error(xset: ExecutionSet) -> str | None:
+def _check_commitment(xset: ExecutionSet) -> PlanFingerprintCheck | str:
     commitment = xset.commitment
     if commitment is None:
         return "execution set is not committed"
-    calculated_fingerprint = plan_fingerprint(xset.plan)
-    if calculated_fingerprint != xset.plan.fingerprint:
+    check = PlanFingerprintCheck(xset.plan)
+    if check.calculated != xset.plan.fingerprint:
         return "reviewed plan content does not match its fingerprint"
-    if commitment.plan_fingerprint != calculated_fingerprint:
+    if commitment.plan_fingerprint != check.calculated:
         return "commitment plan fingerprint does not match the reviewed plan"
     if commitment.selection_digest != selection_digest(xset.selection):
         return "commitment selection digest does not match the reviewed selection"
     if not xset.selection:
         return "nothing is selected to synchronize"
-    return None
+    return check
 
 
 def _ordinary_logical_root(path: str) -> Path:

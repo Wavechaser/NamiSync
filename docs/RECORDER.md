@@ -52,7 +52,9 @@ operation ids globally unique across reruns.
 
 The workflow opens or finishes that run from a frozen `RecordingSpec` carrying
 the already-admitted plan, selection, run id, and optional commitment by
-identity. `LocalWorkflowRuntime` passes this projection to its production
+identity. On start or resume it also carries the current
+[execution check](WORKFLOWS.md#execution-session).
+`LocalWorkflowRuntime` passes this projection to its production
 `_LedgerRunRecording`, which retains the spec rather than the mutable
 `ExecutionSet`; status, publication evidence, byte progress, and recording
 attribution remain workflow/executor state. This custody change does not alter
@@ -243,6 +245,24 @@ no-op handling. Repeating a command after an uncertain response returns the
 already-applied result without duplicating rows, annotations, or run counts.
 Idempotency does not treat different evidence under the same token as valid; it
 raises a token-conflict corruption signal.
+
+For a new sync run, `runs.start_payload_hash` contains byte `01` followed
+by SHA-256 of the canonical start projection. Its `plan` field is the
+verified fingerprint string. The token, host, mapping, source and target
+location ids, sorted selection, selection digest and UTC start time keep
+their original encodings. The recorder accepts the execution check only
+for the same immutable plan. When that check is absent, including direct
+calls and cancellation while paused, it recomputes the fingerprint and
+checks it before opening a run.
+
+Exactly 32 bytes denote the legacy full-plan digest. Only a lookup that
+finds such a row triggers full projection, outside the write transaction.
+The recorder checks the mapping and receipt again under the writer lock
+and reuses the row without rewriting it. A lost row cannot be recreated
+by that retry. Unknown formats block opening and fallback finalization.
+Finish hashes and the ledger schema are unchanged. A build that only
+understands the old digest cannot resume a new tagged run.
+
 Inventory receipt hashes include both exact paths and recursive subtree roots,
 so reusing one location/scope token with a different recursive scope conflicts
 instead of returning a false replay `NOOP`.
