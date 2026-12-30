@@ -1059,15 +1059,14 @@ rows and subjects outside the visible window or current search/facets/collapse.
 Warnings refuse before ledger work. Each row uses the existing conditional write,
 so a reappeared or removed subject is stale rather than changed.
 `InventoryVisibilityResult` has task/request/action identity, `expected_revision`,
-`total`, `applied`, `noop`, `stale`, `conflict`, `unresolved_count`,
+`total`, `unresolved_count`,
 `check_unanswered` as the rebuilt view leaves it, and
-`disposition:"completed"|"partial"|"ledger-replaced"`. Counts describe confirmed outcomes and sum
-to total; a failed row may have committed and joins the unresolved suffix.
-`ledger-replaced` means another process restored the ledger after the command
-was admitted: each row compares the view's ledger instance under its own ledger
-claim, so the unresolved rows were not changed, and the applied ones were
-changed in the replaced ledger.
-Completed means all row dispositions are known, not that all rows were changed.
+`disposition` of `completed`, `failed`, `ledger-replaced` or `commit-unknown`.
+Only completion includes `applied`, `noop`, `stale` and `conflict`. These
+sum to total and unresolved is zero. Otherwise all four counts are absent and
+`unresolved_count` equals `total`. A definite failure or ledger replacement
+after admission means nothing changed. An unconfirmed commit may have changed
+all eligible rows. Check the current view before deciding on a fresh action.
 The server freezes the original UTC timestamp and retains this bounded aggregate
 before rebuilding the view. Original-result delivery settles after the complete
 replacement attempt; a failed build preserves prior reads but blocks another

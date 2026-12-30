@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -89,6 +90,10 @@ from .writer import (
     SerializedWriter,
     TokenConflictError,
 )
+
+class VisibilityWriteFailed(RecordingError):
+    """The visibility write ended before commit or after a definite rollback."""
+
 
 class VolumeRebindRequired(RecordingError):
     """A known serial appeared with a different filesystem type."""
@@ -778,51 +783,73 @@ class LedgerRecorder:
 
         if type(replayable) is not bool:
             raise TypeError("replayable must be a bool")
+        return self._writer.transact(
+            lambda connection: self._change_visibility_row(connection, command, replayable)
+        )
+
+    def change_inventory_visibility_batch(
+        self, ledger_instance: str, commands: Callable[[], Iterable[InventoryVisibilityCommand]],
+    ) -> Counter[str] | None:
+        """Apply one gesture in its original ledger, or return None for a replacement.
+
+        Only callers that settle replay themselves may use this aggregate.
+        Recreate the sequence and counts on every SQLite busy retry.
+        """
+
+        def apply(connection: sqlite3.Connection) -> Counter[str] | None:
+            if ledger_instance_id(connection) != ledger_instance:
+                return None
+            return Counter(
+                self._change_visibility_row(connection, command, False).value
+                for command in commands()
+            )
+
+        return self._writer.transact(apply, not_committed=VisibilityWriteFailed)
+
+    def _change_visibility_row(
+        self, connection: sqlite3.Connection, command: InventoryVisibilityCommand, replayable: bool,
+    ) -> RecordDisposition:
         payload_hash = _payload_hash(_visibility_projection(command))
         command_key = f"inventory-visibility:{command.command_id}"
-
-        def apply(connection: sqlite3.Connection) -> RecordDisposition:
-            prior = self._command_receipt(connection, command_key, payload_hash)
-            if prior is not None:
-                return prior
-            row = connection.execute(
-                """SELECT location_id, presence, acknowledged_at
-                     FROM inventory WHERE id = ?""",
-                (command.row_id,),
-            ).fetchone()
-            if row is None or int(row["location_id"]) != command.location_id:
-                disposition = RecordDisposition.STALE
-            elif row["presence"] != "missing":
-                disposition = RecordDisposition.STALE
-            elif command.action is InventoryVisibilityAction.ACKNOWLEDGE:
-                if row["acknowledged_at"] is not None:
-                    disposition = RecordDisposition.NOOP
-                else:
-                    connection.execute(
-                        "UPDATE inventory SET acknowledged_at = ? WHERE id = ?",
-                        (encode_utc(command.changed_at), command.row_id),
-                    )
-                    disposition = RecordDisposition.APPLIED
-            elif row["acknowledged_at"] is None:
+        prior = self._command_receipt(connection, command_key, payload_hash)
+        if prior is not None:
+            return prior
+        row = connection.execute(
+            """SELECT location_id, presence, acknowledged_at
+                 FROM inventory WHERE id = ?""",
+            (command.row_id,),
+        ).fetchone()
+        if row is None or int(row["location_id"]) != command.location_id:
+            disposition = RecordDisposition.STALE
+        elif row["presence"] != "missing":
+            disposition = RecordDisposition.STALE
+        elif command.action is InventoryVisibilityAction.ACKNOWLEDGE:
+            if row["acknowledged_at"] is not None:
                 disposition = RecordDisposition.NOOP
             else:
                 connection.execute(
-                    "UPDATE inventory SET acknowledged_at = NULL WHERE id = ?",
-                    (command.row_id,),
+                    "UPDATE inventory SET acknowledged_at = ? WHERE id = ?",
+                    (encode_utc(command.changed_at), command.row_id),
                 )
                 disposition = RecordDisposition.APPLIED
-            if replayable or disposition is RecordDisposition.APPLIED:
-                self._store_command_receipt(
-                    connection,
-                    command_key,
-                    "inventory-visibility",
-                    payload_hash,
-                    disposition,
-                    command.changed_at,
-                )
-            return disposition
-
-        return self._writer.transact(apply)
+        elif row["acknowledged_at"] is None:
+            disposition = RecordDisposition.NOOP
+        else:
+            connection.execute(
+                "UPDATE inventory SET acknowledged_at = NULL WHERE id = ?",
+                (command.row_id,),
+            )
+            disposition = RecordDisposition.APPLIED
+        if replayable or disposition is RecordDisposition.APPLIED:
+            self._store_command_receipt(
+                connection,
+                command_key,
+                "inventory-visibility",
+                payload_hash,
+                disposition,
+                command.changed_at,
+            )
+        return disposition
 
     def _validate_inventory_location(
         self, connection: sqlite3.Connection, command: InventoryCommand

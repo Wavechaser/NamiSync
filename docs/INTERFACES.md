@@ -252,8 +252,8 @@ Task-bound acknowledge/restore require a current complete publication. Execution
 tasks validate its location through the retained original execution binding, with
 no Refresh or synthetic scan metadata; the current released request still owns
 the visibility claim and does not change identity. The service invokes the
-existing conditional row writers and keeps task-owned aggregate receipts; direct
-CLI visibility signatures and tuple results are unchanged. The existing
+conditional batch writer once and keeps task-owned aggregate receipts,
+including unconfirmed commits. Direct tuple callers remain unchanged. The existing
 association claim holds Close until the invocation settles and excludes Refresh;
 exact successful Close retires only that task's visibility receipts. Registry
 read gestures stay available during the effect. The original aggregate is

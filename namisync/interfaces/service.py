@@ -68,6 +68,7 @@ from namisync.workflows import (
     LocationCandidateResult,
     LocationCandidateState,
     RememberedLocationReplaced,
+    VisibilityWriteFailed,
     validate_location_candidate_pair,
     LocationBinding,
     ForgetRefusal,
@@ -1872,8 +1873,8 @@ class NamiSyncService:
         """Retain actual conditional outcomes without returning a per-row population.
 
         ``ledger_instance`` is the ledger the caller read the ids from. Any
-        other refuses the command with ``RememberedLocationReplaced``; one that
-        replaces it between rows ends the command there, and the result says so.
+        other refuses admission. A replacement after admission is reported
+        in the retained result and changes no rows.
         """
         if action not in {"acknowledge", "restore"}:
             raise ValueError("inventory visibility action is invalid")
@@ -1906,30 +1907,29 @@ class NamiSyncService:
                 receipt = _TaskInventoryVisibilityReceipt(task_id, intent, self._runtime.clock.now())
                 with self._lock:
                     self._visibility_receipts[command_id] = receipt
-                counts = dict.fromkeys(("applied", "noop", "stale", "conflict"), 0)
-                change = self._runtime.acknowledge_inventory if action == "acknowledge" else self._runtime.restore_inventory
-                incomplete = "partial"
-                for row_id in canonical_rows:
-                    try:
-                        # The receipt above answers every replay of this command
-                        # id, so no row's id reaches the ledger twice.
-                        disposition = change(_row_command_id(command_id, row_id), location_id,
-                                             row_id, changed_at=receipt.changed_at,
-                                             replayable=False, ledger_instance=ledger_instance).value
-                        counts[disposition] += 1
-                    except RememberedLocationReplaced as error:
-                        retire_exception_graph(error)
-                        incomplete = "ledger-replaced"
-                        break
-                    except BaseException as error:
-                        # The failed row may have committed; only the confirmed prefix is known.
-                        retire_exception_graph(error)
-                        break
-                unresolved = len(canonical_rows) - sum(counts.values())
+                counts = None
+                try:
+                    counts = self._runtime.change_visibility_batch(
+                        action, location_id, row_ids=canonical_rows, command_id=command_id,
+                        changed_at=receipt.changed_at, ledger_instance=ledger_instance,
+                    )
+                    disposition = "completed"
+                except RememberedLocationReplaced as error:
+                    retire_exception_graph(error)
+                    disposition = "ledger-replaced"
+                except VisibilityWriteFailed as error:
+                    retire_exception_graph(error)
+                    disposition = "failed"
+                except BaseException as error:
+                    retire_exception_graph(error)
+                    disposition = "commit-unknown"
                 result = {"task_id": task_id, "request_id": request_id, "action": action,
                           "expected_revision": expected_revision, "total": len(canonical_rows),
-                          **counts, "unresolved_count": unresolved,
-                          "disposition": incomplete if unresolved else "completed"}
+                          "unresolved_count": len(canonical_rows) if counts is None else 0,
+                          "disposition": disposition}
+                if counts is not None:
+                    result.update(applied=counts.applied, noop=counts.noop,
+                                  stale=counts.stale, conflict=counts.conflict)
                 with self._lock:
                     receipt.result = result
                 return dict(result)
@@ -3590,7 +3590,7 @@ class NamiSyncService:
 
         Unlike ``acknowledge_inventory``, it names rows by path, reads no
         whole location and takes no caller command id: each call is a new
-        change under a fresh id. A failure can leave earlier rows changed.
+        change under a fresh id. All rows settle in one transaction.
         ``ledger_instance`` is the ledger the caller checked the scope in; one
         that replaces it ends the change with ``RememberedLocationReplaced``.
         """

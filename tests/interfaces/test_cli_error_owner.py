@@ -90,9 +90,8 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ("_positive_id", "ValueError"): (1, _ARGUMENTS),
     # M2-B12e: history --since's parser type; datetime's own errors, no service call.
     ("_since", "(ValueError, OverflowError, OSError)"): (1, _ARGUMENTS),
-    # M2-B12 checkpoint review: an interrupt is no typed error; it says rows may have changed.
-    ("_change_missing_visibility", "KeyboardInterrupt"): (
-        1, "an interrupt while rows change; says some may have changed",
+    ("_change_missing_visibility", "(Exception, KeyboardInterrupt)"): (
+        1, "an unconfirmed visibility commit directs the user to check the rows",
     ),
     ("_run_location_maintenance", "KeyboardInterrupt"): (1, "an interrupt in the commit; says how to find out"),
     ("_run_maintenance", "KeyboardInterrupt"): (
@@ -416,7 +415,8 @@ def test_the_table_counts() -> None:
     # O11 adds the planning settings read failure row.
     # O21 distinguishes a rollback journal from an access failure.
     # O23 puts the desktop-only Setup refusal on the service.
-    assert kinds == {"Row": 28, "Site": 16, "Unreachable": 38}
+    # VisibilityWriteFailed is specific to missing acknowledge and restore.
+    assert kinds == {"Row": 28, "Site": 17, "Unreachable": 38}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

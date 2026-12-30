@@ -291,8 +291,9 @@ facts, with the original scan completeness disclosed separately.
 Visibility scope includes complete missing-row membership, never only search
 matches or loaded rows. Conditional writes preserve removed/reappeared subjects,
 and acknowledgment changes only visibility. The task service freezes an original
-timestamp and retains bounded actual disposition counts, including an unresolved
-suffix on failure; the failed row may already have committed. A complete current
+timestamp and retains the original action result. Only a confirmed commit
+reports row counts. A failure changes nothing and an unconfirmed commit
+requires checking the current view before trying again. A complete current
 publication is mandatory for a new effect. A failed post-write rebuild keeps prior
 reads but requires a successful whole reload before another visibility action.
 Original results remain task-owned through Refresh until exact Close. The desktop

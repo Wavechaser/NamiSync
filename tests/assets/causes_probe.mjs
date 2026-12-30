@@ -213,9 +213,11 @@ const examples = [
   ["integrity_starting", {"mode": "verify"}, null, "Starting verification…"],
   ["integrity_starting", {"mode": "baseline"}, null, "Starting baseline…"],
   ["integrity_starting", {"mode": "rebaseline"}, null, "Starting rebaseline…"],
-  ["inventory_result", {"label": "Acknowledge missing", "applied": 1, "noop": 2, "stale": 3, "conflict": 4, "unresolved": 5, "total": 15, "unconfirmed": false}, null, "Acknowledge missing: 1 applied, 2 already set, 3 stale, 4 conflicted, 5 unresolved of 15 missing items."],
-  ["inventory_result", {"label": "Restore visibility", "applied": 0, "noop": 0, "stale": 0, "conflict": 0, "unresolved": 0, "total": 1, "unconfirmed": true}, null, "Restore visibility: 0 applied, 0 already set, 0 stale, 0 conflicted, 0 unresolved of 1 missing items. Current visibility is not confirmed yet."],
-  ["inventory_result", {"label": "Acknowledge missing", "applied": 1, "noop": 0, "stale": 0, "conflict": 0, "unresolved": 2, "total": 3, "replaced": true, "unconfirmed": true}, null, "Acknowledge missing: 1 applied, 0 already set, 0 stale, 0 conflicted, 2 unresolved of 3 missing items. The ledger was replaced while this ran: anything applied is in the replaced ledger, and the rest were not changed."],
+  ["inventory_result", {"label": "Acknowledge missing", "applied": 1, "noop": 2, "stale": 3, "conflict": 4, "unresolved": 0, "total": 10, "disposition": "completed", "unconfirmed": false}, null, "Acknowledge missing: 1 applied, 2 already set, 3 stale, 4 conflicted, 0 unresolved of 10 missing items."],
+  ["inventory_result", {"label": "Restore visibility", "applied": 0, "noop": 1, "stale": 0, "conflict": 0, "unresolved": 0, "total": 1, "disposition": "completed", "unconfirmed": true}, null, "Restore visibility: 0 applied, 1 already set, 0 stale, 0 conflicted, 0 unresolved of 1 missing items. Current visibility is not confirmed yet."],
+  ["inventory_result", {"label": "Acknowledge missing", "disposition": "ledger-replaced"}, null, "Acknowledge missing: The ledger was replaced. Nothing changed. Choose the folder again."],
+  ["inventory_result", {"label": "Acknowledge missing", "disposition": "failed"}, null, "Acknowledge missing failed. Nothing changed."],
+  ["inventory_result", {"label": "Restore visibility", "disposition": "commit-unknown"}, null, "Restore visibility: Could not confirm the change. Check the missing items before trying again."],
 ];
 
 const exercised = new Set();

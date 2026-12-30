@@ -1188,15 +1188,20 @@ function changeInventoryVisibility(action, taskId, requestId, commandId, expecte
     throw new TypeError("inventory visibility requires an exact current inventory gesture");
   }
   const validate = (value) => {
+    const completed = value?.disposition === "completed";
     if (!isExactObject(value, ["task_id", "request_id", "action", "expected_revision", "total",
-      "applied", "noop", "stale", "conflict", "unresolved_count", "disposition", "check_unanswered"])
+      "unresolved_count", "disposition", "check_unanswered",
+      ...(completed ? ["applied", "noop", "stale", "conflict"] : [])])
         || typeof value.check_unanswered !== "boolean"
         || value.task_id !== taskId || value.request_id !== requestId
         || value.action !== action || value.expected_revision !== expectedRevision
-        || ![value.total, value.applied, value.noop, value.stale, value.conflict,
-          value.unresolved_count].every(isNonnegativeInteger)) return false;
-    return value.applied + value.noop + value.stale + value.conflict + value.unresolved_count === value.total
-      && (value.unresolved_count > 0 ? ["partial", "ledger-replaced"] : ["completed"]).includes(value.disposition);
+        || !isNonnegativeInteger(value.total) || !isNonnegativeInteger(value.unresolved_count)) return false;
+    return completed
+      ? value.unresolved_count === 0
+        && [value.applied, value.noop, value.stale, value.conflict].every(isNonnegativeInteger)
+        && value.applied + value.noop + value.stale + value.conflict === value.total
+      : ["failed", "ledger-replaced", "commit-unknown"].includes(value.disposition)
+        && value.unresolved_count === value.total;
   };
   return dispatchAttempt(`${action === "acknowledge" ? "acknowledge" : "restore"}_inventory`,
     Object.freeze({task_id: taskId, request_id: requestId, command_id: commandId,

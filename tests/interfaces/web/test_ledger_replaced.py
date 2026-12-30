@@ -26,7 +26,6 @@ import pytest
 
 import namisync.db.repositories as repositories
 import namisync.workflows.inventory as inventory_workflow
-import namisync.workflows.runtime as runtime_module
 from namisync.core.integrity import IntegrityMode
 from namisync.core.session import RunContext, SessionState
 from namisync.db.repositories import LedgerRepository
@@ -540,37 +539,32 @@ def test_a_visibility_change_never_reaches_a_row_of_the_replaced_ledger(
 
 
 @pytest.mark.parametrize("action", _ACTIONS)
-@pytest.mark.parametrize("confirmed", (0, 1))
-def test_a_restore_during_a_visibility_change_keeps_the_rest_from_the_restored_ledger(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, confirmed: int,
+def test_a_restore_after_admission_refuses_the_whole_visibility_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str,
 ) -> None:
-    """The restore lands after the command's admission and ``confirmed`` of its three rows."""
-
     window, backup = _missing_window(tmp_path, action)
     with window.service:
         task, view = window.viewed()
         shown = window.rows(task, view)
-        change, calls, restored = runtime_module.change_inventory_visibility, [], []
+        change, calls, restored = LocalWorkflowRuntime.change_visibility_batch, [], []
 
         def restoring(*args, **kwargs):
-            if len(calls) == confirmed:
-                window.restore_elsewhere(backup)
-                restored.extend(window.visibility())
+            window.restore_elsewhere(backup)
+            restored.extend(window.visibility())
             calls.append(args)
             return change(*args, **kwargs)
 
-        monkeypatch.setattr(runtime_module, "change_inventory_visibility", restoring)
+        monkeypatch.setattr(LocalWorkflowRuntime, "change_visibility_batch", restoring)
         command = uuid4().hex
         result = window.change_visibility(task, view, action, command)
         assert restored and window.visibility() == restored
         assert result == {
             "task_id": task, "request_id": view["request_id"], "action": action,
-            "expected_revision": view["view_revision"], "total": 3, "applied": confirmed,
-            "noop": 0, "stale": 0, "conflict": 0, "unresolved_count": 3 - confirmed,
+            "expected_revision": view["view_revision"], "total": 3, "unresolved_count": 3,
             "disposition": "ledger-replaced", "check_unanswered": False,
         }
         assert window.change_visibility(task, view, action, command) == result
-        assert len(calls) == confirmed + 1
+        assert len(calls) == 1
         assert window.visibility() == restored
         # The view is not rebuilt from the restored ledger.
         assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}

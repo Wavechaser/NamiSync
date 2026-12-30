@@ -1058,23 +1058,19 @@ service, renders and maps exits; the owners are the desktop's.
   to ten such paths, and changes nothing; a scope with no missing row exits
   `0` (`nothing-to-do`). The scope is checked and then changed by path-key
   range, a page of rows at a time, never by reading the whole location, so a
-  location above the 150,000-row limit can be changed by `--path` or `--all`;
-  each row is its own ledger change, so a large scope takes a while (some
-  20 minutes for 150,000 rows) and prints nothing until it ends. Paths at or under another given path count
-  once. As with every `--location-id` command, the pair migrates first and a
-  missing database is refused, not created. A failure or interrupt part way
-  exits `4` and says to list the rows, since some may have changed; History
-  does not record visibility changes. If another process restores the ledger
-  meanwhile, no row of the restored ledger is changed, since the id may name
-  another folder there. The command prints `Acknowledge stopped: The ledger was
-  replaced (restored or reset) while this command ran, so location ID may be
-  another folder now.` (or `Restore stopped:`). It exits `4` with how many rows
-  it had changed `in the ledger that was replaced`, or `3` with `Nothing was
-  acknowledged.` when that is none, and says to find the folder's id with
-  `namisync locations` before running it again. A restore still in progress
-  ends the command as `Could not finish: Database maintenance is in progress`
-  instead, exit `4`; it adds that location ID may be another folder once the
-  ledger is restored, and to check `namisync locations` before running it again.
+  location above the 150,000-row limit can be changed by `--path` or `--all`.
+  Overlapping paths count once. The pair migrates first and a missing
+  database is refused. All pages come from one snapshot. The action
+  commits once, including all eligible rows. A definite failure exits `4`
+  with no change. If another process replaced the ledger before the write,
+  the command changes nothing and exits `3`. Use `namisync locations` to
+  find the folder again, since the same id may name a different folder.
+  A restore still in progress can block the write and give exit `4`.
+  Wait for it to finish, then run `namisync locations` with the same
+  database options and use the folder's current id before trying again.
+  An unconfirmed commit also exits `4`. Check the location and list the
+  missing rows with and without `--acknowledged` before trying again.
+  History does not record visibility changes.
   A `--location-id` above the ledger's
   id bound (2^53 - 1) is a usage error (`2`) for every command.
 - `history` shows a location subject the current ledger no longer holds
@@ -1345,12 +1341,11 @@ commands](#ledger-commands) add these `reason_detail` values:
 `forget-token-unreadable`, `purge-token-unreadable`, `prune-history-token-unreadable`,
 `prune-days` and `reset-token-unreadable` (`input`).
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`
-exceed the filter limits. A `missing acknowledge` or `restore` that stops
-part way ends `could-not-finish` with the error's type name as a
-diagnostic `reason_detail`, or `interrupted` after an interrupt. If the
-ledger was replaced, it ends `could-not-finish` with `ledger-replaced`, or
-`admission-refused` with it when no row had changed, and `visibility` counts
-the rows settled before that.
+exceed the filter limits. A failed `missing acknowledge` or `restore`
+ends `could-not-finish` with a diagnostic detail, or `interrupted` after an
+interrupt. A replaced ledger gives `admission-refused` with `ledger-replaced`.
+An unconfirmed commit gives `could-not-finish` with `commit-unknown` or
+`interrupted`.
 
 Whatever ends a command, `--json` writes exactly one result object, unless
 stdout or stderr itself can no longer be written (a closed pipe), when Python
@@ -1436,10 +1431,12 @@ the recorded text, whose next step is the desktop's. By command:
   `recorded_root` (where the location was last recorded, or `null`), `rows`
   (the inventory row views) and `next_after` (the row to continue after, or
   `null`).
-- `missing acknowledge` and `missing restore`: `visibility` (`action`,
-  `location_id`, `rows`, and the `applied`, `noop`, `stale` and `conflict`
-  counts; counts only, since a location may hold more rows than one result
-  should carry), or `unmatched_paths` when a `--path` matched no row.
+- `missing acknowledge` and `missing restore` report `visibility_disposition`
+  once the action is attempted. Only `completed` includes `visibility`
+  (`action`, `location_id`, `rows`, `applied`, `noop`, `stale` and `conflict`),
+  including an empty scope. `failed` and `ledger-replaced` mean no change.
+  `commit-unknown` means check before retrying. A path matching no row
+  gives `unmatched_paths` before the action.
 - `check`: `pair`, `checks` (per role, `role`, `state`, `problems` and
   `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
   `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,

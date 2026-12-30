@@ -17,6 +17,7 @@ from tests.interfaces._location_cli import _databases
 import namisync.db.repositories as repositories
 import namisync.workflows.runtime as runtime
 from namisync.core.planning import FilterSet
+from namisync.db.recorder import LedgerRecorder
 from namisync.db.settings import SemanticSettingsPatch, SemanticSettingsStore
 from namisync.interfaces import cli
 from namisync.interfaces.cli import (
@@ -722,6 +723,7 @@ def test_missing_acknowledge_and_restore_change_visibility_in_a_real_process(
     assert code == EXIT_SUCCESS, acknowledged
     assert acknowledged["command"] == "missing acknowledge"
     visibility = acknowledged["visibility"]
+    assert acknowledged["visibility_disposition"] == "completed"
     assert (visibility["rows"], visibility["applied"], visibility["noop"]) == (1, 1, 0)
     code, hidden = _json("missing", "list", "--location-id", location, *databases)
     assert [row["path"] for row in hidden["rows"]] == ["Sub\\c.txt"]
@@ -908,6 +910,39 @@ def test_missing_all_changes_a_location_above_the_population_limit_in_pages(
     assert code == EXIT_SUCCESS, restored
     assert restored["visibility"]["applied"] == 4
     assert not any(_acknowledged(tmp_path, location_id).values())
+
+
+def test_visibility_snapshot_counts_removed_and_reappeared_rows_across_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    location_id, databases = _wide_target_with_missing(tmp_path)
+    monkeypatch.setattr(runtime, "_MISSING_VISIBILITY_PAGE_ROWS", 1)
+    original = LedgerRecorder.change_inventory_visibility_batch
+
+    def concurrent_change(self, *args):
+        # The reader has selected the missing rows but the writer has not started.
+        connection = sqlite3.connect(self.path)
+        try:
+            connection.execute("DELETE FROM inventory WHERE rel_path = 'Sub.txt'")
+            connection.execute(
+                "UPDATE inventory SET presence = 'present', missing_since = NULL WHERE rel_path = ?",
+                (r"Sub\c.txt",),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return original(self, *args)
+
+    monkeypatch.setattr(LedgerRecorder, "change_inventory_visibility_batch", concurrent_change)
+    code, result = _json(
+        "missing", "acknowledge", "--location-id", str(location_id), "--all", *databases,
+    )
+    assert code == EXIT_SUCCESS, result
+    assert result["visibility"] == {
+        "action": "acknowledge", "location_id": location_id, "rows": 4,
+        "applied": 2, "stale": 2, "noop": 0, "conflict": 0,
+    }
+    assert _acknowledged(tmp_path, location_id) == {r"Sub\b.txt": True, r"Sub-old\d.txt": True}
 
 
 @pytest.mark.parametrize("command", [

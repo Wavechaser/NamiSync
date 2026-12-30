@@ -528,7 +528,8 @@ def test_inventory_refresh_real_service_releases_replaces_and_replays_old_starts
 
 
 @pytest.mark.parametrize("failure_phase", ["none", "before", "after", "reappeared", "close"])
-def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_close_cleanup(tmp_path, failure_phase):
+def test_inventory_visibility_real_service_retains_atomic_reply_and_close_cleanup(tmp_path, failure_phase, monkeypatch):
+    from namisync.db.recorder import LedgerRecorder
     from datetime import timedelta
     from namisync.interfaces.service import SessionObserver, _dispatcher
     from namisync.workflows import LocationCandidate
@@ -565,9 +566,10 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         calls = []
         closers = []
         closed = Event()
-        original = runtime.acknowledge_inventory
-        def change(command_id, location_id, row_id, *, changed_at, **options):
-            calls.append((command_id, row_id, changed_at))
+        original = LedgerRecorder._change_visibility_row
+        batch = LedgerRecorder.change_inventory_visibility_batch
+        def change(self, connection, command, replayable):
+            calls.append((command.command_id, command.row_id, command.changed_at))
             runtime.clock.value += timedelta(days=1)
             if len(calls) == 1 and failure_phase == "close":
                 task = registry._tasks[current.task_id]
@@ -586,18 +588,25 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
                 assert not closed.is_set(), "Close waits for the invocation-owned visibility claim"
             if len(calls) == 2 and failure_phase == "before":
                 raise RuntimeError("write refused before commit")
-            result = original(command_id, location_id, row_id, changed_at=changed_at, **options)
+            return original(self, connection, command, replayable)
+        def changed(self, *args):
+            result = batch(self, *args)
             if len(calls) == 2 and failure_phase == "after":
                 raise RuntimeError("write response lost after commit")
             return result
-        runtime.acknowledge_inventory = change
+        monkeypatch.setattr(LedgerRecorder, "_change_visibility_row", change)
+        monkeypatch.setattr(LedgerRecorder, "change_inventory_visibility_batch", changed)
         result = _visibility(registry, current, revision=1, node_id=folder)
         assert result["total"] == 2
-        partial = failure_phase in {"before", "after"}
-        assert result["applied"] == (1 if partial or failure_phase == "reappeared" else 2)
-        assert result["stale"] == (1 if failure_phase == "reappeared" else 0)
-        assert result["unresolved_count"] == (1 if partial else 0)
-        assert result["disposition"] == ("partial" if partial else "completed")
+        uncertain = failure_phase in {"before", "after"}
+        if uncertain:
+            assert {"applied", "noop", "stale", "conflict"}.isdisjoint(result)
+        else:
+            assert result["applied"] == (1 if failure_phase == "reappeared" else 2)
+            assert result["stale"] == (1 if failure_phase == "reappeared" else 0)
+        assert result["unresolved_count"] == (2 if uncertain else 0)
+        assert result["disposition"] == {"before": "failed", "after": "commit-unknown"}.get(
+            failure_phase, "completed")
         assert calls[0][2] == calls[1][2]
         if failure_phase == "close":
             closers[0].join(2)
@@ -609,11 +618,12 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         assert _visibility(registry, current, revision=1, node_id=folder) == result
         assert len(calls) == 2
         rows = runtime.list_inventory(location_id)
-        assert sum(row.acknowledged_at is not None for row in rows) == (1 if failure_phase in {"before", "reappeared"} else 2)
+        changed_count = {"before": 0, "reappeared": 1}.get(failure_phase, 2)
+        assert sum(row.acknowledged_at is not None for row in rows) == changed_count
         assert registry._inventory_views[current.task_id].view_revision == 2
         restored = _visibility(registry, current, action="restore", revision=2, node_id=folder, command_id="7" * 32)
-        assert restored["applied"] == (1 if failure_phase in {"before", "reappeared"} else 2)
-        assert restored["noop"] == (1 if failure_phase == "before" else 0)
+        assert restored["applied"] == changed_count
+        assert restored["noop"] == (2 if failure_phase == "before" else 0)
         assert restored["unresolved_count"] == 0
         assert all(row.acknowledged_at is None for row in runtime.list_inventory(location_id))
         newer = _refresh(registry, current, revision=3, command_id="8" * 32)
@@ -624,7 +634,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         assert {**service.change_task_inventory_visibility(current.task_id, current.request_id,
             action="acknowledge", location_id=location_id,
             ledger_instance=registry._inventory_views[current.task_id].ledger_instance,
-            row_ids=tuple(item[1] for item in calls),
+            row_ids=tuple(item[1] for item in calls[:2]),
             expected_revision=1, command_id="6" * 32, signature=receipt.signature[-1]),
             "check_unanswered": False} == result
         service._visibility_receipts["independent-cli"] = ("retained",)

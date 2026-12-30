@@ -780,6 +780,32 @@ def test_missing_acknowledgement_and_restore_preserve_inventory_evidence(
         setup.recorder.close()
 
 
+def test_visibility_batch_checks_identity_and_commits_once(tmp_path: Path) -> None:
+    setup = setup_recorder(tmp_path / "ledger.db", plan(()))
+    location = setup.source_location_id
+    with setup.recorder as recorder:
+        for token, rows in (("seen", (_file("a", 1), _file("b", 2))), ("gone", ())):
+            recorder.record_inventory(InventoryCommand(
+                location, setup.host_id, _scan(setup, rows), token, NOW,
+            ))
+        with LedgerRepository(recorder.path) as repository:
+            instance = repository.ledger_instance_id()
+            selected = repository.get_unacknowledged_missing(location)
+
+        def commands():
+            for row in selected:
+                yield InventoryVisibilityCommand(
+                    row.row_id, location, row.row_id, InventoryVisibilityAction.ACKNOWLEDGE, NOW,
+                )
+
+        assert recorder.change_inventory_visibility_batch("another", commands) is None
+        statements = []
+        recorder._writer._connection.set_trace_callback(statements.append)
+        assert recorder.change_inventory_visibility_batch(instance, commands) == {"applied": 2}
+        assert statements.count("BEGIN IMMEDIATE") == statements.count("COMMIT") == 1
+        assert sum(line.startswith("UPDATE inventory SET acknowledged_at") for line in statements) == 2
+
+
 def test_integrity_write_is_fully_conditional_and_advances_only_true_verification(
     tmp_path: Path,
 ) -> None:

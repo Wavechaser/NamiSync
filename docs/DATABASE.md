@@ -892,6 +892,14 @@ equality and descendant range. The existing
 the default-binary literal range `root || '\'` through `root || ']'`; no
 `LIKE`, collation change, schema migration, or ledger version bump is involved.
 Missing rows retain evidence and may be acknowledged/restored/reappeared.
+A desktop or CLI visibility action holds one recorder claim and commits all
+conditional changes and receipts in one transaction. The writer checks the
+ledger instance before applying any row. The CLI reads disjoint ranges from
+one snapshot opened before waiting for the writer, keeping at most a page of
+ids at a time. A removed, reappeared or foreign row counts as stale. A
+failure before commit rolls back the action. A lost commit response gives
+no counts and never authorizes a retry.
+
 A visibility change stores a `recording_commands` receipt for an applied
 change. It stores one for a no-op or stale change only when its command id can
 be sent again (`replayable=True`, the default); the CLI's fresh per-call ids
@@ -1026,8 +1034,8 @@ touched.
 
 Status: implemented in `namisync/db/purge.py`, composed by `LocalWorkflowRuntime.review_purge` and `commit_purge`. Purge deletes one
 location's acknowledged-missing rows
-(`presence = 'missing'` with `acknowledged_at` set, which only
-`LedgerRecorder.change_inventory_visibility` writes and reconcile clears when
+(`presence = 'missing'` with `acknowledged_at` set, which only the recorder's
+single-row and batch visibility operations set and reconciliation clears when
 the file reappears) and the correspondence naming them; the location, its
 other rows and its mappings stay, and no file is touched.
 
@@ -1224,13 +1232,13 @@ transaction, verified once, with one backup of its source version.
   `RememberedLocationReplaced`. An Inventory task keeps the instance its scan
   recorded in, read under that claim, for its next run. Its view is bound to
   that instance too: a read by the view's location or row ids compares it after
-  reading, and Acknowledge and Restore compare it for each row under the
-  `LedgerRecorder` claim that writes it. A sync task's view looks its target up
+  reading. Acknowledge and Restore compare it once under the action’s
+  `LedgerRecorder` claim. A sync task's view looks its target up
   by path and reads rows and instance in one snapshot. On the command line,
   `verify --run` and `missing acknowledge` or `restore` read the instance before
   the ids they look up, so a restore in between leaves a pair that is refused.
-  Verify compares it at its folder lookup and under its run's claim; a
-  missing-row change after each page of ids and under each row's claim
+  Verify compares it at its folder lookup and under its run's claim. A
+  missing-row change checks it in the read snapshot and the write transaction
   ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). A `--location-id` means the
   ledger open when the command reads it, and an inventory or integrity run
   started with one names no instance ([BUG-0463](BUGS.md#bug-0463)).
@@ -2145,8 +2153,8 @@ Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
   typed error, execution takes its recording-open-failure path, and acknowledge
   or restore raises it to the caller. The CLI then prints the typed error and
   exits 4, still beside the generic recording-degraded lines; the desktop shows
-  it as the task's terminal detail, while a visibility batch reports unresolved
-  rows without the reason.
+  it as the task's terminal detail, while a refused visibility write reports
+  that nothing changed.
 - **Tests.** `tests/database/test_claims.py` (real child processes), the
   live-data guard's view of claim creation in
   `tests/tools/test_live_data_guard.py`, the workflow and dispatcher seam in

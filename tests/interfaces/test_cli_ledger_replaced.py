@@ -20,7 +20,7 @@ import sys
 import pytest
 
 import namisync.db.repositories as repositories
-import namisync.workflows.runtime as runtime_module
+from namisync.db.recorder import LedgerRecorder
 from namisync.db.repositories import LedgerRepository
 from namisync.interfaces.cli import EXIT_FAILED, EXIT_MISMATCH, EXIT_REFUSED, EXIT_SUCCESS, main
 from namisync.interfaces.service import NamiSyncService
@@ -416,108 +416,76 @@ def _changed(rows: list[tuple], action: str) -> int:
     return sum((row[5] is not None) == (action == "acknowledge") for row in rows)
 
 
-def _restore_after_rows(
-    monkeypatch: pytest.MonkeyPatch, pair: _Pair, backup: Path, confirmed: int, *, before_next: bool,
-) -> tuple[list[tuple], list[tuple]]:
-    """Restore once ``confirmed`` rows are changed; the rows just before and just after it.
-
-    ``before_next`` places it inside the next row's change, whose id is
-    already read; otherwise it lands before anything more is read.
-    """
-
-    change = runtime_module.change_inventory_visibility
-    calls: list[object] = []
-    replaced: list[tuple] = []
-    restored: list[tuple] = []
-
-    def restore() -> None:
-        replaced.extend(pair.rows())
-        pair.restore_elsewhere(backup)
-        restored.extend(pair.rows())
-
-    def changing(*args, **kwargs):
-        if before_next and len(calls) == confirmed:
-            restore()
-        calls.append(args)
-        result = change(*args, **kwargs)
-        if not before_next and len(calls) == confirmed:
-            restore()
-        return result
-
-    monkeypatch.setattr(runtime_module, "change_inventory_visibility", changing)
-    return replaced, restored
-
-
-def _expected(pair: _Pair, action: str, confirmed: int) -> str:
-    title, done, participle = _WORDS[action]
-    counted = (
-        f"{done} {confirmed} missing row(s) before that, in the ledger that was replaced; "
-        f"nothing was {participle} in the ledger there is now.\n"
-        if confirmed else f"Nothing was {participle}.\n"
-    )
+def _expected(action: str) -> str:
+    title, _done, participle = _WORDS[action]
     return (
         f"{title} stopped: The ledger was replaced (restored or reset) while this command "
         "ran, so location 1 may be another folder now.\n"
-        f"{counted}"
+        f"Nothing was {participle}.\n"
         "Run namisync locations to find the folder's id, then run this command again with it.\n"
         "These databases were selected with --database "
     )
 
 
 @pytest.mark.parametrize("action", _ACTIONS)
-@pytest.mark.parametrize("confirmed", (0, 1))
+@pytest.mark.parametrize("held", (True, False), ids=("id-reused", "id-unknown"))
 def test_a_missing_change_never_reaches_a_row_of_the_restored_ledger(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, confirmed: int,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, held: bool,
 ) -> None:
-    """The restore lands after the row ids are read and ``confirmed`` of three are changed."""
+    pair, backup, empty = _missing_rows(tmp_path, action)
+    restored = []
 
-    pair, backup, _empty = _missing_rows(tmp_path, action)
-    replaced, restored = _restore_after_rows(monkeypatch, pair, backup, confirmed, before_next=True)
+    def restore():
+        assert _changed(pair.rows(), action) == 0
+        pair.restore_elsewhere(backup if held else empty)
+        restored.extend(pair.rows())
 
-    code, output, errors = pair.cli("missing", action, "--location-id", 1, "--all")
-
-    # Exit 3 says that nothing was changed.
-    assert code == (EXIT_FAILED if confirmed else EXIT_REFUSED), (output, errors)
-    assert output == ""
-    assert errors.startswith(_expected(pair, action, confirmed)), errors
-    assert _changed(replaced, action) == confirmed
-    assert _owners(restored) == {"second"} and pair.rows() == restored
+    _then(monkeypatch, LocalWorkflowRuntime, "missing_row_scope", restore)
+    code, output, _errors = pair.cli("missing", action, "--location-id", 1, "--all", "--json")
+    result = json.loads(output)
+    assert (code, result["reason"], result["reason_detail"]) == (
+        EXIT_REFUSED, "admission-refused", "ledger-replaced")
+    assert result["visibility_disposition"] == "ledger-replaced" and "visibility" not in result
+    assert len(restored) == (3 if held else 0) and pair.rows() == restored
     assert _changed(restored, action) == 0
 
 
 @pytest.mark.parametrize("action", _ACTIONS)
-def test_a_missing_change_cut_short_reports_what_it_changed_as_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str,
+@pytest.mark.parametrize("lost", (False, True), ids=("rollback", "lost-commit-reply"))
+def test_a_missing_change_never_reports_a_partial_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, lost: bool,
 ) -> None:
-    pair, backup, _empty = _missing_rows(tmp_path, action)
-    _restore_after_rows(monkeypatch, pair, backup, 2, before_next=True)
+    pair, _backup, _empty = _missing_rows(tmp_path, action)
+    before = pair.rows()
+    receipts = "SELECT * FROM recording_commands ORDER BY command_key"
+    before_receipts = pair.query(pair.ledger, receipts)
+    calls = []
+    original = LedgerRecorder._change_visibility_row
 
+    def change(self, *args):
+        result = original(self, *args)
+        calls.append(result)
+        if not lost and len(calls) == 2:
+            raise RuntimeError("roll back two pending changes")
+        return result
+
+    def lose_reply():
+        raise RuntimeError("lost commit reply")
+
+    monkeypatch.setattr(LedgerRecorder, "_change_visibility_row", change)
+    if lost:
+        _then(monkeypatch, LedgerRecorder, "change_inventory_visibility_batch", lose_reply)
     code, output, _errors = pair.cli("missing", action, "--location-id", 1, "--all", "--json")
-
     result = json.loads(output)
-    assert (code, result["reason"], result["reason_detail"]) == (
-        EXIT_FAILED, "could-not-finish", "ledger-replaced")
-    assert result["visibility"] == {
-        "action": action, "location_id": 1, "rows": 2, "applied": 2, "noop": 0, "stale": 0,
-        "conflict": 0}
-
-
-@pytest.mark.parametrize("held", (True, False), ids=("id-reused", "id-unknown"))
-def test_a_missing_change_never_takes_a_later_page_from_the_restored_ledger(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: bool,
-) -> None:
-    """Between pages; a restored ledger with no such rows is not the end of the scope."""
-
-    pair, backup, empty = _missing_rows(tmp_path, "acknowledge")
-    monkeypatch.setattr(runtime_module, "_MISSING_VISIBILITY_PAGE_ROWS", 1)
-    _replaced, restored = _restore_after_rows(
-        monkeypatch, pair, backup if held else empty, 1, before_next=False)
-
-    code, output, errors = pair.cli("missing", "acknowledge", "--location-id", 1, "--all")
-
-    assert code == EXIT_FAILED, (output, errors)
-    assert errors.startswith(_expected(pair, "acknowledge", 1)), errors
-    assert len(restored) == (3 if held else 0) and pair.rows() == restored
+    assert code == EXIT_FAILED and "visibility" not in result
+    assert result["visibility_disposition"] == ("commit-unknown" if lost else "failed")
+    assert len(calls) == (3 if lost else 2)
+    if lost:
+        assert _changed(pair.rows(), action) == 3
+        assert "before trying again" in output and "Nothing was" not in output
+    else:
+        assert pair.rows() == before and pair.query(pair.ledger, receipts) == before_receipts
+        assert "Nothing was" in output
 
 
 @pytest.mark.parametrize("action", _ACTIONS)
@@ -534,7 +502,7 @@ def test_a_missing_change_never_leaves_the_ledger_its_scope_was_checked_in(
         "missing", action, "--location-id", 1, *(part for leaf in _LEAVES for part in ("--path", leaf)))
 
     assert code == EXIT_REFUSED, (output, errors)
-    assert errors.startswith(_expected(pair, action, 0)), errors
+    assert errors.startswith(_expected(action)), errors
     assert _owners(pair.rows()) == {"second"} and _changed(pair.rows(), action) == 0
 
 
@@ -548,20 +516,15 @@ def test_a_missing_change_stopped_by_a_running_restore_says_the_id_may_move(
     """
 
     pair, backup, _empty = _missing_rows(tmp_path, action)
-    change = runtime_module.change_inventory_visibility
-    calls: list[object] = []
     children: list[Child] = []
 
-    def changing(*args, **kwargs):
-        if len(calls) == 1:
-            children.append(Child(
-                RESTORE, str(pair.ledger), str(pair.history), "ledger", str(backup),
-                "image-written", "1"))
-            assert [children[0].read(), children[0].read()] == ["ready", "stopped"]
-        calls.append(args)
-        return change(*args, **kwargs)
+    def start_restore():
+        children.append(Child(
+            RESTORE, str(pair.ledger), str(pair.history), "ledger", str(backup),
+            "image-written", "1"))
+        assert [children[0].read(), children[0].read()] == ["ready", "stopped"]
 
-    monkeypatch.setattr(runtime_module, "change_inventory_visibility", changing)
+    _then(monkeypatch, LocalWorkflowRuntime, "missing_row_scope", start_restore)
     try:
         code, output, errors = pair.cli("missing", action, "--location-id", 1, "--all")
     finally:
@@ -571,13 +534,15 @@ def test_a_missing_change_stopped_by_a_running_restore_says_the_id_may_move(
     assert (code, output) == (EXIT_FAILED, ""), (output, errors)
     assert "Could not finish: Database maintenance is in progress" in errors
     assert (
-        "Some rows may have changed before it stopped. If the ledger was restored "
-        "meanwhile, location 1 may be another folder now; check namisync locations first. "
-        "Then run namisync missing list --location-id 1 (with --acknowledged for "
-        "acknowledged rows) to see them, and run this command again.\n"
+        f"Nothing was {_WORDS[action][2]}. Wait for the other command to finish. If the ledger "
+        "is restored, location 1 may be another folder. Run namisync locations to find the "
+        "folder's id, then run this command again with it.\n"
         "These databases were selected with --database "
     ) in errors, errors
-    assert _owners(pair.rows()) == {"first"} and _changed(pair.rows(), action) == 1
+    assert "--history-database" in errors and "Add the same options" in errors
+    assert "Let it finish, then run this command again." not in errors
+    assert "then start this again" not in errors
+    assert _owners(pair.rows()) == {"first"} and _changed(pair.rows(), action) == 0
 
 
 @pytest.mark.parametrize("action", _ACTIONS)

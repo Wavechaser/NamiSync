@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 
 from namisync.core.evidence import (
     Attestation,
@@ -1495,35 +1496,59 @@ class LedgerRepository:
         ``inventory_location_presence_idx``, so no read holds more than a page.
         """
 
+        with self.missing_row_snapshot():
+            return self._missing_page(location_id, path_key, after_key, limit)
+
+    @contextmanager
+    def missing_row_snapshot(self) -> Iterator[str]:
+        """Pin the ledger and missing-row membership before waiting for the writer."""
+        self._connection.execute("BEGIN")
+        try:
+            yield self.ledger_instance_id()
+        finally:
+            self._connection.rollback()
+
+    def missing_row_ids(
+        self, location_id: int, keys: tuple[str | None, ...], *, limit: int,
+    ) -> Iterator[str]:
+        """Walk disjoint key ranges inside the caller's missing-row snapshot."""
+        for key in keys:
+            after = None
+            while True:
+                rows, more = self._missing_page(location_id, key, after, limit)
+                for row_id, after in rows:
+                    yield row_id
+                if not more:
+                    break
+
+    def _missing_page(
+        self, location_id: int, path_key: str | None, after_key: str | None, limit: int,
+    ) -> tuple[tuple[tuple[str, str], ...], bool]:
         if type(limit) is not int or not 1 <= limit <= INVENTORY_PAGE_ROW_LIMIT:
             raise ValueError(
                 f"missing row page limit must be between 1 and {INVENTORY_PAGE_ROW_LIMIT}"
             )
         scopes = [("1", ())] if path_key is None else _key_scope_clauses(path_key)
         found: list[tuple[str, str]] = []
-        self._connection.execute("BEGIN")
-        try:
-            for clause, bounds in scopes:
-                after = "" if after_key is None else " AND rel_path_key > ?"
-                found.extend(
-                    (str(row["id"]), str(row["rel_path_key"]))
-                    for row in self._connection.execute(
-                        f"""SELECT id, rel_path_key FROM inventory
-                             WHERE location_id = ? AND presence = 'missing'
-                               AND {clause}{after}
-                             ORDER BY rel_path_key
-                             LIMIT ?""",
-                        (
-                            location_id, *bounds,
-                            *(() if after_key is None else (after_key,)),
-                            limit + 1 - len(found),
-                        ),
-                    )
+        for clause, bounds in scopes:
+            after = "" if after_key is None else " AND rel_path_key > ?"
+            found.extend(
+                (str(row["id"]), str(row["rel_path_key"]))
+                for row in self._connection.execute(
+                    f"""SELECT id, rel_path_key FROM inventory
+                         WHERE location_id = ? AND presence = 'missing'
+                           AND {clause}{after}
+                         ORDER BY rel_path_key
+                         LIMIT ?""",
+                    (
+                        location_id, *bounds,
+                        *(() if after_key is None else (after_key,)),
+                        limit + 1 - len(found),
+                    ),
                 )
-                if len(found) > limit:
-                    break
-        finally:
-            self._connection.rollback()
+            )
+            if len(found) > limit:
+                break
         return tuple(found[:limit]), len(found) > limit
 
     def find_current_mapping(

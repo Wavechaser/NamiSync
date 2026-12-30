@@ -128,8 +128,8 @@ globalThis.inventoryHarness = {
   acknowledgeInventory(...args) {
     calls.push(["acknowledge", ...args.slice(0, 5)]);
     return Promise.resolve({ task_id: args[0], request_id: args[1], action: "acknowledge",
-      expected_revision: args[3], total: 3, applied: 1, noop: 0, stale: 1,
-      conflict: 0, unresolved_count: 1, disposition: "partial", check_unanswered: false });
+      expected_revision: args[3], total: 3, unresolved_count: 3,
+      disposition: "commit-unknown", check_unanswered: false });
   },
   setInventorySelection(taskId, requestId, revision, nodeId, selected) {
     calls.push(["select", taskId, requestId, revision, nodeId, selected]);
@@ -850,7 +850,7 @@ review = task.review.inventoryReview;
 assert.equal(task.review.inventoryViewUnconfirmed, false);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 probe.pages.inventory.onVisibility(review, "acknowledge", acknowledgedRow.node_id); await tick(false);
-assert.match(wording(task.attempts.inventoryAction.message), /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
+assert.match(wording(task.attempts.inventoryAction.message), /Could not confirm the change.*before trying again/);
 review = task.review.inventoryReview;
 
 // The ledger was replaced by another process: every action and read is refused
@@ -877,12 +877,13 @@ delayedOpen = defer();
 delayedOpen.promise.catch(() => {});
 delayedOpen.resolve(ledgerReplaced());
 probe.pages.inventory.onVisibility(review, "restore", acknowledgedRow.node_id);
-delayedVisibility.resolve({ ...restoreResult, expected_revision: review.summary.view_revision,
-  applied: 1, stale: 0, conflict: 0, unresolved_count: 2, disposition: "ledger-replaced" });
+delayedVisibility.resolve({ task_id: taskId, request_id: task.snapshot.requestId, action: "restore",
+  expected_revision: review.summary.view_revision, total: 3, check_unanswered: false,
+  unresolved_count: 3, disposition: "ledger-replaced" });
 await tick();
 delayedVisibility = null;
 assert.match(wording(task.attempts.inventoryAction.message),
-  /1 applied, .* 2 unresolved of 3 missing items\. The ledger was replaced while this ran: .* the rest were not changed\.$/);
+  /The ledger was replaced\. Nothing changed\. Choose the folder again\.$/);
 for (const readAgain of [null, async () => { probe.settings(); probe.select(taskId); await tick(); }]) {
   await readAgain?.();
   assert.equal(task.review.inventoryReview, recordedReview, "the rows shown stay");

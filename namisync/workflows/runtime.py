@@ -10,7 +10,7 @@ import stat
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import date, datetime, timedelta, timezone
@@ -70,6 +70,7 @@ from namisync.core.recording import (
     FinishRunCommand,
     HostCommand,
     InventoryVisibilityAction,
+    InventoryVisibilityCommand,
     LocationCommand,
     MappingCommand,
     SyncRunCommand,
@@ -133,7 +134,7 @@ from namisync.db.history import (
     HistoryStore,
     HistorySummaryCursor,
 )
-from namisync.db.recorder import LedgerRecorder, SyncRunRecorder
+from namisync.db.recorder import LedgerRecorder, SyncRunRecorder, VisibilityWriteFailed
 from namisync.db.recovery import (
     DesktopRecovery, RecoveryRejected, recovery_path, saved_work_blocks,
 )
@@ -3647,58 +3648,60 @@ class LocalWorkflowRuntime:
     ) -> MissingVisibilityCounts:
         """Acknowledge or restore the missing rows at or under ``paths`` (or all of them).
 
-        Reads one page of row ids at a time by path-key range and changes each
-        row through the ledger owner, which applies it only while the row is
-        still missing; a location of any size is changed in pages. A failure
-        can leave earlier rows changed. Each row's command id derives from
-        ``command_id``, which must be new for each call: a row already in the
-        target state is left without a receipt, so a rerun writes nothing.
-
-        ``ledger_instance`` is the ledger the caller checked the scope in, else
-        the one open now. Once another replaces it nothing more is changed:
-        ``RememberedLocationReplaced`` says what was, in its ``changed``.
+        Keep one paged snapshot while the writer checks each id against the
+        current ledger. Each invocation needs a fresh command id.
         """
+
+        return self.change_visibility_batch(
+            action, location_id, command_id=command_id, changed_at=changed_at,
+            ledger_instance=ledger_instance, keys=_missing_scope_keys(paths, whole_location),
+        )
+
+    def change_visibility_batch(
+        self, action: str, location_id: int, *, command_id: str, changed_at: datetime,
+        ledger_instance: str | None, row_ids: tuple[str, ...] = (),
+        keys: tuple[str | None, ...] | None = None,
+    ) -> MissingVisibilityCounts:
+        """One action on published ids or on missing rows in disjoint path ranges."""
 
         self._require_open()
         visibility = InventoryVisibilityAction(action)
-        keys = _missing_scope_keys(paths, whole_location)
         _require_utc(changed_at, "inventory visibility change")
         if type(command_id) is not str or not command_id:
             raise ValueError("command_id must be nonempty")
-        self._ensure_database_contracts()
-        expected = self.read_ledger_instance() if ledger_instance is None else ledger_instance
-        counts: Counter[str] = Counter()
-        try:
-            for key in keys:
-                after: str | None = None
-                while True:
-                    with self._ledger_read() as repository:
-                        rows, has_more = repository.get_missing_row_page(
-                            location_id, path_key=key, after_key=after,
-                            limit=_MISSING_VISIBILITY_PAGE_ROWS,
-                        )
-                    # A replaced ledger's empty page is not the end of the scope.
-                    self.require_ledger_instance(expected)
-                    for row_id, _key in rows:
-                        disposition = change_inventory_visibility(
-                            _visibility_row_command_id(command_id, row_id),
-                            location_id,
-                            row_id,
-                            visibility,
-                            ledger_path=self.ledger_path,
-                            clock=self.clock,
-                            changed_at=changed_at,
-                            database=self._database(),
-                            replayable=False,
-                            ledger_instance=expected,
-                        )
-                        counts[disposition.value] += 1
-                    if not has_more:
-                        break
-                    after = rows[-1][1]
-        except RememberedLocationReplaced:
-            raise RememberedLocationReplaced(expected, _visibility_counts(counts)) from None
-        return _visibility_counts(counts)
+        with ExitStack() as stack:
+            try:
+                self._ensure_database_contracts()
+                if keys is not None:
+                    repository = stack.enter_context(self._ledger_read())
+                    instance = stack.enter_context(repository.missing_row_snapshot())
+                    if ledger_instance is None:
+                        ledger_instance = instance
+                    elif ledger_instance != instance:
+                        raise RememberedLocationReplaced(ledger_instance)
+                assert ledger_instance is not None
+                recorder = stack.enter_context(LedgerRecorder(
+                    self.ledger_path, clock=self.clock, database=self._database(),
+                ))
+            except RememberedLocationReplaced:
+                raise
+            except BaseException as error:
+                raise VisibilityWriteFailed("visibility change could not start") from error
+
+            def commands() -> Iterator[InventoryVisibilityCommand]:
+                rows = row_ids if keys is None else repository.missing_row_ids(
+                    location_id, keys, limit=_MISSING_VISIBILITY_PAGE_ROWS,
+                )
+                for row_id in rows:
+                    yield InventoryVisibilityCommand(
+                        _visibility_row_command_id(command_id, row_id), location_id, row_id,
+                        visibility, changed_at,
+                    )
+
+            counts = recorder.change_inventory_visibility_batch(ledger_instance, commands)
+            if counts is None:
+                raise RememberedLocationReplaced(ledger_instance)
+            return _visibility_counts(counts)
 
     def acknowledge_inventory(
         self,

@@ -18,7 +18,7 @@ from pathlib import Path, PurePath
 from types import SimpleNamespace
 from typing import TextIO
 
-from namisync.interfaces.cli_errors import Effect, Row, entry_for
+from namisync.interfaces.cli_errors import DATABASE_IN_USE, Effect, Row, entry_for
 from namisync.interfaces.command_ingress import (
     INVALID_COMMAND_REQUEST,
     MAX_COMMAND_ENVELOPE_BYTES,
@@ -60,6 +60,7 @@ from namisync.interfaces.service import (
     PurgeRefused,
     RememberedLocationGone,
     RememberedLocationReplaced,
+    VisibilityWriteFailed,
     RunScopeRefusal,
     SelectionRequest,
     SelectionRequestError,
@@ -3293,81 +3294,91 @@ def _change_missing_visibility(
             _record("unmatched_paths", scope.unmatched_paths)
             _reason("input", "unknown-path")
             return EXIT_USAGE
+
+        def record(disposition: str, counts=None) -> None:
+            _record("visibility_disposition", disposition)
+            if disposition == "completed":
+                _record("visibility", {
+                    "action": action, "location_id": location_id,
+                    **(asdict(counts) if counts is not None else {
+                        "rows": 0, "applied": 0, "noop": 0, "stale": 0, "conflict": 0,
+                    }),
+                })
+
         if not scope.has_missing:
             print(
                 f"Nothing to {verb}: no missing row is at or under the "
                 f"{'location' if namespace.all else 'paths given'}.",
                 file=stdout,
             )
-            _record("visibility", {
-                "action": action, "location_id": location_id, "rows": 0,
-                "applied": 0, "noop": 0, "stale": 0, "conflict": 0,
-            })
+            record("completed")
             _reason("nothing-to-do")
             return EXIT_SUCCESS
-        # Rows are changed page by page, so a failure can follow earlier changes.
-        # A restore still running stops it before the ledger can be seen replaced.
-        unknown = (
-            "Some rows may have changed before it stopped. If the ledger was restored "
-            f"meanwhile, location {location_id} may be another folder now; check namisync "
-            f"locations first. Then run namisync missing list --location-id {location_id} "
-            "(with --acknowledged for acknowledged rows) to see them, and run this command "
-            "again."
-        )
-        if selected is not None:
-            unknown = f"{unknown}\n{selected(stderr)}"
         try:
             counts = service.change_missing_visibility(
                 action, location_id, paths, whole_location=namespace.all,
                 changed_at=datetime.now(timezone.utc), ledger_instance=ledger_instance,
             )
-        except RememberedLocationReplaced as error:
-            counts = error.changed
-            _record("visibility", {"action": action, "location_id": location_id, **asdict(counts)})
+        except RememberedLocationReplaced:
+            record("ledger-replaced")
             print(
                 f"{verb.capitalize()} stopped: The ledger was replaced (restored or reset) "
                 f"while this command ran, so location {location_id} may be another folder now.",
                 file=stderr,
             )
-            print(
-                f"{done} {counts.applied:,} missing row(s) before that, in the ledger that "
-                f"was replaced; nothing was {done.lower()} in the ledger there is now."
-                if counts.applied else nothing,
-                file=stderr,
-            )
+            print(nothing, file=stderr)
             print(_FIND_LOCATION_AGAIN, file=stderr)
             if selected is not None:
                 print(selected(stderr), file=stderr)
-            if not counts.applied:
-                _reason("admission-refused", "ledger-replaced")
-                return EXIT_REFUSED
-            _reason("could-not-finish", "ledger-replaced")
+            _reason("admission-refused", "ledger-replaced")
+            return EXIT_REFUSED
+        except VisibilityWriteFailed as failure:
+            record("failed")
+            error = failure.__cause__ or failure
+            if isinstance(error, KeyboardInterrupt):
+                print(f"Interrupted before missing {verb} finished.", file=stderr)
+                _reason("interrupted")
+            elif entry_for(type(error)) is DATABASE_IN_USE:
+                print(
+                    "Could not finish: Database maintenance is in progress or another "
+                    "command is using the databases.", file=stderr,
+                )
+                print(
+                    f"{nothing} Wait for the other command to finish. If the ledger is "
+                    f"restored, location {location_id} may be another folder. {_FIND_LOCATION_AGAIN}",
+                    file=stderr,
+                )
+                if selected is not None:
+                    print(selected(stderr), file=stderr)
+                _reason("could-not-finish")
+                return EXIT_FAILED
+            else:
+                if (code := _typed_end(error, stderr, nothing=None, unknown=nothing)) is not None:
+                    return code
+                print(
+                    f"{verb.capitalize()} could not finish: {type(error).__name__}: {_safe(error)}",
+                    file=stderr,
+                )
+                _reason("could-not-finish", type(error).__name__)
+            print(nothing, file=stderr)
             return EXIT_FAILED
-        except KeyboardInterrupt:
-            # No session runs here, so History is not where the answer is.
-            print(f"Interrupted before missing {verb} finished.", file=stderr)
-            print(unknown, file=stderr)
-            _reason("interrupted")
-            return EXIT_FAILED
-        except Exception as error:
-            if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
-                return code
+        except (Exception, KeyboardInterrupt) as error:
+            record("commit-unknown")
+            if isinstance(error, KeyboardInterrupt):
+                print(f"Interrupted before missing {verb} finished.", file=stderr)
+                _reason("interrupted")
+            else:
+                _reason("could-not-finish", "commit-unknown")
             print(
-                f"{verb.capitalize()} could not finish: {type(error).__name__}: {_safe(error)}",
+                f"Could not confirm whether the {verb} action committed. Check namisync "
+                f"locations, then run namisync missing list --location-id {location_id} "
+                "(with --acknowledged for acknowledged rows) before trying again.",
                 file=stderr,
             )
-            print(unknown, file=stderr)
-            _reason("could-not-finish", type(error).__name__)
+            if selected is not None:
+                print(selected(stderr), file=stderr)
             return EXIT_FAILED
-        _record("visibility", {
-            "action": action,
-            "location_id": location_id,
-            "rows": counts.rows,
-            "applied": counts.applied,
-            "noop": counts.noop,
-            "stale": counts.stale,
-            "conflict": counts.conflict,
-        })
+        record("completed", counts)
         print(
             f"{done} {counts.applied:,} of {counts.rows:,} missing "
             f"row(s) in location {location_id}.",

@@ -8,6 +8,33 @@ import pytest
 from namisync.db.writer import RecordingBusyError, RecordingError, SerializedWriter
 
 
+@pytest.mark.parametrize("committed", [False, True])
+def test_only_active_transaction_can_confirm_rollback_after_commit_error(
+    tmp_path: Path, committed: bool,
+) -> None:
+    class NotCommitted(RecordingError):
+        pass
+
+    class LostReply(sqlite3.Connection):
+        def commit(self):
+            if not committed:
+                raise sqlite3.OperationalError("commit failed")
+            super().commit()
+            error = sqlite3.OperationalError("lost commit reply")
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+
+    path = tmp_path / "ledger.db"
+    connection = sqlite3.connect(path, factory=LostReply)
+    connection.execute("CREATE TABLE changes (n INTEGER)")
+    with SerializedWriter(path, lambda path, **kwargs: connection) as writer:
+        with pytest.raises(RecordingError) as caught:
+            writer.transact(lambda db: db.execute("INSERT INTO changes VALUES (1)"),
+                            not_committed=NotCommitted)
+        assert isinstance(caught.value, NotCommitted) is not committed
+        assert connection.execute("SELECT n FROM changes").fetchall() == ([(1,)] if committed else [])
+
+
 class _FakeClock:
     def __init__(self) -> None:
         self.now = 0.0

@@ -26,7 +26,7 @@ function inventoryResultMessage(result, unconfirmed = false) {
   const label = result.action === "acknowledge" ? "Acknowledge missing" : "Restore visibility";
   return cause("inventory_result", { label, applied: result.applied, noop: result.noop,
     stale: result.stale, conflict: result.conflict, unresolved: result.unresolved_count,
-    total: result.total, replaced: result.disposition === "ledger-replaced", unconfirmed });
+    total: result.total, disposition: result.disposition, unconfirmed });
 }
 
 export function createSessionCommands({

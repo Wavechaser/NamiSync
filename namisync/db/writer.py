@@ -55,7 +55,10 @@ class SerializedWriter:
         self._last_turn_at = float("-inf")
         self._closed = False
 
-    def transact(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+    def transact(
+        self, operation: Callable[[sqlite3.Connection], T], *,
+        not_committed: type[RecordingError] | None = None,
+    ) -> T:
         """Commit ``operation`` in its own transaction, waiting for its turn.
 
         The retry bound limits how long the database gives this writer no turn,
@@ -68,6 +71,9 @@ class SerializedWriter:
         when its lock wait times out it rejoins at the back. A finite queue
         drains; callers that keep returning can pass it over repeatedly once
         one round of their turns takes longer than the bound.
+
+        A caller needing definite failure can supply an exception type for
+        work that never reached commit or was provably rolled back.
         """
 
         entered_at = self._monotonic()
@@ -75,10 +81,11 @@ class SerializedWriter:
             timeout=max(0.0, self._deadline(entered_at) - self._monotonic())
         ):
             if self._monotonic() >= self._deadline(entered_at):
-                raise RecordingBusyError(
+                raise (not_committed or RecordingBusyError)(
                     f"database remained busy for {self._retry_timeout:.3f}s"
                 )
         had_turn = False
+        committing = False
         try:
             self._require_open()
             deadline = self._deadline(entered_at)
@@ -101,11 +108,17 @@ class SerializedWriter:
                     self._connection.execute("BEGIN IMMEDIATE")
                     had_turn = True
                     result = operation(self._connection)
+                    committing = True
                     self._connection.commit()
                     return result
-                except sqlite3.OperationalError as error:
+                except BaseException as error:
+                    # A lost COMMIT response is not permission to repeat the operation.
+                    uncertain = committing and not self._connection.in_transaction
                     self._connection.rollback()
-                    if not is_sqlite_busy(error):
+                    committing = uncertain
+                    if not isinstance(error, sqlite3.Error):
+                        raise
+                    if uncertain or not isinstance(error, sqlite3.OperationalError) or not is_sqlite_busy(error):
                         raise RecordingError(str(error)) from error
                     attempted = True
                     last_busy_error = error
@@ -115,12 +128,10 @@ class SerializedWriter:
                             f"database remained busy for {self._retry_timeout:.3f}s"
                         ) from error
                     self._sleep(min(self._retry_interval, remaining))
-                except sqlite3.Error as error:
-                    self._connection.rollback()
-                    raise RecordingError(str(error)) from error
-                except BaseException:
-                    self._connection.rollback()
-                    raise
+        except BaseException as error:
+            if not_committed is not None and not committing:
+                raise not_committed("transaction did not commit") from error
+            raise
         finally:
             if had_turn:
                 self._last_turn_at = self._monotonic()

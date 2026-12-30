@@ -2924,8 +2924,10 @@ acknowledgement, not files, and does not tick them again.
 Visibility needs confirmed current publication/released-session eligibility; a
 currently missing domain folder qualifies on its own presence, not its descendants.
 
-Uncertain actions retain Check outcome through navigation. Show actual
-applied/noop/stale/conflict counts and unresolved suffix. Failed/pending Refresh
+Uncertain delivery retains Check outcome through navigation. Show actual
+applied/noop/stale/conflict counts on completion. Say when nothing changed,
+and direct users to check missing items before retrying an unconfirmed commit.
+Failed/pending Refresh
 keeps prior complete publication with its producing scope. Current scan/status and
 published scope are separately labeled: whole location, exact item, recursive folder
 or selected items. Scoped completion/counts do not claim other items rescanned;

@@ -37,20 +37,22 @@ assert.equal(requests.length, 1);
 assert.equal(observations.length, 1, "lost delivery observes the original without another effect");
 assert.deepEqual(requests[0].payload, {task_id: taskId, request_id: requestId,
   command_id: "4".repeat(32), expected_revision: 7, node_id: nodeId});
-result = {...complete, action: "restore", applied: 5, noop: 0, stale: 0, conflict: 0,
-  unresolved_count: 119995, disposition: "partial"};
-assert.deepEqual(await bridge.restoreInventory(taskId, requestId, "5".repeat(32), 7), result);
+const unsettled = {task_id: taskId, request_id: requestId, action: "restore",
+  expected_revision: 7, total: 120000, unresolved_count: 120000, check_unanswered: true};
+for (const [index, disposition] of ["failed", "ledger-replaced", "commit-unknown"].entries()) {
+  result = {...unsettled, disposition};
+  assert.deepEqual(await bridge.restoreInventory(taskId, requestId, "5".repeat(31) + index, 7), result);
+}
 assert.equal(requests[1].command, "restore_inventory");
-result = {...result, disposition: "ledger-replaced"};
-assert.deepEqual(await bridge.restoreInventory(taskId, requestId, "5".repeat(31) + "6", 7), result);
 result = {...complete, disposition: "ledger-replaced"};
 await assert.rejects(bridge.acknowledgeInventory(taskId, requestId, "5".repeat(31) + "7", 7, nodeId),
   {code: "invalid_result"}, "a completed change was not stopped by a restore");
 for (const patch of [{total: 119999}, {applied: true}, {unresolved_count: -1},
   {disposition: "completed"}, {expected_revision: 8}, {request_id: "9".repeat(32)},
+  {disposition: "partial"}, {applied: 1, unresolved_count: 119999},
+  {applied: 0, noop: 0, stale: 0, conflict: 0},
   {row_ids: ["1"]}, {check_unanswered: undefined}, {check_unanswered: 1}]) {
-  result = {...complete, action: "restore", applied: 5, noop: 0, stale: 0, conflict: 0,
-    unresolved_count: 119995, disposition: "partial", ...patch};
+  result = {...unsettled, disposition: "commit-unknown", ...patch};
   let error;
   try { await bridge.restoreInventory(taskId, requestId, "6".repeat(32), 7); }
   catch (caught) { error = caught; }

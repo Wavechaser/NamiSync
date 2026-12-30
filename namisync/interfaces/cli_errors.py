@@ -79,7 +79,7 @@ _PAIR = Row(
     "database needs.",
     Effect.NOTHING,
 )
-_IN_USE = Row(
+DATABASE_IN_USE = Row(
     _REFUSED, "admission-refused", None, "Refused",
     "Another NamiSync window or command is using the databases. Let it finish, "
     "then run this command again.",
@@ -147,9 +147,9 @@ TABLE: dict[str, Entry] = {
     "namisync.db.adoption.LedgerChanged": Unreachable(
         "Only Browse reviews or commits checksum adoption.",
     ),
-    "namisync.db.claims.DatabaseClaimRefused": _IN_USE,
-    "namisync.db.claims.DatabaseInUse": _IN_USE,
-    "namisync.db.claims.DatabaseMaintenanceActive": _IN_USE,
+    "namisync.db.claims.DatabaseClaimRefused": DATABASE_IN_USE,
+    "namisync.db.claims.DatabaseInUse": DATABASE_IN_USE,
+    "namisync.db.claims.DatabaseMaintenanceActive": DATABASE_IN_USE,
     "namisync.db.connections.DatabaseLocationError": Site(
         ("_run_sync", "_run_location_workflow"),
         "a database inside a root: each command's input handler names its roots",
@@ -160,7 +160,7 @@ TABLE: dict[str, Entry] = {
         "windows and commands, then run this command again.",
         Effect.NOTHING,
     ),
-    "namisync.db.contracts.DatabaseBusyError": _IN_USE,
+    "namisync.db.contracts.DatabaseBusyError": DATABASE_IN_USE,
     "namisync.db.contracts.DatabaseDamagedError": _PAIR,
     "namisync.db.contracts.DatabaseJournalError": _PAIR,
     "namisync.db.contracts.DatabaseMissingError": _PAIR,
@@ -192,6 +192,9 @@ TABLE: dict[str, Entry] = {
     "namisync.db.recorder.MappingRestoreRequired": _WRITERS,
     "namisync.db.recorder.MappingValidationError": _WRITERS,
     "namisync.db.recorder.StaleRecordingError": _WRITERS,
+    "namisync.db.recorder.VisibilityWriteFailed": Site(
+        ("_change_missing_visibility",), "the writer confirms that no visibility change committed",
+    ),
     "namisync.db.recorder.VolumeRebindRequired": _WRITERS,
     "namisync.db.recovery.RecoveryRejected": Unreachable(
         "the CLI only checks saved work for maintenance, which converts rejection to OSError"
@@ -290,7 +293,7 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.workflows.inventory.RememberedLocationReplaced": Site(
         ("_run_location_workflow", "_change_missing_visibility", "_run_locations"),
-        "a ledger replaced between steps: preserve completed scans and missing changes, "
+        "a ledger replaced between steps: preserve completed scans and refuse missing changes, "
         "retry --run by run or look up location ids afresh",
     ),
     "namisync.workflows.inventory.VolumeResolutionRequired": Unreachable(
