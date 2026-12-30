@@ -16,9 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-30).** Segment S reopened for
-[S45](#sixth-pass--removing-redundant-work) alone, covering native command
-metadata. S1–S44 and S46–S53 remain complete.
+**Work order (2026-12-30).** The user accepted the
+[S45 and S51 follow-ups](#sixth-pass--removing-redundant-work) against
+`a59f4408`. Other Segment S rows remain complete.
 [O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1431,7 +1431,7 @@ spelling checks. The other three failures have different owners.
   [S41–S42](#fifth-pass--database-paths). S1–S42 are complete.
 - **Sixth pass** closed on 2026-12-30 after
   [S43–S53](#sixth-pass--removing-redundant-work). The user then reopened
-  S45 for the native command fields.
+  S45 for the native command fields and S51 for prune confirmation.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1656,8 +1656,7 @@ unchanged.
 - **M2-S45 Desktop command metadata** (active, accepted 2026-12-30).
   - **Browser metadata** (complete, 2026-12-30). `c000b83d` removed unused
     phase and retry labels from 95 browser rows.
-  - **Native metadata** (reopened by the user, 2026-12-30, against
-    `4130e1e4`). Remove
+  - **Native metadata** (accepted 2026-12-30). Remove
     `retry`, `access`, `command_id` and `revision` from native `CommandSpec`
     and retire `CommandRetry`, `CommandAccess` and `FieldRequirement`.
     Keep validators, handlers, phase admission, work routing and response
@@ -1701,11 +1700,19 @@ unchanged.
   `c5033dd2` removed the default mirror and unread store failure flag.
   The [live table](DISPATCHER.md#session-store) supplies continuations.
   Explicit stores retain diagnostics and failed-admission cleanup.
-- **M2-S51 History prune review at commit** (complete, 2026-12-30).
+- **M2-S51 History prune review at commit** (active, accepted 2026-12-30).
   `7e0d8f5d` kept the user's review and one [writer check](HISTORY.md#pruning)
   of both dates and exact receipts under the claim. Commit notification
   carries the planned totals. Only manual confirmation can compact an
   otherwise empty selection.
+  - **Confirmation token** (accepted 2026-12-30). In one change, make
+    `review_history_prune` return the same dated token to all callers.
+    Remove `bind_dates` and the exported `dated_prune_token` from database
+    prune and update the runtime, prune, enable and History note tests and
+    [History](HISTORY.md#pruning). Preserve user token bytes, the writer
+    check and compaction rules. Verify refusal before effects for a change
+    to either date alone or a receipt alone, and acceptance for a note edit.
+    Check direct, manual and enable paths. Leave automatic batches unchanged.
 - **M2-S52 Development database reset** (complete, 2026-12-30).
   `6e94dbd0` removed the destructive two-file development helper. Fresh
   fixtures check both schemas and no-op reopen. Product [maintenance and migration](DATABASE.md) remain separate.
@@ -1818,16 +1825,8 @@ with evidence that the remaining path preserves the relevant guarantee.
 
 **Sixth-pass review notes** (2026-12-30, unowned). A review of S43–S53 at
 `33eae44a` found no defects. The items below are its recommendations, not
-accepted work. The native labels it found went to S45.
+accepted work. Native labels and prune confirmation moved to S45 and S51.
 
-- **Prune confirmation token (S51).** Recommended as a small cleanup.
-  `commit_history_prune` takes `bind_dates`, which production always sets and
-  only direct database tests leave off. `review_history_prune` already receives
-  both dates, so it could return the dated token itself. That removes the
-  switch and the exported `dated_prune_token`. Keep the refusal when only
-  a date or only a receipt changes. Update the direct callers in the prune and
-  History note tests, and the [HISTORY](HISTORY.md#pruning) sentence that lets
-  them confirm the bare digest.
 - **Session store (S50).** Leave. No production code or tool injects a
   `SessionStore`, so the protocol, `InMemorySessionStore` and the dispatcher's
   store branches serve tests only. Removing them means reworking many admission
