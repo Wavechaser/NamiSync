@@ -1211,20 +1211,37 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
     a failure part way, a ledger replaced before the write, an unconfirmed
     commit, a repeated command id and a rerun that changes nothing.
 - **M2-O28 Hash the plan fingerprint at run start** (proposed).
-  User request, 2026-12-30. The start hash tells a resumed run from a
-  reused run token. It serializes the whole plan again, although the
-  [recorder](DATABASE.md) runs just after the workflow has checked the
-  plan's fingerprint, which covers the same plan fields. Hash the
-  fingerprint with the run's other inputs instead. One scratch measurement
-  on 100,000 synthetic operations put the current hash at about 3 seconds
-  and 600 MB, on every start and resume. Settle it before release: a run
-  paused under the old hash would conflict when it resumes, and until then
-  only development runs can (inferred). The column stays required.
-  - **Gate.** Measure the same start before and after. The same run still
-    resumes. A changed plan, selection, mapping, folder or start time is
-    still refused. Decide at acceptance whether a run paused under the old
-    hash resumes or is refused with a direction. Migrated v0.1.0 runs keep
-    their rows unchanged.
+  User request, 2026-12-30. The [recorder](RECORDER.md#idempotency)
+  serializes the whole plan to distinguish a resume from reuse of a run
+  token. One scratch measurement on 100,000 synthetic operations put this
+  step at about 3 seconds and 600 MB of peak traced allocations. Hash the
+  verified plan fingerprint with all other start inputs unchanged, including
+  the full selection and its digest. Keep plan admission and finish hashes.
+  - **Validation.** Reuse the [execution check](WORKFLOWS.md#execution-session)
+    on the same immutable plan at start and resume. Paused cancellation can
+    open the recorder even before the first execution check. Establish
+    fingerprint validity there and for direct callers. Avoid another plan
+    copy, cache or persisted validation flag.
+  - **Compatibility.** Settle the format before release. Keep the required
+    `start_payload_hash` column. Subject to separate format acceptance, tag
+    new compact hashes in the existing BLOB. Compute the old full-plan hash
+    only for an existing legacy receipt, outside the write transaction.
+    Resume matching old runs without rewriting their receipts. Reject unknown
+    formats and conflicting inputs. A format change alone must never finalize
+    a paused run as failed.
+  - **Gate.** Exercise fresh execution, Execute and Verify resume, and paused
+    cancellation before and after the first recorder open. Each resume must
+    reuse the same ledger row without replaying completed work. Reject changed
+    plan content even with the old fingerprint. Check conflicts by varying
+    host id, selection, mapping, either location and start time independently.
+    Test old receipts with frozen pre-O28 hashes independent of the new writer.
+    Preserve migrated v0.1.0 rows and existing replay and conflict outcomes.
+  - **Comparison.** Measure elapsed time and peak allocation separately on
+    the same 100,000 operations before and after, from workflow validation
+    through real recorder opening at start and resume. Check that the full
+    serialization did not move to another caller. If compatibility requires
+    substantial new machinery, propose streaming the existing hash input
+    byte for byte instead.
 
 #### First bugfix pass
 
