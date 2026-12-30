@@ -1066,46 +1066,27 @@ Made existing desktop work easier to find and inspect.
 
 #### Background task feedback
 
-G29 and G30 can ship separately. Use the desktop's existing session kinds,
-progress and settled results, including tasks on hidden tabs. Keep Windows
-calls off the task and exit paths. Shell failures never change a result,
-delay settlement or require a ledger read. Recheck host and Settings wiring
-against any intervening S43 and S45 changes before building. The
-[browser read retry follow-up](#browser-read-retries-after-gui-close)
-is for consideration after GUI close and adds no work to G.
+Both rows use existing active sessions and settled results across tabs.
+No change to workflows, recovery or the result format. The host tracks
+foreground state and groups eligible finishes for two seconds per channel.
+Keep Windows calls off the task and exit paths. The
+[browser retry proposal](#browser-read-retries-after-gui-close) remains separate.
 
-The user accepted both rows on 2026-12-30 against `34334294` after S43
-and S45. Each row owns one desktop commit, direct tests, independent diff
-and integrated review, affected ordinary and installed checks, and the
-desktop and interface docs. The host owns foreground tracking and a fixed
-two-second window starting with each channel's first eligible finish.
-No workflow, task result or recovery format changes. Repository stops apply.
-
-- **M2-G29 Taskbar progress and attention** (complete).
-  The installed host exercised native calls on a minimized window with
-  controlled progress, plus real task journeys. Explorer's painted colors
-  and flash visibility still need a visual check.
-  Scope covers the web task registry and presentation state, desktop
-  host and Windows taskbar adapter. Challenge early completion before
-  publication and missed focus changes alongside the host cases below.
-  Show progress on the NamiSync window's taskbar button without registration,
-  including when minimized or when G30 is off. Follow one running task's
-  determinate or indeterminate progress. With several running tasks show
-  activity without inventing a combined percentage. Show Paused when all
-  remaining active work is paused. Exclude waits and restored holds.
-  When work ends in the background with an error or mismatch, show the
-  error state until return or new work. Clear stale progress on completion,
-  replacement and exit.
-  - **Attention.** Flash once for a group of background completions of Sync
-    execution or integrity work, or for a failure or mismatch needing review.
-    Group nearby finishes in a short fixed window from the first eligible
-    result. Stop on return to the window. Never steal focus. A pause,
-    an intermediate phase and a replayed result are silent.
-  - **Gate.** Exercise the desktop host with concurrent tasks, mixed pauses,
-    failures, foreground changes, cancellation, restart and shutdown. Check
-    progress, attention and clearing on the installed Windows desktop.
-    Keep the taskbar useful if notification delivery is unavailable.
-- **M2-G30 Completion notifications** (active).
+- **M2-G29 Taskbar progress and attention** (complete, 2026-12-30, `d9bbcc48`).
+  The [taskbar](DESKTOP_UI.md#taskbar) follows one running task, shows
+  activity for several, and distinguishes pause and background errors.
+  Returning clears attention. Reopened results, waits and saved holds
+  stay silent. Independent review, installed task journeys and native calls
+  on a minimized window passed. Explorer's painted colors and flash
+  visibility remain for a visual check.
+- **M2-G30 Completion notifications** (accepted 2026-12-30, implemented,
+  awaiting visible banner verification on `codex/wip-20261230-1315-g30`).
+  The installed Settings, native delivery and test key removal checks
+  passed. Windows accepted the banner but automation could not see the
+  shell surface. Confirm the two-run mismatch banner with the user before
+  closure. Repeat the installed data-root isolation check once the
+  development instance is closed. No click handler because activation
+  callbacks would complicate shutdown.
   Rechecked the host after G29. The desktop owns a per-user registration
   and a separate local run selection. Two Settings commands read state
   and change one choice at a time. Challenge registration conflicts,
