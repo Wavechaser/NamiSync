@@ -1782,10 +1782,14 @@ def production_command_specs(
         contract, restore, record = result.contract, result.restore, result.history
         ready = contract.state == "ready"
         kept = result.kept if restore is None else restore.kept
+        reason = None if ready else contract.reason or str(contract.state)
+        # Saved work can block either restore without a session in this window.
+        if restore is None and reason == "tasks" and not result.tasks:
+            reason = "saved-work"
         return {
             "state": "refused" if restore is None else "done",
             **({"auto_prune_disabled": result.auto_prune_disabled} if result.auto_prune_disabled is not None else {}),
-            "reason": None if ready else contract.reason or str(contract.state),
+            "reason": reason,
             "guidance": (
                 [{"command": True, "text": result.command}] if result.command is not None
                 else [] if ready else _refusal_to_wire(service.desktop_guidance(), contract)

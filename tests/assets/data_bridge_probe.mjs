@@ -158,6 +158,27 @@ for (const state of ["gone", "maintenance-active", "unavailable"]) {
 for (const reply of [replies.restored, replies.heldOpen, replies.restoreTasks, replies.backupGone]) {
   await accepts(() => bridge.restoreDatabase("ledger", name), reply, "restore_database", restore);
 }
+for (const role of ["ledger", "history"]) {
+  const backup = replies.files.databases.find(db => db.role === role).backups[0].name;
+  const reply = replies.savedWork[role];
+  assert.deepEqual(reply, {
+    state: "refused", reason: "saved-work", task_ids: [], other_tasks: 0, kept: null, history: null,
+    guidance: [{ command: false, text: "Saved work uses this database. Finish or close that task in the desktop app first." }],
+  });
+  const call = () => bridge.restoreDatabase(role, backup);
+  await accepts(call, reply, "restore_database", { role, backup });
+  await refuses(call, reply, {
+    "open tasks without a reference": value => { value.reason = "tasks"; },
+    "saved work with a task": value => { value.task_ids = replies.restoreTasks.task_ids; },
+    "saved work with an unnamed task": value => { value.other_tasks = 1; },
+    "no direction": value => { value.guidance = []; },
+    "a command": value => { value.guidance[0].command = true; },
+    "a backup was kept": value => { value.kept = backup; },
+    "a run was recorded": value => { value.history = replies.restored.history; },
+    "a completed restore": value => { Object.assign(value, { state: "done", history: replies.restored.history }); },
+    "a pruning change": value => { value.auto_prune_disabled = true; },
+  });
+}
 for (const state of ["partial", "not-recorded"]) {
   await accepts(() => bridge.restoreDatabase("ledger", name),
     { ...replies.restored, history: { state, problem: "History is in use", direction: "Do this." } }, "restore_database", restore);

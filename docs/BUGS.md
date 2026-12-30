@@ -4350,17 +4350,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0539"></a>
 
-- MODERATE - OPEN (2026-12-30). Saved work refusal conflation.
-  With saved work but no open session for it, restoring either database
-  from the Data page changes nothing, but the page says the restore could
-  not be confirmed and may have completed. The user never sees the
-  direction to finish or close the task. Reproduced with the real service,
-  command and browser bridge: one damaged History record made a paused run
-  reopen as `unknown`, and both restores were refused this way. An
-  ordinary reopened pause is named correctly. Cause: the saved work
-  refusal shares the `tasks` reason with open tasks but names none, and
-  the bridge accepts `tasks` only with a task to name. Reset uses the same
-  refusal but has no desktop command. Not run in a real window.
+- MODERATE - FIXED (2026-12-30). Saved work refusal conflation.
+  With saved work and no session for it, Data said a refused restore
+  might have completed. A damaged History record could leave a paused
+  run in this state on reopening. Cause: the workflow returned `tasks`
+  with no task references, which the bridge rejected. O30 maps that
+  refusal to `saved-work` at the desktop boundary. Data says nothing
+  changed and shows the direction to finish or close the task. Checked
+  both restore roles, live task references, malformed and uncertain
+  replies, automatic pruning and Reset's unchanged service refusal.
 
 <a id="bug-0503"></a>
 

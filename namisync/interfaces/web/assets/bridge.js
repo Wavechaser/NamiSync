@@ -2590,6 +2590,10 @@ function validateDatabaseRestore(value, role) {
       || !(value.kept === null || isHistoryText(value.kept, 255))
       || (value.reason === "tasks") !== (value.task_ids.length + value.other_tasks > 0)) return false;
   const { history } = value;
+  if (value.reason === "saved-work") {
+    return value.state === "refused" && history === null && value.kept === null
+      && value.guidance.length > 0 && value.guidance.every(line => !line.command);
+  }
   if (value.state === "refused") return value.reason !== null && history === null;
   return value.state === "done" && isExactObject(history, ["state", "problem", "direction"])
     && isOneOf(history.state, MAINTENANCE_RECORDS)

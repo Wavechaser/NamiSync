@@ -2008,7 +2008,12 @@ backups, which names nothing to remove. `RestoreReview` is exactly `{name,versio
 the last null or the reason History cannot record a ledger restore now.
 `DatabaseRestoreResult` is exactly
 `{state:"done"|"refused",reason,guidance,task_ids,other_tasks,kept,history}`:
-`reason` is null or the pair operation's own reason, `kept` null or the name of
+`reason` is null or the pair operation's own reason, with one distinction.
+An open-task refusal uses `tasks` and identifies at least one task by id
+or count. A refusal because saved work holds the database without a live
+task reference uses `saved-work`. It has no task references, no kept file
+or History record and at least one guidance line, all non-command.
+`kept` is null or the name of
 the replaced database's file, and `history` null unless `done`, then exactly
 `{state:"recorded"|"partial"|"not-recorded",problem,direction}`. `done` can
 still carry a reason and guidance, about the pair as the restore left it.

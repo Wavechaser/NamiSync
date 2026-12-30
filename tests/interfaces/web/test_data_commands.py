@@ -19,6 +19,7 @@ from uuid import uuid4
 import pytest
 
 from namisync.core.models import VolumeId
+from namisync.core.recovery import RecoveryFolder, RecoveryQueue, RecoveryTask
 from namisync.core.scalars import MAX_SAFE_INTEGER
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
@@ -26,6 +27,7 @@ from namisync.db.maintenance import (
     DatabaseArchive, DatabaseCheckState, DatabaseLeftovers, DatabaseTemporary, MaintenanceBackup, MigrationBackup,
     rotate_backups,
 )
+from namisync.db.recovery import DesktopRecovery
 from namisync.db.schema import DatabaseMigrationRequired, initialize_history, initialize_ledger
 from namisync.interfaces.cli import EXIT_SUCCESS, main
 from namisync.interfaces.service import NamiSyncService, SemanticSettingsPatchView
@@ -1348,6 +1350,26 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
         }
         replies["restoreTasks"] = {**replies["restored"], "state": "refused", "reason": "tasks",
                                    "task_ids": ["task-" + "1" * 32], "kept": None, "history": None}
+        # An unfinished saved task with no session in this window blocks either restore.
+        with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+            store.prepare(lambda task: None, pytest.fail)
+            store.publish()
+            task = RecoveryTask(
+                "task-" + TOKEN, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                None, "verify", "2" * 32, "3" * 32, True, ledger_instance_id="4" * 32,
+                queue=RecoveryQueue(1, NOW, "host", None, None, 1, held=True, started_at=NOW),
+            )
+            store.commit((), (task,), [b"input"])
+            replies["savedWork"] = {}
+            for database in replies["files"]["databases"]:
+                role = database["role"]
+                backups = _backups(dispatcher, role)
+                replies["savedWork"][role] = _restore(dispatcher, role, database["backups"][0]["name"])
+                reset = service.reset_database(role, pytest.fail)
+                assert reset.contract.reason == "tasks" and "Saved work" in reset.contract.guidance
+                assert reset.reset is reset.history is reset.kept is None
+                assert _backups(dispatcher, role) == backups
+            assert store.read() == (task,)
     assert [replies[key]["state"] for key in ("purged", "backedUp", "restored")] == ["done"] * 3
     assert replies["heldOpen"]["reason"] == "target-held-open"
     fixture = tmp_path / "data_replies.json"

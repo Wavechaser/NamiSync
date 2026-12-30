@@ -1291,7 +1291,9 @@ const cases = {
     const [one, two, three, four] = Object.keys(TASKS);
     const lead = "Ledger not restored.";
     const inUse = "The databases are in use by other NamiSync work";
+    const saved = restoreRefused("saved-work", { guidance: [line("Finish or close the saved task.")] });
     const shown = [
+      [saved, `${lead} Nothing was changed.Finish or close the saved task.`],
       [restoreRefused("tasks", { task_ids: [one, two, three, four], other_tasks: 2,
         guidance: [line("Close the tasks and finish the two scans.")] }),
         `${lead} “Photos”, “Music”, “Video” and 1 more.Close the tasks and finish the two scans.`],
@@ -1342,6 +1344,16 @@ const cases = {
     await dataProbe.settled();
     const toggle = walk(history.root).find(e => e.dataset.action === "auto-prune");
     assert.ok(toggle.checked);
+    history.button("Check databases").click();
+    await answer("check", CHECKED());
+    history.restores().at(-1).click();
+    await answer("review restore", restoreReview(BACKUPS.databases[1].backups[0]));
+    history.dialogs.at(-1).onConfirm();
+    await answer("restore", saved);
+    assert.deepEqual(history.notice(), ["refused", "History not restored. Nothing was changed.Finish or close the saved task."]);
+    assert.deepEqual([sent(), history.restored, toggle.checked], [[["files"]], [], true]);
+    assert.match(history.database("history")[0], /^Passed check/);
+    await answer("files", BACKUPS);
     history.restores().at(-1).click();
     await answer("review restore", restoreReview(BACKUPS.databases[1].backups[0]));
     history.dialogs.at(-1).onConfirm();
