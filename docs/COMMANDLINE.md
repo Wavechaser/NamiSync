@@ -1342,7 +1342,7 @@ commands](#ledger-commands) add these `reason_detail` values:
 `prune-days` and `reset-token-unreadable` (`input`).
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`
 exceed the filter limits. A failed `missing acknowledge` or `restore`
-ends `could-not-finish` with a diagnostic detail, or `interrupted` after an
+ends `could-not-finish` with an optional diagnostic detail, or `interrupted` after an
 interrupt. A replaced ledger gives `admission-refused` with `ledger-replaced`.
 An unconfirmed commit gives `could-not-finish` with `commit-unknown` or
 `interrupted`.

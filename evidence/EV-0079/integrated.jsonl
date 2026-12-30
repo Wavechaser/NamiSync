@@ -1,0 +1,9 @@
+{"mode": "end", "delay": 0.0, "flush_ns": 4837800, "save_ns": 8576500, "return_ns": 8927000, "gap": false, "disposed_ns": 12824800, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "end", "delay": 0.8, "flush_ns": 867213300, "save_ns": 870473200, "return_ns": 870784200, "gap": false, "disposed_ns": 872722100, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "end", "delay": 1.6, "flush_ns": 1015046200, "save_ns": 1026640400, "return_ns": 1027259900, "gap": true, "disposed_ns": 1629602300, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "end", "delay": 3.5, "flush_ns": 1003677900, "save_ns": 1011007600, "return_ns": 1011489700, "gap": true, "disposed_ns": 3608690900, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "end", "delay": 8.0, "flush_ns": 1002272100, "save_ns": 1011318000, "return_ns": 1011725100, "gap": true, "disposed_ns": 5518594500, "exact": true, "copies": 10, "verified": 10, "history": 11}
+{"mode": "pause", "delay": 1.6, "return_ns": 236200, "flush_ns": 1641582200, "save_ns": 1647247000, "gap": false, "disposed_ns": 1655009500, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "pause", "delay": 8.0, "return_ns": 220900, "flush_ns": 5503522800, "save_ns": 5514039100, "gap": true, "disposed_ns": 5523415100, "exact": true, "copies": 10, "verified": 10, "history": 11}
+{"mode": "window", "delay": 1.6, "flush_ns": 1638239800, "save_ns": 1645537700, "return_ns": 1645889500, "gap": false, "disposed_ns": 1648460700, "exact": true, "copies": 10, "verified": 10, "history": 20}
+{"mode": "window", "delay": 8.0, "flush_ns": 5512103000, "save_ns": 5520783000, "return_ns": 5521552900, "gap": true, "disposed_ns": 5524668600, "exact": true, "copies": 10, "verified": 10, "history": 11}

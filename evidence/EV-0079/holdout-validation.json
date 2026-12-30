@@ -1,0 +1,1 @@
+{"commit": "ce937c420804e34503f912a376b99df810f5f830", "count": 5, "min_ns": 1185588000, "median_ns": 1191927600, "max_ns": 1221977400, "raw_sha256": "3517da75276bc89ccde8a4213121e8b2ddd9339cb713a48e584cb27d793e2fb4", "limit_ns": 2000000000, "passed": true}

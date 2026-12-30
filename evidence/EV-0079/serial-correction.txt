@@ -1,0 +1,27 @@
+Serial verification exception, separate from the measurement gates
+
+At 2de5f9d0 the serial ordinary suite on a fresh D: fixture root reported
+1 failed, 12,387 passed, 18 skipped and 79 deselected in 1,403.48 s.
+The failed ID was tests/workflows/test_plan_projection.py::test_plan_projection_separates_safety_eligibility_from_current_selection.
+It passed a frozenset of one ID where operation_projection requires a tuple.
+Computing the fixture's plan fingerprint exposed the mismatch before the
+selection assertions. BUG-0541 records the one-line fixture migration.
+
+The serial recheck used the resulting ce937c42 inputs and normal C: temp.
+All 71 tests in that module plus the 12 IDs skipped for short names below
+passed in 1.43 s. The other 70 passing cases in that module count once.
+Combined 12,400 passed. Five unavailable symlink privilege cases and the
+unreachable exFAT admin share remained skipped. No test was removed.
+
+tests/core/test_place_identity.py::test_an_alias_of_an_existing_file_is_that_file[short]
+tests/core/test_place_identity.py::test_an_alias_of_a_file_not_yet_made_is_that_place[short]
+tests/core/test_place_identity.py::test_an_absent_file_cannot_be_a_folder_through_an_alias[short]
+tests/core/test_place_identity.py::test_an_alias_is_at_or_under_its_root_and_a_neighbour_is_not[short]
+tests/database/test_schema.py::test_database_placement_refuses_every_alias_of_a_place_inside_a_managed_root[short]
+tests/interfaces/test_cli_json.py::test_operations_file_on_any_spelling_of_a_database_file_is_refused[history.db-short]
+tests/interfaces/test_cli_json.py::test_operations_file_on_any_spelling_of_a_database_file_is_refused[history.db-wal-short]
+tests/interfaces/test_cli_json.py::test_operations_file_on_any_spelling_of_a_database_file_is_refused[history.db.claim-short]
+tests/interfaces/test_cli_json.py::test_operations_file_on_any_spelling_of_a_database_file_is_refused[ledger.db-short]
+tests/interfaces/test_cli_json.py::test_operations_file_on_any_spelling_of_a_database_file_is_refused[settings.json-short]
+tests/workflows/test_database_maintenance.py::test_one_file_by_two_spellings_is_refused_as_the_pair_before_any_file[short]
+tests/workflows/test_database_maintenance.py::test_a_database_at_an_alias_of_the_other_ones_sidecar_is_refused_before_any_file[short]

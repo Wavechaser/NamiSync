@@ -149,6 +149,58 @@ simulate termination, a blocked event offer, simultaneous pauses or an
 already waiting flush. The [uncontended gate](#desktop-pause-at-session-end)
 and all production deadlines remain unchanged.
 
+### Recovery, visibility and run opening — 2026-12-30
+
+[EV-0079](../evidence/EV-0079/README.md) compares `85656e2a` with the
+integrated product in `ce937c42` on the reference machine. These are
+local observations. The [exit gate](#desktop-pause-at-session-end)
+has a separate limit.
+
+**O8.** Repeat the [locked History cases](#locked-history-at-session-end--2026-12-28)
+with ten real 4 KiB copies, once per case and build. Confirm session end
+in process after the ninth copy. With a 3.5 s lock and a lock held
+through exhaustion, the old host returned at 3.01 s before saving at
+3.60 and 5.50 s. With the shared first second for History, recovery
+saved before host return in all five cases.
+
+| Lock release | Save (ms) | Host return (ms) | Saved gap | History items after Resume |
+| --- | ---: | ---: | --- | ---: |
+| Free | 8.58 | 8.93 | No | 20 |
+| 0.8 s | 870.47 | 870.78 | No | 20 |
+| 1.6 s | 1,026.64 | 1,027.26 | Yes | 20 |
+| 3.5 s | 1,011.01 | 1,011.49 | Yes | 20 |
+| Held through exhaustion | 1,011.32 | 1,011.73 | Yes | 11 |
+
+The process lived through disposal, which could still take until 5.52 s.
+Ordinary Pause and window close saved after about 1.65 s with a 1.6 s
+lock and 5.52 s under sustained contention. Only exhaustion left a gap
+on those routes. All 18 trials reopened with the original checkpoint
+and ordered results. Resume preserved the nine file identities, copied
+the remaining file and verified all ten. No actual sign-out was attempted.
+
+**O27.** Scan 100 files, remove them and rescan. Trace writer SQL while
+Acknowledge and Restore each run through the desktop bridge and CLI.
+Each action went from 100 writer opens and 100 transactions containing
+updates to one of each. Previously a separate identity check per row
+brought total commits to 200. The single transaction now includes that
+check. Each action still updated 100 rows and added 100 receipts.
+The four comparisons check work and outcomes.
+
+**O28.** Select every operation in a synthetic 100,000-copy plan.
+Time execution validation through opening the real SQLite recorder,
+pause there and repeat on resume. Substitute observation and preflight.
+Use three fresh processes per version in ABBAAB order for elapsed
+time and another six for peak Python allocation under `tracemalloc`.
+
+| Phase | Earlier median and range (s) | Tagged median and range (s) | Median peak, earlier → tagged (bytes) |
+| --- | ---: | ---: | ---: |
+| Start | 2.598 (2.561–2.617) | 1.798 (1.770–1.849) | 268,348,047 → 70,194,592 |
+| Resume | 2.630 (2.591–2.650) | 1.826 (1.799–1.884) | 268,339,811 → 70,194,288 |
+
+Every opening checked the fingerprint once. The extra full projection
+fell from one to zero. Each resume kept the start row and receipt.
+The measurements exclude file operations and legacy receipt replay.
+
 ### Ordinary checkpoint verification — 2026-12-28
 
 Time one serial baseline and three consecutive [routine runs](TESTS.md#4-ordinary-repository)
@@ -631,6 +683,14 @@ measured about 20.7 MiB and reopening took 9.8–10.0 s outside the timer.
 `e0dbc6b7` the same five-seed gate passed in 1.105–1.161 s with median
 1.119 s. All five reopened exactly in 7.45–7.66 s outside the timer.
 None met the optional one-second preparation target.
+
+**O8 renewal** ([EV-0079](../evidence/EV-0079/README.md)). At
+`ce937c42` calibration took 1.180 s. The five holdouts took 1.186–1.222 s,
+median 1.192 s. The maximum passed with 778,022,600 ns to spare. All
+five restored exactly in 7.13–7.23 s outside the timer. None met the
+optional one-second target. This measures uncontended service preparation.
+The [controller trials](#recovery-visibility-and-run-opening--2026-12-30)
+exercise the separate one-second History wait.
 
 ## Opening saved work
 

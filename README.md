@@ -421,6 +421,9 @@ database path checks and clarified recovery, settings and CLI confirmations.
 At [confirmed Windows session end](docs/INTERFACES.md#closing-the-desktop),
 tasks share one second to wait for History. A saved pause records an audit
 gap if History hasn't confirmed the write, even if it later catches up.
+Acknowledge and Restore now commit each action together and report
+uncertainty if confirmation is lost. Sync uses [compact run receipts](docs/RECORDER.md#idempotency)
+at start and resume. Older builds cannot resume newly tagged runs.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
 

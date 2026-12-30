@@ -48,6 +48,23 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Save recovery sooner, apply missing-row changes atomically and speed up run opening (2026-12-30)
+
+[O8](docs/M2_PLAN.md#segment-o--optimization) reserves
+time for recovery at confirmed Windows session end. Tasks share the
+first second for History. An unconfirmed audit leaves a gap even if
+the writer later commits. Ordinary Pause and window close are unchanged.
+
+Acknowledge and Restore commit the whole action together. CLI JSON v1
+adds `visibility_disposition`. Only a completed action gives detailed
+counts. An uncertain reply asks the user to check before retrying.
+Reusing a retained desktop command ID returns the original outcome.
+
+New Sync starts record a tagged digest using the verified plan
+fingerprint. This build can resume both formats. Older builds cannot
+match the new receipts. [Measurements](docs/PERFORMANCE.md#recovery-visibility-and-run-opening--2026-12-30)
+cover locked History, transaction counts and 100,000-operation plans.
+
 #### Trace sibling defects (2026-12-29)
 
 The [M2 sibling review](docs/M2_PLAN.md#m2-sibling-review) found five

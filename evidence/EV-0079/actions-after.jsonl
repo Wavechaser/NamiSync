@@ -1,0 +1,5 @@
+{"source": "F:\\GitHubRepositories\\NamiSync\\namisync\\interfaces\\cli.py", "python": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe"}
+{"route": "desktop", "action": "acknowledge", "applied": 100, "cumulative_receipts": 100, "opens": 1, "BEGIN IMMEDIATE": 1, "write_transactions": 1, "last_update_transaction": 1, "updates": 100, "COMMIT": 1}
+{"route": "desktop", "action": "restore", "applied": 100, "cumulative_receipts": 200, "opens": 1, "BEGIN IMMEDIATE": 1, "write_transactions": 1, "last_update_transaction": 1, "updates": 100, "COMMIT": 1}
+{"route": "cli", "action": "acknowledge", "applied": 100, "cumulative_receipts": 300, "opens": 1, "BEGIN IMMEDIATE": 1, "write_transactions": 1, "last_update_transaction": 1, "updates": 100, "COMMIT": 1}
+{"route": "cli", "action": "restore", "applied": 100, "cumulative_receipts": 400, "opens": 1, "BEGIN IMMEDIATE": 1, "write_transactions": 1, "last_update_transaction": 1, "updates": 100, "COMMIT": 1}

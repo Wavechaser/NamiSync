@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-30).** Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
-[O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are active.
+[O1–O8, O27 and O28](#segment-o--optimization) are complete.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
@@ -1128,7 +1128,9 @@ is for consideration after GUI close and adds no work to G.
   work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
-  and O5 closed on decisions. O8, O27 and O28 were accepted on 2026-12-30.
+  and O5 closed on decisions. O8, O27 and O28 closed on 2026-12-30
+  with [all three comparisons](PERFORMANCE.md#recovery-visibility-and-run-opening--2026-12-30)
+  and the [exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
   O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
@@ -1200,77 +1202,26 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   Cache only the immutable [expected topology](DATABASE.md#exact-topology-authority).
   Both roles built once per process and [repeated reads](PERFORMANCE.md#database-opens--2026-12-28)
   were faster. Candidate admission and migration checks remain in force.
-- **M2-O8 Reserve recovery time at confirmed Windows session end** (active, accepted 2026-12-30).
-  The host starts one shared one-second History budget at confirmation.
-  The service passes it to dispatcher audit queues before waiting for
-  any ongoing pause. Include blocked offers and flushes. Keep terminal
-  settlement and writer ownership. Check dispatcher, native host and
-  recovery tests, DISPATCHER, INTERFACES and the O5 workload.
-  User decision, 2026-12-28. Within the [three-second host wait](INTERFACES.md#closing-the-desktop),
-  favor saving the paused task over waiting for History. Accept an
-  explicit audit gap when the write cannot be confirmed before saving,
-  even if it later commits. Check a late
-  commit, sustained contention, a pause already in progress and multiple
-  tasks. Preserve ordinary Pause and window-close retries, exact reopened
-  results, no replay and the [uncontended exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
-- **M2-O27 One transaction per visibility action** (active, accepted 2026-12-30).
-  The recorder and writer own atomicity. Keep CLI scope reads paged.
-  Update visibility in Inventory and runtime, service, CLI and its error
-  owner, bridge validation and desktop messages, with database, CLI,
-  desktop, renderer and replay tests. Update DATABASE, INVENTORY,
-  INTERFACES, COMMANDLINE, BRIDGE and DESKTOP_UI where affected.
-  Both routes report completed, failed, ledger-replaced or commit-unknown.
-  User clarification, 2026-12-30. Keep CLI JSON v1 and add
-  `visibility_disposition`. Return detailed counts only on completion.
-  Failed requires writer evidence that nothing committed. Unknown means
-  check before retry, all desktop rows unresolved and no claim of zero
-  changes. Replay the original disposition for a retained command ID,
-  including commit-unknown, without repeating the mutation.
-  User decision, 2026-12-29. Acknowledge and Restore should commit each
-  action in one ledger transaction, even though that changes how a failure
-  reads. Today every row opens its own claim and transaction. First
-  consumers are the desktop action and `namisync missing`. A definite
-  failure or a replaced ledger then changes nothing.
-  - **Gate.** Compare the same missing rows before and after, on both routes.
-    Rows that reappeared or were removed stay unchanged and are counted. Check
-    a failure part way, a ledger replaced before the write, an unconfirmed
-    commit, a repeated command id and a rerun that changes nothing.
-- **M2-O28 Hash the plan fingerprint at run start** (active, accepted 2026-12-30).
-  Format approved 2026-12-30. Prefix the new SHA-256 digest with byte
-  `01`. Exactly 32 bytes means legacy. No schema change. Older builds
-  cannot match new receipts on resume. Update core execution, Sync,
-  runtime and recorder, their fixtures, recorder, resume and migration
-  tests, RECORDER and WORKFLOWS. No changed finish or selection contract.
-  User request, 2026-12-30. The [recorder](RECORDER.md#idempotency)
-  serializes the whole plan to distinguish a resume from reuse of a run
-  token. One scratch measurement on 100,000 synthetic operations put this
-  step at about 3 seconds and 600 MB of peak traced allocations. Hash the
-  verified plan fingerprint with all other start inputs unchanged, including
-  the full selection and its digest. Keep plan admission and finish hashes.
-  - **Validation.** Reuse the [execution check](WORKFLOWS.md#execution-session)
-    on the same immutable plan at start and resume. Paused cancellation can
-    open the recorder even before the first execution check. Establish
-    fingerprint validity there and for direct callers. Avoid another plan
-    copy, cache or persisted validation flag.
-  - **Compatibility.** Keep the required `start_payload_hash` column.
-    Tag new compact hashes in the existing BLOB. Compute the old full-plan hash
-    only for an existing legacy receipt, outside the write transaction.
-    Resume matching old runs without rewriting their receipts. Reject unknown
-    formats and conflicting inputs. A format change alone must never finalize
-    a paused run as failed.
-  - **Gate.** Exercise fresh execution, Execute and Verify resume, and paused
-    cancellation before and after the first recorder open. Each resume must
-    reuse the same ledger row without replaying completed work. Reject changed
-    plan content even with the old fingerprint. Check conflicts by varying
-    host id, selection, mapping, either location and start time independently.
-    Test old receipts with frozen pre-O28 hashes independent of the new writer.
-    Preserve migrated v0.1.0 rows and existing replay and conflict outcomes.
-  - **Comparison.** Measure elapsed time and peak allocation separately on
-    the same 100,000 operations before and after, from workflow validation
-    through real recorder opening at start and resume. Check that the full
-    serialization did not move to another caller. If compatibility requires
-    substantial new machinery, propose streaming the existing hash input
-    byte for byte instead.
+- **M2-O8 Reserve recovery time at confirmed Windows session end** (complete, 2026-12-30, `00ae8b5d`).
+  The user chose a shared first second for History on confirmation only.
+  [The host](INTERFACES.md#closing-the-desktop) limits blocked offers and
+  pause flushes, including waits already in progress. Unconfirmed work
+  leaves a saved audit gap even if History catches up. Ordinary Pause,
+  window close and terminal settlement keep their bounds.
+- **M2-O27 One transaction per visibility action** (complete, 2026-12-30, `2de5f9d0`).
+  Acknowledge and Restore keep paged CLI reads. The desktop and CLI
+  report completed, failed, ledger-replaced or commit-unknown. Detailed
+  counts require completion. Failed requires proof of no commit.
+  [CLI JSON v1](COMMANDLINE.md) adds `visibility_disposition`. The
+  [desktop](BRIDGE.md) marks an unknown selection unresolved and replays
+  the original disposition for a retained command ID without writing.
+- **M2-O28 Hash the plan fingerprint at run start** (complete, 2026-12-30, `d3349b0f`).
+  The approved [receipt](RECORDER.md#idempotency) uses byte `01` and
+  a 32-byte digest. Start and resume reuse the same invocation's verified
+  plan fingerprint with every other input intact. Legacy 32-byte receipts
+  match without rewriting. Unknown formats cannot settle a paused run.
+  Older builds cannot match tagged receipts. Schema and finish hashes
+  are unchanged. `ce937c42` migrated one Plan fixture.
 
 #### First bugfix pass
 

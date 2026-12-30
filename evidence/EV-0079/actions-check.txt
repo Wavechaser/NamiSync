@@ -1,0 +1,9 @@
+0 desktop acknowledge 100 100
+0 desktop restore 100 100
+0 cli acknowledge 100 100
+0 cli restore 100 100
+1 desktop acknowledge 1 100
+1 desktop restore 1 100
+1 cli acknowledge 1 100
+1 cli restore 1 100
+PASS

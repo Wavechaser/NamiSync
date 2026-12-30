@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 79,
+  "next_id": 80,
   "records": [
     {
       "id": "EV-0001",
@@ -2758,6 +2758,124 @@
           "path": "verify.py",
           "bytes": 2880,
           "sha256": "4093f2046a1babc80edd886d13948661e2ea1292c5f9a691c4cd707904e2ba3f"
+        }
+      ]
+    },
+    {
+      "id": "EV-0079",
+      "title": "Session-end recovery, atomic visibility and Sync receipt comparisons",
+      "date": "2026-12-30",
+      "origin": "build/o8, 85656e2a against ce937c42 on milestone2",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 4266,
+          "sha256": "23af8ecf1ba013d5af9e8c327e42f875eba98f2a4bb7c87d82929a2272b751f5"
+        },
+        {
+          "path": "actions-after.jsonl",
+          "bytes": 972,
+          "sha256": "a789be2edeac8890908b9d370cf8ce1f88e83b32c2dacdcb56f2c757229973c1"
+        },
+        {
+          "path": "actions-before.jsonl",
+          "bytes": 1031,
+          "sha256": "7afa3eb5d01e21f564ea669d2df4fdb8be96f7d4997650cc83257cbea0021839"
+        },
+        {
+          "path": "actions-check.txt",
+          "bytes": 214,
+          "sha256": "0ff3cfd0e1a73febe1308ccb32233c894261edbd584ad286be9d154627c22e23"
+        },
+        {
+          "path": "baseline.jsonl",
+          "bytes": 1819,
+          "sha256": "93df55f9b87a2fa8c28b0798f7b4e773f388e3e31140b80366d15adae774da89"
+        },
+        {
+          "path": "calibration-validation.json",
+          "bytes": 240,
+          "sha256": "7a9ed4dde391bc5e7fcad496e6202d9d9aac4200dcfcfba2e6de65483d8a2052"
+        },
+        {
+          "path": "calibration.json",
+          "bytes": 3926,
+          "sha256": "3de2ab29a4c805e998f8270a1f38fd07b533c8c9bb75b21ac248280b881f06a9"
+        },
+        {
+          "path": "check_locks.py",
+          "bytes": 1322,
+          "sha256": "f2710953a843464701a5826c488433e73f861efb14c2c6c36d126c84fa25af49"
+        },
+        {
+          "path": "check_visibility.py",
+          "bytes": 878,
+          "sha256": "511372c72e3c31f87d3a04a29f73c06557b7f146a415e1c2871efa491888e5d1"
+        },
+        {
+          "path": "compare.py",
+          "bytes": 1430,
+          "sha256": "84900300db821a138bbea685a8b70137f41f2fd3b6cac3fc0b5ef79ad275aab9"
+        },
+        {
+          "path": "elapsed.jsonl",
+          "bytes": 6629,
+          "sha256": "a50001d09c87f769ca929b7fdaff602a793a912ef6ccd4fc5a70a3c0ceb70da4"
+        },
+        {
+          "path": "holdout-validation.json",
+          "bytes": 259,
+          "sha256": "7556b05396422305af35e85dff7a38dff25d2f35965cf90b1aaab2b515e52744"
+        },
+        {
+          "path": "holdout.json",
+          "bytes": 10995,
+          "sha256": "3517da75276bc89ccde8a4213121e8b2ddd9339cb713a48e584cb27d793e2fb4"
+        },
+        {
+          "path": "integrated.jsonl",
+          "bytes": 1818,
+          "sha256": "5721ed22ba32f829758aa7fa75602d04fbcfb03c8ab656362e7fcdf895484096"
+        },
+        {
+          "path": "lock-check.txt",
+          "bytes": 742,
+          "sha256": "176ebb94ad39ecdbfe782b7b1d5fcae828f62018516d29ba5920f7d26b6c4711"
+        },
+        {
+          "path": "locked.py",
+          "bytes": 6117,
+          "sha256": "d863ca0d465b1ff610c2d43e65ac1cd5cd4679cd5be74601d57e1e5a4258f258"
+        },
+        {
+          "path": "observe.py",
+          "bytes": 4447,
+          "sha256": "677d121b50d27f4cfbe1b1aca377cbceeed3878df17b6f874671c25b5ed760d8"
+        },
+        {
+          "path": "peak.jsonl",
+          "bytes": 6593,
+          "sha256": "ed45cad5f127ed9eb0f6d6575cea5e344f39b3883d1479e9dca275fe6b5b8777"
+        },
+        {
+          "path": "receipt-check.txt",
+          "bytes": 1589,
+          "sha256": "a03a54e6c4686b794a99b36d0a3f955bf584101005b92d4f482c43ad1bd24d9d"
+        },
+        {
+          "path": "serial-correction.txt",
+          "bytes": 2296,
+          "sha256": "de59445589bfd8da361c09a88c478fb5e84977abbc652edfc44612a973fa9223"
+        },
+        {
+          "path": "validate.py",
+          "bytes": 2471,
+          "sha256": "302030e692f658cbcf6199c685903225710fd34712f1f3575b32c54e9821c4f7"
+        },
+        {
+          "path": "visibility.py",
+          "bytes": 5862,
+          "sha256": "24de61b5d21a039f2a087bd60657581ba74f76a1fc011af7ca17a53ceeb9b5e7"
         }
       ]
     }
