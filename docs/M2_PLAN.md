@@ -16,9 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-30).** The user accepted the
-[S45 and S51 follow-ups](#sixth-pass--removing-redundant-work) against
-`a59f4408`. Other Segment S rows remain complete.
+**Work order (2026-12-30).** Segment S is closed. S1–S53 are complete,
+including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
@@ -1430,8 +1429,8 @@ spelling checks. The other three failures have different owners.
 - **Fifth pass** closed on 2026-12-29 after
   [S41–S42](#fifth-pass--database-paths). S1–S42 are complete.
 - **Sixth pass** closed on 2026-12-30 after
-  [S43–S53](#sixth-pass--removing-redundant-work). The user then reopened
-  S45 for the native command fields and S51 for prune confirmation.
+  [S43–S53](#sixth-pass--removing-redundant-work). The S45 and S51
+  follow-ups also closed on 2026-12-30.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)). No
 mechanism was open at the previous close.
@@ -1653,32 +1652,13 @@ unchanged.
   `8a3fd454` reused one selection preview and its capacity calculation for
   [Sync](INTERFACES.md). Review, token and execution check the revision.
   Commit independently checks current authority.
-- **M2-S45 Desktop command metadata** (active, accepted 2026-12-30).
-  - **Browser metadata** (complete, 2026-12-30). `c000b83d` removed unused
-    phase and retry labels from 95 browser rows.
-  - **Native metadata** (accepted 2026-12-30). Remove
-    `retry`, `access`, `command_id` and `revision` from native `CommandSpec`
-    and retire `CommandRetry`, `CommandAccess` and `FieldRequirement`.
-    Keep validators, handlers, phase admission, work routing and response
-    policy. Command IDs and revisions stay in the wire payloads that require
-    them. Preserve receipt identity, current-state checks and deadlines.
-  - **Boundary.** Migrate production and test command constructors, installed
-    host fixtures, Plan and bridge-event performance drivers and the
-    architecture page in the same change. Update [BRIDGE](BRIDGE.md) and
-    [TESTS](TESTS.md#browser-witnesses). Remove comparisons of the retired
-    labels. Keep the independent ordered command catalog, immutable specs
-    and controls for extra, missing, reordered and wrongly routed commands.
-    If a field governs a production decision, retain it and return that
-    decision for review. Browser [retry consolidation](#browser-read-retries-after-gui-close)
-    is separate.
-  - **Gate.** Compare admission and direct or asynchronous routing before
-    and after through host composition. Exercise valid requests and reject
-    missing, mistyped and unexpected IDs and revisions before handlers run.
-    Check wrong-phase refusal, original-result observation after lost
-    mutation delivery, and read retry versus definitive refusal through
-    the real wrappers. Review the integrated change, run the serial
-    [ordinary suite](TESTS.md#4-ordinary-repository), import contracts and
-    affected [installed journeys](TESTS.md#running-installed-journeys).
+- **M2-S45 Desktop command metadata** (complete, 2026-12-30).
+  `c000b83d` removed browser phase and retry labels. `b891ef44` removed
+  the native retry, access, command ID and revision declarations. All 95
+  [commands](BRIDGE.md) retain their validators, handlers, readiness phases,
+  routing and response policies. Payload validators still enforce IDs and
+  revisions. Browser [retry consolidation](#browser-read-retries-after-gui-close)
+  remains unowned.
 - **M2-S46 Inventory and integrity path normalization** (complete, 2026-12-30).
   `7cd999ab` reused [admitted path tuples](INVENTORY.md) through binding.
   Scanner results still face an independent scope comparison. Saved work
@@ -1700,19 +1680,15 @@ unchanged.
   `c5033dd2` removed the default mirror and unread store failure flag.
   The [live table](DISPATCHER.md#session-store) supplies continuations.
   Explicit stores retain diagnostics and failed-admission cleanup.
-- **M2-S51 History prune review at commit** (active, accepted 2026-12-30).
+- **M2-S51 History prune review at commit** (complete, 2026-12-30).
   `7e0d8f5d` kept the user's review and one [writer check](HISTORY.md#pruning)
   of both dates and exact receipts under the claim. Commit notification
   carries the planned totals. Only manual confirmation can compact an
   otherwise empty selection.
-  - **Confirmation token** (accepted 2026-12-30). In one change, make
-    `review_history_prune` return the same dated token to all callers.
-    Remove `bind_dates` and the exported `dated_prune_token` from database
-    prune and update the runtime, prune, enable and History note tests and
-    [History](HISTORY.md#pruning). Preserve user token bytes, the writer
-    check and compaction rules. Verify refusal before effects for a change
-    to either date alone or a receipt alone, and acceptance for a note edit.
-    Check direct, manual and enable paths. Leave automatic batches unchanged.
+  `b0c965fb` made the database review issue the existing dated token to
+  every caller. Direct callers can no longer confirm a bare receipt digest.
+  Either cutoff or a receipt change invalidates confirmation. A note edit
+  leaves it valid.
 - **M2-S52 Development database reset** (complete, 2026-12-30).
   `6e94dbd0` removed the destructive two-file development helper. Fresh
   fixtures check both schemas and no-op reopen. Product [maintenance and migration](DATABASE.md) remain separate.
@@ -1734,6 +1710,23 @@ administrative share). All 13 import contracts held. All 35
 private desktop. Independent CLI checks matched 17 exported operations to
 commit results, rejected changed selection, replaced-ledger and replay
 tokens, and verified migration and dated pruning. No open mechanism.
+
+**Follow-up exit.** The user accepted both changes against `a59f4408`
+(`bd188c0e`). Independent reviews found no outstanding issues. The host
+comparison matched all 95 policies before and after. Two valid requests
+took the direct and asynchronous routes. Nine wrong-phase or malformed
+requests reached no handler. Browser probes checked read retry, definitive
+refusal and observation after lost mutation delivery. The CLI refused
+each changed cutoff with an unchanged empty selection and compacted only
+with the original token.
+
+At `b891ef44` the [serial suite](TESTS.md#4-ordinary-repository) passed
+12,371 tests on D: and 12 more on C: after rerunning all 18 skips.
+Five symlink privilege cases and one unreachable exFAT share remained
+skipped. Four policy cases for the retired labels left the suite and one
+payload test joined it. All 13 import contracts, 35 [installed journeys](TESTS.md#running-installed-journeys)
+and four additional installed host and transport checks passed. The
+desktop runs used private Windows desktops.
 
 ### Release
 

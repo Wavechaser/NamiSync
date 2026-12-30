@@ -23,12 +23,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
-#### Reopen S45 for native command metadata (2026-12-30)
+#### Simplify desktop command definitions and History prune confirmation (2026-12-30)
 
-[S45](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) now covers
-four native command declarations and their consumers. The
-[browser retry follow-up](docs/M2_PLAN.md#browser-read-retries-after-gui-close)
-is unowned for consideration after GUI close. Product behavior is unchanged.
+[S45 and S51](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) removed
+four unused native command labels and the separate confirmation path for
+direct History callers. Payload validators still check IDs and revisions.
+Every prune review now issues the same dated token the CLI and desktop
+already used. [Browser retry changes](docs/M2_PLAN.md#browser-read-retries-after-gui-close)
+remain unowned.
 
 #### Remove redundant work across desktop, CLI and workflows (2026-12-29 – 2026-12-30)
 

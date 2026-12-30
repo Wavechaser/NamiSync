@@ -371,13 +371,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
-[S45](docs/M2_PLAN.md#sixth-pass--removing-redundant-work) reopened for
-unused native command metadata. Browser retry behavior remains unchanged.
-
 The [sixth pass](docs/M2_PLAN.md#sixth-pass--removing-redundant-work)
 simplified desktop command handling, Sync review, verification and History
-pruning. It removed duplicate session state and overlapping tests while
-preserving review and recovery checks.
+pruning. It removed unused command labels, duplicate session state and
+overlapping tests. All History prune confirmations now bind both reviewed
+dates and the exact receipts. Browser retry behavior is unchanged.
 
 The [fifth pass](docs/M2_PLAN.md#fifth-pass--database-paths) unified
 database path handling and prevents database folders from taking the
