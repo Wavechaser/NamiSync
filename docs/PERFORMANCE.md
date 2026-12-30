@@ -324,6 +324,143 @@ directory retention and wide listings in separate processes. One sample per
 shape on a shared host with uncontrolled caches informs the choice of method
 and limits. No latency, memory or release threshold follows from these runs.
 
+### System drive and native directory listings — 2026-12-31
+
+**Method.** At `19348daa`, Windows 11 build 26300, CPython 3.15.2 x64,
+NTFS. One fresh process per tree on a live machine. Time the [Storage
+workflow](WORKFLOWS.md#disk-usage) from `_snapshot` through aggregation
+with `perf_counter`, after selecting the root, with an idle checkpoint.
+Read whole-process peak working set from GetProcessMemoryInfo, including
+startup. Keep aggregate results only. No dispatcher, desktop or file
+contents in the walks. Caches were uncontrolled. Both drive walks overlapped
+other diagnostics, including native enumeration. Do not subtract timings
+to estimate the marginal cost of Windows.
+
+Run Windows explicitly, then C: with the current exclusion, then C: with
+only that exclusion disabled. Retain the [scanner's](SCANNER.md#disk-usage-walk)
+reparse, identity and error handling. Raise the count ceiling in memory
+to 800,000 for the first two trials and two million for the last. All
+three would refuse publication at 100,001 today. Here each walk finished
+with gaps. Directory counts include the root, unreadable and skipped entries.
+
+| Tree | Seconds | Peak MiB | Directories | Unreadable | Skipped | Files | Logical bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows | 35.75 | 127.7 | 150,856 | 53 | 0 | 208,945 | 53,448,946,070 |
+| C: excluding Windows | 253.16 | 381.1 | 636,251 | 828 | 156 | 849,375 | 284,355,283,798 |
+| C: including Windows | 227.55 | 467.6 | 787,110 | 881 | 155 | 1,058,324 | 337,813,689,620 |
+
+The inclusive walk had 396 listed folders with incomplete subtrees.
+It reported 349,580,660,736 bytes used. The root table and chart in
+`StorageReview._show` took a further 90 ms (39 rows, 31 blocks). Both
+live review samples here used descending size instead of the default name order.
+The separate Windows scan and its subtree here agreed on counts and bytes.
+
+Time `_storage_guard` including nested `_directory_identity` calls.
+Separate probes of earlier components below the root from the current
+directory and the two root checks. These nested wall times include
+Python path conversion and instrumentation. They cannot all be removed
+by changing the listing API.
+
+| Tree | Guard seconds | Ancestor calls | Ancestor seconds | Current directory seconds | Max depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows | 14.76 | 547,647 | 8.40 | 5.03 | 13 |
+| C: excluding Windows | 137.75 | 6,653,045 | 102.51 | 23.47 | 174 |
+| C: including Windows | 145.14 | 7,351,567 | 113.89 | 18.12 | 174 |
+
+**Repeated paths.** On F: call the real visiting guard for 1,024 siblings
+below 14 shared ancestors. Warm A, then ABBAAB. A took 240.7, 241.0,
+264.6 ms. B memoized only `to_extended_length_path` within each run
+(64 entries, 14,322 hits, 1,038 misses) and took 135.0, 93.6, 96.6 ms.
+Every identity was freshly probed and all results matched. With the cache
+warm, replacing an ancestor with a new folder at the old path still
+failed the identity check. This isolates unusually high prefix reuse.
+
+**Wide tree.** Feed the production fold one million synthetic directory
+records with distinct identities, all but the root its direct children.
+Use 32-digit names from index × 811 modulo one million, one file per
+child of 4,096 + (index modulo 8,192) bytes. Simulate a limited listing
+with all snapshot children and no live files. The process peaked at
+615.1 MiB through aggregation, 745.3 MiB on first descending size display
+and 859.0 MiB after repeating the sort in `StorageReview._show` (2.31 and
+2.65 s). No native walk or renderer. This exposes a separate cost of
+retaining every child in [limited listings](WORKFLOWS.md#disk-usage).
+
+**Listing comparison.** On WinSxS alone, enumerate the 31,310 immediate
+entries including 31,308 directories. Count directories and sum EOF.
+Compare A, the current non-following scandir stat, with Python ctypes
+adapters for [B, FileIdBothDirectoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_both_dir_info)
+and [E, FileIdExtdDirectoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_extd_dir_info).
+Use a shared 64 KiB buffer per process, skip dot entries and decode names.
+In EBA ABE BAE order, milliseconds were A 64.6/62.9/65.1, B 79.9/70.6/73.0,
+E 51.3/56.2/51.3. All totals agreed. This measures one wide listing,
+excluding descendant checks. E also supplies reparse tags and 128-bit IDs.
+
+On F: repeat the [file fixtures](#size-observations--2026-12-27) twice.
+Read B then E, then FileStandardInfo. Both listings matched the handle's
+allocation for NTFS compression (65,536 of 1,048,576 bytes), a flushed
+and read-back sparse file (65,536 of 67,108,864) and one byte (8).
+Two exceptions reproduced both times.
+
+- For WOF XPRESS4K both reported zero for a 1 MiB file with ordinary
+  archive attributes. The handle and GetCompressedFileSizeW returned
+  69,632 bytes. On repetition WofIsExternalFile confirmed provider 2
+  and a fresh extended listing still returned zero.
+- After appending one byte through one of two hard links, both names
+  had the same ID. The other name still listed 1,048,576 allocated bytes
+  against 1,052,672 by handle. [Link metadata can lag](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions).
+
+**Allocation survey.** Substitute E for the Storage directory iterator,
+retaining all ancestor probes. Count non-reparse file names before product
+name validation. For comparison keep the first EOF and allocation per ID
+within one volume in a temporary Python dictionary. This estimates repeated
+charges, without assigning ownership of shared files. The probe also
+tracked whether a name was under Windows. Peaks include this extra state.
+
+| Tree | Seconds | Peak MiB | Names | Distinct IDs | Allocation by name | Allocation by ID |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows | 33.36 | 155.7 | 208,945 | 147,121 | 53,431,813,512 | 41,193,143,912 |
+| C: including Windows | 244.12 | 649.6 | 1,058,188 | 985,747 | 335,551,020,544 | 313,515,208,608 |
+
+The Windows walk matched the original census. Its WinSxS table and
+chart took 315 ms. The drive census matched the original directory and
+file counts and reported 337,813,770,753 logical bytes. The raw stream
+also included 140 reparse files and four more names than the census
+accepted. Of 72,441 additional names for IDs already seen on the drive,
+1,479 crossed the Windows boundary from their first name and 24 disagreed
+on size or allocation. Counting by name added 20.52 GiB. The 2,324 compressed names
+listed 1,047,995,757 logical and 482,984,240 allocated bytes. The 28 sparse
+names listed 599,887,477 and 600,637,440 respectively.
+
+**Combined trial.** Repeat the extended drive survey later with a
+256-entry spelling cache and one narrow exception. For nonempty files
+reporting zero allocation, exclude reparse, offline, recall, compressed
+and sparse entries from the exception. Open the rest for attributes
+only with open-reparse-point and no-recall flags. Recheck attributes,
+file ID and EOF before using FileStandardInfo allocation. The probe
+assumed one volume. A production comparison must also match the
+[volume identity](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info).
+
+The walk took 173.36 s and peaked at 661.0 MiB for 787,114 directories
+and 1,058,318 accepted file names. The earlier native survey overlapped
+another walk and the live population changed. This is a feasibility
+sample, not an isolated speedup. Including the subsequent root reread,
+the cache had 7,648,261 hits and 1,281,177 misses. All 3,928 exception
+checks found positive allocation, totaling 844,881,920 bytes by name
+in 514 ms. Their cause was not established. The walk alone measured
+336,397,672,024 bytes by ordinary name and 313,657,036,792 bytes by
+first ID against 349,585,747,968 bytes used. The difference from used
+space includes unknown contributions beyond the file data measured.
+Neither allocation nor the difference measures reclaimable space.
+
+The drive's 155 skipped directories comprised 153 mount-point tags and
+two symbolic links. No cloud directory tag was observed in the traversed
+tree. There was no live OneDrive traversal or hydration test. Windows can
+[request directory population](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_population_policy_primary)
+during enumeration. A future test needs a real provider and independent
+[local data measurements](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderinfo)
+for online-only, partly resident and local files. Neither the folder's
+name nor a file's logical size establishes residency.
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:

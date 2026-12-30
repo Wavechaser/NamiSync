@@ -1744,6 +1744,15 @@ Deferred work that fits no row, under
 [SCOPE](procedures/SCOPE.md#deferred-work). Defects verified in the source are open
 entries in [BUGS](BUGS.md) instead.
 
+- **Storage coverage and size on disk** (2026-12-31, unowned).
+  [System drive diagnostics](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
+  exceeded the folder limit even without Windows. Consider treating Windows
+  as an ordinary child alongside a larger bounded census. Prefer one walk
+  with logical sizes and reliable local allocation where available. Resolve
+  shared hard links and memory cost before changing the chart. Admit cloud
+  folders only with safe traversal and meaningful local accounting. Keep
+  partial, unreadable and deliberately skipped coverage distinct.
+
 - **Browse input observations** (2026-12-27, unclassified). An invalid
   replacement can cancel a scan before the replacement is refused.
   Both Browse cards give a generic refusal for pasted paths with quotes.

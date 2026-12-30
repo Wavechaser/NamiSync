@@ -5,25 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Gallery feedback previews — 2026-12-30, against `66392137`
+## Storage investigation — 2026-12-31, against `19348daa`
 
-**Current state** — The [gallery](TOOLS.md#editable-gui-launcher) previews
-a grouped mismatch toast, one flash and three seconds of progress.
-Production [G29 and G30](M2_PLAN.md#background-task-feedback) are unchanged.
+**Current state** — [System drive diagnostics](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
+covered Windows, the drive with and without Windows, guard costs, memory
+and file allocation. The [design question](M2_PLAN.md#unowned) is unowned.
+No product, test, gate or coverage policy changed.
 
-**Verified** — 5,590 ordinary interfaces tests, 35 private-desktop checks
-and 46 other headed checks passed. Five frame checks initially lost
-foreground to another dialog. All 18 frame tests passed after focusing
-the owned test window with UI Automation. The editable gallery accepted
-all three button presses, minimized and removed its temporary registration
-on exit. Independent diff and integrated reviews passed.
+**Verified** — The diagnostic walks finished with gaps after raising the
+limit in the probe. Both native formats exposed stale hard-link sizes
+and zero allocation on a confirmed WOF fixture. Checked links, the
+register and the diff.
 
-**Next** — The user is considering task identification and separate
+**Next** — Decide Storage scope before implementing changes. The user
+is also considering task identification and separate
 notifications for linked Sync and Verify. Keep the current single
 notification until a decision. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
 and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — Windows accepted the sample toast. Its appearance
-and the taskbar effects had no visual witness in this pass. No frozen build.
+**Not verified** — No live cloud traversal, other filesystem, GUI or
+release run for this study. The gallery toast and taskbar appearance
+still have no visual witness.

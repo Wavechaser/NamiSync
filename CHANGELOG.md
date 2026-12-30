@@ -48,6 +48,13 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Measure system drive coverage and native directory listings (2026-12-31)
+
+The [Storage study](docs/PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
+measured Windows and drive scans, repeated ancestor checks, wide listings
+and allocation by file identity. The existing folder limit and scanning
+policy remain in force.
+
 #### Keep reviews and retries on the intended work (2026-12-30)
 
 [O29 and O30](docs/M2_PLAN.md#m2-sibling-review) keep Forget and Purge
