@@ -52,8 +52,9 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 The [Storage study](docs/PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
 measured Windows and drive scans, repeated ancestor checks, wide listings
-and allocation by file identity. The existing folder limit and scanning
-policy remain in force.
+and allocation by file identity. A [single-open trial](docs/PERFORMANCE.md#opening-storage-directories-once--2026-12-31)
+found a tradeoff in which folder replacements the scanner detects.
+The existing folder limit and scanning policy remain in force.
 
 #### Keep reviews and retries on the intended work (2026-12-30)
 

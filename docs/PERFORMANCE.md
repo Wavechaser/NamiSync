@@ -461,6 +461,42 @@ during enumeration. A future test needs a real provider and independent
 for online-only, partly resident and local files. Neither the folder's
 name nor a file's logical size establishes residency.
 
+### Opening Storage directories once — 2026-12-31
+
+At `f95df7a8` on the same host and interpreter, create 512 sibling
+directories with one empty file each on F: NTFS, under 0, 12 or 40
+common ancestors below the selected root. Precompute paths, chains
+and expected volume and child IDs from the parent's handle and extended
+listing. Warm A. Time opening and listing all siblings with
+`perf_counter`, in ABC BCA CAB order, idle checkpoint. Diagnostic
+producer SHA-256 prefix `784DA85E50B4EB8C`.
+
+- A used the [visiting guard and listing](SCANNER.md#disk-usage-walk).
+  B added a fresh 256-entry cache of extended path spellings per run.
+- C used one [NtOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntopenfile)
+  per absolute directory path with [OBJ_DONT_REPARSE](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes).
+  Check attributes and volume and file IDs on the returned handle before
+  enumerating that same handle with FileIdExtdDirectoryInfo.
+
+| Common ancestors | A, ms | B, ms | C, ms |
+| --- | --- | --- | --- |
+| 0 | 32.91 / 33.10 / 33.15 | 31.45 / 28.60 / 28.27 | 27.76 / 25.70 / 25.21 |
+| 12 | 138.73 / 127.39 / 128.55 | 65.72 / 66.98 / 62.13 | 27.31 / 26.73 / 29.83 |
+| 40 | 515.97 / 478.59 / 492.64 | 156.79 / 169.48 / 157.54 | 28.42 / 27.79 / 27.61 |
+
+All child file names matched. C decoded names and IDs only. It omitted
+product entry validation, classification and cancellation. No full walk,
+aggregation, mounted root, cloud or other filesystem was tested here.
+
+At depth 12, both A's guard and C refused a junction to the original
+tree at either the parent or the child. Both refused a different
+parent with a different child. A rejected a different ordinary parent
+with the original child moved back to its original path. C accepted
+that child. Replacing only the child with a new ordinary directory
+reversed those outcomes. A learns the child's identity on the visit.
+C compares it with the parent listing. Replacing the guard would change
+the [descendant identity policy](SCANNER.md#disk-usage-walk).
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:

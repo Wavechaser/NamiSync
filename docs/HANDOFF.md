@@ -5,17 +5,17 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Storage investigation — 2026-12-31, against `19348daa`
+## Storage directory checks — 2026-12-31, against `f95df7a8`
 
-**Current state** — [System drive diagnostics](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
-covered Windows, the drive with and without Windows, guard costs, memory
-and file allocation. The [design question](M2_PLAN.md#unowned) is unowned.
-No product, test, gate or coverage policy changed.
+**Current state** — A [directory opening trial](PERFORMANCE.md#opening-storage-directories-once--2026-12-31)
+followed the system drive study. Checking the opened child's identity
+instead of each ancestor changed which replacements were detected.
+The [Storage proposal](M2_PLAN.md#unowned) remains unowned. No product,
+test or policy changes.
 
-**Verified** — The diagnostic walks finished with gaps after raising the
-limit in the probe. Both native formats exposed stale hard-link sizes
-and zero allocation on a confirmed WOF fixture. Checked links, the
-register and the diff.
+**Verified** — Compared directory listings at three depths and exercised
+parent and child replacement with ordinary folders and junctions.
+Checked links and the diff.
 
 **Next** — Decide Storage scope before implementing changes. The user
 is also considering task identification and separate
@@ -25,6 +25,6 @@ and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — No live cloud traversal, other filesystem, GUI or
-release run for this study. The gallery toast and taskbar appearance
+**Not verified** — No full-drive single-open walk, live cloud traversal,
+GUI or release run. The gallery toast and taskbar appearance
 still have no visual witness.
