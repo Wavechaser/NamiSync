@@ -3227,6 +3227,7 @@ def _gallery_scenario(scenario: str) -> str:
 
 
 def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
+    from _gallery_feedback import GalleryFeedback
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
@@ -3243,6 +3244,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     a1_keyboard_scheduler: dict[str, object] = {}
     minimum_window_scheduler: dict[str, object] = {}
     minimum_window_status = _MinimumWindowStatus()
+    feedback = GalleryFeedback(arguments.data_dir)
 
     def create_seeded_ui_state(path: Path):
         return _seeded_ui_state_owner(path, arguments.mode, recorder)
@@ -3299,6 +3301,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             return minimum_window_status.read_diagnostic()
 
         return {
+            "test_gallery_feedback": feedback.command(),
             "test_report": _test_report_spec(
                 recorder,
                 schedule,
@@ -3357,6 +3360,8 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                         raise RuntimeError(
                             "component gallery UI dispatch did not reach the UI thread"
                         )
+                    feedback.window = window
+                    feedback.hwnd = native.Handle.ToInt64()
                     _install_minimum_window_scheduler(
                         window=window,
                         native=native,
@@ -3428,8 +3433,10 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             native.BeginInvoke(injection_start)
 
         window.events.loaded += inject_after_load
+        window.events.closed += feedback.stopping.set
 
     with ExitStack() as stack:
+        stack.callback(feedback.close)
         stack.enter_context(
             headed_command_extension(
                 host,

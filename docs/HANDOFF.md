@@ -5,28 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Taskbar and completion notifications — 2026-12-30, against `791bd01f`
+## Gallery feedback previews — 2026-12-30, against `66392137`
 
-**Current state** — [G29 and G30](M2_PLAN.md#background-task-feedback)
-are complete on local `milestone2`. G30 was rebuilt from the reviewed
-snapshot with the user's quieter flash rule. Ordinary completions can
-still produce selected banners. No push.
+**Current state** — The [gallery](TOOLS.md#editable-gui-launcher) previews
+a grouped mismatch toast, one flash and three seconds of progress.
+Production [G29 and G30](M2_PLAN.md#background-task-feedback) are unchanged.
 
-**Verified** — 12,479 ordinary passes including 12 short-name retries,
-13 import contracts, independent diff and integrated reviews. Installed
-taskbar, banner and data-root isolation checks passed. The user saw
-the linked Sync notification after automatic verification and confirmed
-the other manual checks before requesting the flash change.
+**Verified** — 5,590 ordinary interfaces tests, 35 private-desktop checks
+and 46 other headed checks passed. Five frame checks initially lost
+foreground to another dialog. All 18 frame tests passed after focusing
+the owned test window with UI Automation. The editable gallery accepted
+all three button presses, minimized and removed its temporary registration
+on exit. Independent diff and integrated reviews passed.
 
-**Next** — Linked Sync and Verify still give one final notification.
-The user requested discussion of a second notification. No new option
-was approved. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close),
-[BUG-0540](BUGS.md#bug-0540) and hardware work remain with their owners.
+**Next** — The user is considering task identification and separate
+notifications for linked Sync and Verify. Keep the current single
+notification until a decision. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
+and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
-**In flight** — None. The disposable G30 branch was removed after comparison.
-See [workspace holds](M2_PLAN.md#workspace-holds).
+**In flight** — None.
 
-**Not verified** — The synthetic two-run mismatch banner was accepted
-by Windows without a visual witness. The new flash rule was checked
-through native calls. Five link-privilege cases and one admin-share
-case skipped. Installed checks used wheels. No frozen release build.
+**Not verified** — Windows accepted the sample toast. Its appearance
+and the taskbar effects had no visual witness in this pass. No frozen build.

@@ -3636,7 +3636,7 @@ def _run_gallery_mode(
     assert result["production_command_names"] == list(SORTED_COMMAND_NAMES)
     assert result["combined_mapping_type"] == "mappingproxy"
     assert result["combined_command_names"] == sorted(
-        [*result["production_command_names"], "test_report"]
+        [*result["production_command_names"], "test_report", "test_gallery_feedback"]
     )
     expected_theme = component_gallery_child._EXPECTED_THEME[mode]
     assert result["seeded_cosmetic"] == {

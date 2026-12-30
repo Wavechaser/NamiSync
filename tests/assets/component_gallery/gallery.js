@@ -704,6 +704,44 @@ window.addEventListener("unhandledrejection", (event) => {
     return button;
   });
 
+  const feedbackActions = document.createElement("div");
+  Object.assign(feedbackActions.style, {
+    display: "flex", flexWrap: "wrap", alignItems: "center",
+    gap: "var(--space-3)", paddingBlockStart: "var(--space-3)",
+  });
+  const feedbackStatus = document.createElement("span");
+  feedbackStatus.setAttribute("role", "status");
+  renderText(feedbackStatus, "Windows previews. No tasks will run.");
+  const feedbackButtons = [
+    ["toast", "Show test toast", "Sending test toast…", "Test toast sent to Windows."],
+    ["flash", "Minimize and flash taskbar", "Flashing taskbar…", "Flash preview finished."],
+    ["progress", "Show taskbar progress", "Showing progress for 3 seconds…", "Progress cleared."],
+  ].map(([action, label, pending, done]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "nami-button nami-button--secondary";
+    button.disabled = true;
+    renderText(button, label);
+    button.addEventListener("click", async () => {
+      for (const control of feedbackButtons) control.disabled = true;
+      renderText(feedbackStatus, pending);
+      try {
+        await dispatchInteractive("test_gallery_feedback", Object.freeze({ action }), validAccepted);
+        renderText(feedbackStatus, done);
+      } catch {
+        renderText(feedbackStatus, action === "toast"
+          ? "Toast unavailable. Check Windows notification settings."
+          : "Taskbar preview unavailable.");
+      } finally {
+        for (const control of feedbackButtons) control.disabled = false;
+        if (document.activeElement === document.body) button.focus({ preventScroll: true });
+      }
+    });
+    return button;
+  });
+  feedbackActions.append(...feedbackButtons, feedbackStatus);
+  galleryTop.append(feedbackActions);
+
   const galleryRail = createTaskRail({
     onCreate() {},
     onSelect() {},
@@ -3884,7 +3922,8 @@ window.addEventListener("unhandledrejection", (event) => {
     }
     const contentTop = Math.min(galleryRail.element.getBoundingClientRect().top,
       planSection.getBoundingClientRect().top);
-    const actions = [themeField, previewButton, previewResult, stopAllButton, ...aboutButtons];
+    const actions = [themeField, previewButton, previewResult, stopAllButton, closeButton,
+      ...aboutButtons, ...feedbackButtons, feedbackStatus];
     const boxes = actions.map((node) => node.getBoundingClientRect());
     for (const [index, box] of boxes.entries()) {
       if (box.width <= 0 || box.height <= 0 || box.left < 0
@@ -4994,6 +5033,7 @@ window.addEventListener("unhandledrejection", (event) => {
     validAccepted,
   );
   gallerySettled = true;
+  for (const control of feedbackButtons) control.disabled = false;
   if (galleryWatchdog !== null) clearTimeout(galleryWatchdog);
   renderText(status, `Gallery ${mode} complete`);
 

@@ -547,6 +547,16 @@ arguments, the production `Local\NamiSync.Desktop` mutex and `NamiSync` title
 (used by the frozen release and every data root other than the development root),
 and packaged assets remain unchanged.
 
+Once the gallery reports completion, **Show test toast** sends a sample
+two-run checksum mismatch through Windows, even if app banners are off.
+Windows can still suppress the banner. The gallery uses a temporary
+notification identity and clears its own history and registration on
+normal exit. **Minimize and flash taskbar** minimizes just the gallery
+and requests one flash. Restore it from the taskbar. **Show taskbar
+progress** runs for three seconds and clears automatically. When Windows
+groups NamiSync windows, look for both effects on the shared icon. These
+previews start no tasks and leave the app's notification choices unchanged.
+
 The shell keeps the ordinary Ready label hidden. Only smoke-test invocations
 explicitly pass the helper's `--expose-ready-status` switch for their UI Automation
 witness; `tools/desktop/gui.ps1` does not opt in to this test presentation override.

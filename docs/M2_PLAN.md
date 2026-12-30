@@ -1091,7 +1091,10 @@ Keep Windows calls off the task and exit paths. The
   exercised Settings, native delivery, disposable key removal and data-root
   isolation. The user confirmed a linked Sync banner at the end of Verify
   and requested integration as built. The synthetic two-run banner was
-  accepted by Windows but was not visually witnessed.
+  accepted by Windows but was not visually witnessed. The [component
+  gallery](TOOLS.md#editable-gui-launcher) now offers manual previews of that sample, taskbar
+  flash and progress. Task identification and separate linked-phase
+  notifications remain undecided.
 
 ### Segment O — Optimization
 

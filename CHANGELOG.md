@@ -419,6 +419,10 @@ Checksum mismatches remain visible in grouped results. Notifications
 start off. Turning off removes the per-user registration. Removing the
 portable app while enabled leaves that registration behind.
 
+The component gallery can send a labeled sample of the grouped mismatch
+banner, minimize and flash its own taskbar button, or show three seconds
+of progress without starting a task.
+
 #### Plan background task feedback (2026-12-29)
 
 [G29 and G30](docs/M2_PLAN.md#background-task-feedback) propose taskbar
