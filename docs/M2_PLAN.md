@@ -25,7 +25,7 @@ The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G28](#segment-g--gui-polish)
-are complete. [G29](#background-task-feedback) shipped and G30 is active. Release remains
+and [G29–G30](#background-task-feedback) are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1076,53 +1076,22 @@ Keep Windows calls off the task and exit paths. The
   The [taskbar](DESKTOP_UI.md#taskbar) follows one running task, shows
   activity for several, and distinguishes pause and background errors.
   Returning clears attention. Reopened results, waits and saved holds
-  stay silent. Independent review, installed task journeys and native calls
-  on a minimized window passed. Explorer's painted colors and flash
-  visibility remain for a visual check.
-- **M2-G30 Completion notifications** (accepted 2026-12-30, implemented,
-  awaiting visible banner verification on `codex/wip-20261230-1315-g30`).
-  The installed Settings, native delivery and test key removal checks
-  passed. Windows accepted the banner but automation could not see the
-  shell surface. Confirm the two-run mismatch banner with the user before
-  closure. Repeat the installed data-root isolation check once the
-  development instance is closed. No click handler because activation
-  callbacks would complicate shutdown.
-  Rechecked the host after G29. The desktop owns a per-user registration
-  and a separate local run selection. Two Settings commands read state
-  and change one choice at a time. Challenge registration conflicts,
-  unreadable selections, late receipts and pending alerts on opt-out.
-  Scope adds local desktop preferences, native registration and delivery,
-  Settings assets and their command adapters, Bridge and Features docs,
-  and portable removal guidance. Exercise an isolated identity in the
-  installed package. Keep shell tests independent of production preferences.
-  Add an opt-in **Completion notifications** switch in Settings, off by
-  default. Offer one saved set of run types under it. Start with Sync
-  execution, Baseline, Verify and Rebaseline selected. Plan, Inventory scan,
-  Compare and Storage scan are individually selectable and initially clear.
-  Automatic post-copy verification belongs to the one Sync result. A later
-  Verify is its own run. If filtering requires new tracking in workflows or
-  persisted run formats, keep just the switch and the four default types.
-  - **Delivery.** Only include selected runs that finished while the window
-    was in the background. Apply G29's grouping rule after filtering and
-    send one notification per group. Keep bounded
-    counts, including failures, cancellations and incomplete results. Call
-    out checksum mismatches even in a mixed group. Omit paths. Suppress
-    pending alerts on return, opt-out or exit. Reopening tasks, reconnecting
-    observers and switching tabs never replay an alert.
-  - **Windows.** Follow the [registration decision](#specified-ride-alongs).
-    Check the packaged delivery route early. On click, try to bring the
-    running window forward using existing activation. Ship without click
-    handling if it would require a new activation service or complicate
-    shutdown. No launch after exit, task commands, live toast updates or
-    CLI control in scope.
-  - **Gate.** Check Settings persistence, type filtering before grouping,
-    overlapping finishes, mismatches, focus races, disabled notifications,
-    registration failure and cleanup. Verify a visible Windows banner from
-    the packaged app with an isolated test identity and confirm removal of
-    its registration. API success alone was inconclusive in
-    [A2](../evidence/EV-0040/notify/REPORT.md). Check activation if retained.
-    Report failed preference or registration changes truthfully. Stop for
-    review if delivery requires elevation or permanent installation.
+  stay silent. The user confirmed the visible taskbar behavior and then
+  narrowed flashing to failures, refusals, partial failures and checksum
+  mismatches. Installed checks confirmed quiet success and grouped errors.
+- **M2-G30 Completion notifications** (complete, 2026-12-30, `791bd01f`).
+  [Settings](DESKTOP_UI.md#shell-layout-and-settings) enables optional
+  Windows banners with eight saved run types. Selected background finishes
+  share one path-free summary with explicit checksum mismatches. Automatic
+  verification stays part of Sync. Returning, disabling or exiting cancels
+  pending alerts. No click callback because it would complicate shutdown.
+  See [registration](#specified-ride-alongs) and [host ownership](INTERFACES.md#launch-and-installation).
+
+  Independent diff and integrated reviews passed. The installed checks
+  exercised Settings, native delivery, disposable key removal and data-root
+  isolation. The user confirmed a linked Sync banner at the end of Verify
+  and requested integration as built. The synthetic two-run banner was
+  accepted by Windows but was not visually witnessed.
 
 ### Segment O — Optimization
 
@@ -2188,8 +2157,8 @@ each recovery situation are in
     While off, NamiSync writes nothing to the registry. Removing the
     portable app while enabled leaves the key behind, an accepted limitation
     to mention in release notes. A CLI equivalent remains optional later.
-    Delivery updates [INTERFACES](INTERFACES.md)' statement that launch needs
-    no registry installation, and FEATURES' Completion Notification.
+    [INTERFACES](INTERFACES.md#launch-and-installation) covers per-user
+    registration and the separate run choices under each data root.
 - **Native Fluent overlay scrollbars**
   ([EV-0055](../evidence/EV-0055/README.md); pywebview 6.2.1, runtime
   158.0.4370.61).
