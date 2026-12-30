@@ -234,12 +234,22 @@ class _NullAuditObserver:
         pass
 
 
+@dataclass(slots=True)
+class AuditCutoff:
+    deadline: float = float("inf")
+
+    def wait_slice(self, deadline: float) -> float:
+        # A confirmed exit can shorten an offer or flush already in progress.
+        return min(0.1, max(0.0, min(deadline, self.deadline) - monotonic()))
+
+
 class _AuditPump:
     def __init__(
         self,
         observer: AuditObserver | None,
         capacity: int,
         flush_interval: float,
+        exit_audit: AuditCutoff,
     ) -> None:
         if capacity < 1:
             raise ValueError("audit capacity must be positive")
@@ -250,6 +260,7 @@ class _AuditPump:
             maxsize=capacity
         )
         self._flush_interval = flush_interval
+        self._exit_audit = exit_audit
         self._degraded = Event()
         self._prefix_broken = Event()
         self._closed = Event()
@@ -312,13 +323,13 @@ class _AuditPump:
             if full:
                 self._break_prefix()
             return RecordingStatus.DEGRADED
-        remaining = deadline - monotonic()
-        if remaining > 0 and command.complete.wait(remaining):
-            return (
-                RecordingStatus.OK
-                if command.succeeded and not self.degraded
-                else RecordingStatus.DEGRADED
-            )
+        while remaining := self._exit_audit.wait_slice(deadline):
+            if command.complete.wait(remaining):
+                return (
+                    RecordingStatus.OK
+                    if command.succeeded and not self.degraded
+                    else RecordingStatus.DEGRADED
+                )
         self._break_prefix()
         return RecordingStatus.DEGRADED
 
@@ -351,11 +362,22 @@ class _AuditPump:
                 return False, False
             self._active_submissions += 1
         try:
+            # Finalization ownership and cleanup have their own deadlines.
+            limited = isinstance(command, (Envelope, _Flush)) and timeout > 0
             try:
-                self._queue.put(command, timeout=timeout)
+                self._queue.put(command, timeout=0 if limited else timeout)
+                return True, False
             except Full:
-                return False, True
-            return True, False
+                if not limited:
+                    return False, True
+            deadline = monotonic() + timeout
+            while remaining := self._exit_audit.wait_slice(deadline):
+                try:
+                    self._queue.put(command, timeout=remaining)
+                    return True, False
+                except Full:
+                    continue
+            return False, True
         finally:
             with self._submission_condition:
                 self._active_submissions -= 1
@@ -517,6 +539,7 @@ class EventHub:
         audit_timeout: float,
         audit_offer_timeout: float,
         audit_flush_interval: float = 1.0,
+        exit_audit: AuditCutoff | None = None,
         last_sequence: int = 0,
         degraded: bool = False,
     ) -> None:
@@ -544,7 +567,9 @@ class EventHub:
         self._lock = Lock()
         self._subscriptions_closed = False
         self._detached = Event()
-        self._audit = _AuditPump(observer, audit_capacity, audit_flush_interval)
+        self._audit = _AuditPump(
+            observer, audit_capacity, audit_flush_interval, exit_audit or AuditCutoff()
+        )
         if degraded:
             self._audit._degraded.set()
 

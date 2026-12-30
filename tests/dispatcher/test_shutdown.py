@@ -93,6 +93,55 @@ def test_exit_pauses_before_a_late_admission_and_holds_it_until_stay(queued) -> 
         assert dispatcher.shutdown(HANG_GUARD).complete
 
 
+def test_confirmed_exit_cuts_short_an_existing_pause_and_shares_the_deadline() -> None:
+    running = {b"first": Event(), b"second": Event()}
+    flushing, release = Event(), Event()
+    saved = {}
+
+    class Blocked:
+        def on_event(self, envelope):
+            return RecordingStatus.OK
+
+        def flush(self):
+            flushing.set()
+            assert release.wait(HANG_GUARD)
+
+        def finalize(self, result):
+            return result.audit
+
+        def close(self):
+            pass
+
+    def save(record, items, gap):
+        saved[record.session_id] = gap
+        return True
+
+    dispatcher = Dispatcher(
+        {"work": registration(lambda key: checkpoint_loop(running[key]), supports_pause=True)},
+        audit_observer_factory=lambda _: Blocked(), audit_flush_interval=30, audit_timeout=10,
+    )
+    dispatcher.bind_queue(lambda *_: None, save_pause=save)
+    try:
+        first, second = [dispatcher.submit("work", key) for key in running]
+        assert all(ready.wait(HANG_GUARD) for ready in running.values())
+        assert dispatcher.pause(first).accepted and flushing.wait(HANG_GUARD)
+        assert not saved
+        # The first pause owns its publication lock. The second cannot even
+        # be requested until the first is saved. Neither gets a fresh budget.
+        dispatcher.limit_exit_audit(monotonic())
+        dispatcher.limit_exit_audit(monotonic() + 10)
+        with ThreadPoolExecutor(1) as pool:
+            try:
+                summary = pool.submit(dispatcher.prepare_exit).result(timeout=2)
+                assert summary.paused == 2 and not summary.unsaved
+                assert saved == {first: True, second: True}
+            finally:
+                release.set()
+    finally:
+        release.set()
+        assert dispatcher.shutdown(HANG_GUARD).complete
+
+
 def test_exit_counts_a_prior_stop_and_waits_for_only_the_pause_save() -> None:
     running, canceling, saving, release_save, release_stop = (Event() for _ in range(5))
 

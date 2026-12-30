@@ -65,6 +65,7 @@ from namisync.dispatcher.custody import (
     default_lock_provider,
 )
 from namisync.dispatcher.event_bus import (
+    AuditCutoff,
     EventHub,
     EventHubCloseStatus,
     EventStream,
@@ -300,6 +301,7 @@ class Dispatcher:
         self._audit_timeout = audit_timeout
         self._audit_offer_timeout = audit_offer_timeout
         self._audit_flush_interval = audit_flush_interval
+        self._exit_audit = AuditCutoff()
 
         self._condition = Condition()
         self._records: dict[SessionId, SessionRecord] = {}
@@ -412,6 +414,10 @@ class Dispatcher:
                 self._item_events[key] = events
                 self._records[key] = restored
                 self._unopened.remove(key)
+
+    def limit_exit_audit(self, deadline: float) -> None:
+        """One irreversible cutoff shared by existing and in-flight admissions."""
+        self._exit_audit.deadline = min(self._exit_audit.deadline, deadline)
 
     def prepare_exit(self) -> ExitSummary:
         """Fence starts and pause now, then account for any admission in flight."""
@@ -708,6 +714,7 @@ class Dispatcher:
                 audit_timeout=self._audit_timeout,
                 audit_offer_timeout=self._audit_offer_timeout,
                 audit_flush_interval=self._audit_flush_interval,
+                exit_audit=self._exit_audit,
             )
         except ValueError:
             # A capacity or interval this dispatcher was configured with was

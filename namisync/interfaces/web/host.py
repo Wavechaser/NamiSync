@@ -46,6 +46,7 @@ _WM_CLOSE = 0x0010
 _ACTIVATION_WAIT_SECONDS = 2.0
 _ACTIVATION_POLL_SECONDS = 0.1
 _SESSION_END_GRACE = 3.0
+_SESSION_END_AUDIT_SECONDS = 1.0
 _BATCH_REVIEW_SECONDS = 2.0
 _MAX_BATCH_PAIRS = 48
 _INSTANCE_BUSY_MESSAGE = (
@@ -1059,7 +1060,10 @@ class _DesktopCloseController:
 
     def _end_session(self) -> None:
         """WM_ENDSESSION(TRUE). Windows owns termination when this returns."""
+        started = time.monotonic()
         self._ending.set()
+        # An ordinary close may already own _preparing and be waiting on History.
+        self._service.limit_exit_audit(started + _SESSION_END_AUDIT_SECONDS)
 
         def pause() -> None:
             with self._preparing:
@@ -1073,7 +1077,7 @@ class _DesktopCloseController:
 
         if not self._prepared.is_set():
             Thread(target=pause, daemon=True, name="namisync-session-end").start()
-            self._prepared.wait(_SESSION_END_GRACE)
+            self._prepared.wait(max(0.0, started + _SESSION_END_GRACE - time.monotonic()))
 
     def _review_exit(self) -> bool:
         self._review += 1

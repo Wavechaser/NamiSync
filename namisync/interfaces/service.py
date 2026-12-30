@@ -687,6 +687,10 @@ class NamiSyncService:
         self._recovery.tasks = tuple(item.saved for item in tasks)
         return tuple(tasks)
 
+    def limit_exit_audit(self, deadline: float) -> None:
+        """Reserve recovery time when Windows confirms session end."""
+        self._dispatcher.limit_exit_audit(deadline)
+
     def prepare_desktop_exit(self) -> DesktopExit:
         """Pause before the decision, without closing maintenance or observers."""
         return self._dispatcher.prepare_exit()

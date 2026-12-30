@@ -1621,8 +1621,13 @@ died there is no line, and a page reloaded meanwhile shows its own
 **Windows sign-out and shutdown.** A window subclass independent of
 the optional caption answers [WM_QUERYENDSESSION](https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-queryendsession)
 immediately with TRUE. A canceled [WM_ENDSESSION](https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession)
-changes nothing. A confirmed end suppresses new dialogs and gives the
-same pause preparation up to three seconds on a worker. It requires no
+changes nothing. A confirmed end suppresses new dialogs and gives pause
+preparation up to three seconds on a worker. At confirmation the host
+immediately limits [History waits](DISPATCHER.md#history-at-session-end)
+to the first second of that interval across all tasks, including a
+pause already in progress. This leaves time to save recovery with an
+explicit audit gap if History has yet to confirm. Ordinary Pause and
+window close keep the usual retry policy. The host requires no
 renderer, maintenance completion or window destruction before returning
 to Windows. Windows owns process termination. A failed hook installation
 is logged and leaves the native framework's closing behavior in place.

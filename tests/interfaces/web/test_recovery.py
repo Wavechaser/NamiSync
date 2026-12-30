@@ -7,12 +7,15 @@ from unittest.mock import patch as mock_patch
 from dataclasses import replace
 import sqlite3
 from threading import Event
+from time import monotonic
 
 import pytest
 
 from _child_process import Child, run_child
 from _db_fixtures import replace_ledger_instance
+from namisync.core.events import StateChanged
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
+from namisync.db.history import HistoryObserver
 from namisync.db.recovery import DesktopRecovery, saved_work_blocks
 from namisync.interfaces.service import DesktopExit, NamiSyncService
 from namisync.interfaces.task_port import TaskAdmissionBusyError, TaskUnavailableError
@@ -34,6 +37,48 @@ def _paused(root, service, registry):
     (source / "one.txt").write_text("one")
     _, record = _pause_execution(service, registry, source, target)
     return record
+
+
+def test_exit_gap_survives_late_history_commit_and_reopen(tmp_path, monkeypatch):
+    paused, flushing, release = Event(), Event(), Event()
+    on_event, flush = HistoryObserver.on_event, HistoryObserver.flush
+
+    def observe(observer, envelope):
+        if isinstance(envelope.body, StateChanged) and envelope.body.state == "paused":
+            paused.set()
+        return on_event(observer, envelope)
+
+    def stall(observer):
+        if paused.is_set():
+            flushing.set()
+            assert release.wait(10)
+        flush(observer)
+
+    monkeypatch.setattr(HistoryObserver, "on_event", observe)
+    monkeypatch.setattr(HistoryObserver, "flush", stall)
+    with _desktop(tmp_path) as (service, registry, store), ThreadPoolExecutor(1) as pool:
+        saving = pool.submit(_paused, tmp_path, service, registry)
+        try:
+            assert flushing.wait(5)
+            service.limit_exit_audit(monotonic())
+            record = saving.result(2)
+            saved, = store.read()
+            assert saved.queue.audit_gap
+        finally:
+            release.set()
+    with _desktop(tmp_path) as (service, registry, store):
+        assert store.read()[0].queue.audit_gap
+        assert len(service.get_history_items(saved.request_id).items) == 1
+        registry.open_saved_task(saved.task_id, saved.session_id)
+        restored = service._dispatcher.get(saved.session_id)
+        assert restored.checkpoint.materialize() == record.checkpoint.materialize()
+        assert registry.control_all_tasks("resume").resumed == 1
+        done = _wait_terminal_snapshot(registry, saved.task_id, saved.session_id)
+        assert done["session_state"] == "completed"
+        result = service._dispatcher.get(saved.session_id).result
+        assert result.audit == "degraded" and len(result.items) == 6
+        summary = service.get_history_summary(saved.request_id)
+        assert summary.item_count == 6 and summary.duplicate_item_count == 0
 
 
 @pytest.mark.parametrize("failure", ["start", "timeout"])

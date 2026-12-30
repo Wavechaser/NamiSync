@@ -418,8 +418,9 @@ tests. The [saved-task study](docs/PERFORMANCE.md#saved-sync-after-s38--2026-12-
 recommended keeping the current format.
 The [first bugfix pass](docs/M2_PLAN.md#first-bugfix-pass) tightened
 database path checks and clarified recovery, settings and CLI confirmations.
-At confirmed Windows session end the chosen priority is to save recovery
-when History is locked. Implementing that decision remains proposed.
+At [confirmed Windows session end](docs/INTERFACES.md#closing-the-desktop),
+tasks share one second to wait for History. A saved pause records an audit
+gap if History hasn't confirmed the write, even if it later catches up.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
 

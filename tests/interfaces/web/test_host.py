@@ -5312,6 +5312,20 @@ def test_idle_exit_asks_only_for_work_at_risk():
     assert "Unconfirmed saves: 1" in host._exit_question(DesktopExit(uncertain=1), 0)
 
 
+def test_session_end_publishes_cutoff_before_waiting_for_window_close(monkeypatch):
+    deadlines = []
+    controller = host._DesktopCloseController(
+        None, SimpleNamespace(limit_exit_audit=deadlines.append), _close_hooks([]),
+        window_title="NamiSync Test", accept_close=lambda: None,
+    )
+    monkeypatch.setattr(host, "_SESSION_END_GRACE", 0.05)
+    with controller._preparing:
+        before = monotonic()
+        controller._end_session()
+        controller._prepared.set()
+        assert before + 1 <= deadlines[0] <= monotonic() + 1
+
+
 def test_session_end_does_not_wait_for_a_dialog_renderer_or_blocked_save(monkeypatch):
     entered, release = Event(), Event()
     calls = []
@@ -5322,14 +5336,17 @@ def test_session_end_does_not_wait_for_a_dialog_renderer_or_blocked_save(monkeyp
         assert release.wait(3)
 
     monkeypatch.setattr(host, "_SESSION_END_GRACE", 0.05)
+    deadlines = []
     controller = host._DesktopCloseController(
-        None, SimpleNamespace(prepare_desktop_exit=pause), _close_hooks(calls),
+        None, SimpleNamespace(prepare_desktop_exit=pause, limit_exit_audit=deadlines.append),
+        _close_hooks(calls),
         window_title="NamiSync Test", accept_close=lambda: calls.append("ordinary"),
     )
     assert controller._mark_loaded()
     before = monotonic()
     try:
         controller._end_session()
+        assert before + 1 <= deadlines[0] <= monotonic() + 1
         assert monotonic() - before < 1.5
         assert entered.wait(1) and not controller._prepared.is_set()
         assert controller._on_closing() is False

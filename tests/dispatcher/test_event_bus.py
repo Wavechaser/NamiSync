@@ -829,6 +829,40 @@ def test_pump_claim_before_deadline_reports_late_commit_failure() -> None:
     assert hub.close(0.5)
 
 
+def test_exit_interrupts_an_offer_already_waiting_on_a_full_queue(monkeypatch):
+    entered, waiting, release = Event(), Event(), Event()
+    cutoff = event_bus.AuditCutoff()
+
+    class Stalled(Observer):
+        def on_event(self, envelope):
+            entered.set()
+            assert release.wait(5)
+            return super().on_event(envelope)
+
+    hub = make_hub(observer=Stalled(), audit_capacity=1, audit_timeout=10, exit_audit=cutoff)
+    put = hub._audit._queue.put
+
+    def observe(command, *, timeout):
+        if timeout > 0:
+            waiting.set()
+        put(command, timeout=timeout)
+
+    try:
+        hub.emit(PhaseChanged("one"))
+        assert entered.wait(2)
+        hub.emit(PhaseChanged("two"))
+        monkeypatch.setattr(hub._audit._queue, "put", observe)
+        producer = Thread(target=hub.emit, args=(PhaseChanged("three"),))
+        producer.start()
+        assert waiting.wait(2)
+        cutoff.deadline = monotonic()
+        producer.join(2)
+        assert not producer.is_alive() and hub.audit_degraded
+    finally:
+        release.set()
+        assert hub.close(2)
+
+
 def test_producer_backpressure_uses_the_offer_bound_not_the_finalization_bound() -> None:
     """A long finalization cutoff must not stall the emitting workflow thread.
 

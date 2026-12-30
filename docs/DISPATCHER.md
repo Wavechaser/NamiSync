@@ -682,6 +682,17 @@ Pump shutdown spends one monotonic deadline across both enqueueing its stop
 command and joining the worker; queue delay cannot silently grant a second full
 join allowance.
 
+### History at session end
+
+At [confirmed Windows session end](INTERFACES.md#closing-the-desktop),
+the dispatcher shares one absolute monotonic deadline across existing
+and incoming hubs. The host publishes it before waiting for an ordinary
+close, without taking a publication lock. Blocked offers and pause
+flushes wait in slices of up to 100 ms within their existing timeouts.
+On expiry, a broken prefix marks the pause's saved audit gap even if
+the writer later commits. The worker retains its transaction. Terminal
+finalization and cleanup keep their own bounds.
+
 ## Session Store
 
 By default the dispatcher retains only its live session table. An explicitly
