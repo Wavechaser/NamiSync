@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, settingsStub } from "./asset_modules.mjs";
 import { bridgeDouble } from "./task_probe.mjs";
 
 class HTMLElementFake {
@@ -180,7 +180,7 @@ const modules = await assetModules(assetRoot, {
       refresh() { return globalThis.startupHarness.refreshTheme(); },
     });
   `,
-  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "settings.js": settingsStub,
   "about.js": "export const installAboutNotices = () => ({ element: {} });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: {}, show() {} });",
   "panels.js": "export const createWorkPanel = () => ({ element: {}, setupSelector: {hidden: true}, render() {} });",

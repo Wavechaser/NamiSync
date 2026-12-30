@@ -105,6 +105,7 @@ class AppPaths:
     recovery: Path
     settings: Path
     ui_state: Path
+    notifications: Path
     logs: Path
     log_file: Path
     webview2: Path
@@ -157,6 +158,7 @@ class AppPaths:
             recovery=resolved / "recovery.db",
             settings=resolved / "settings.json",
             ui_state=resolved / "ui-state.json",
+            notifications=resolved / "notifications.json",
             logs=logs,
             log_file=logs / "namisync.log",
             webview2=resolved / "webview2",
@@ -201,6 +203,7 @@ class AppPaths:
             self.recovery,
             self.settings,
             self.ui_state,
+            self.notifications,
             self.logs,
             self.log_file,
             self.webview2,

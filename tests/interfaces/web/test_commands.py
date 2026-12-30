@@ -659,13 +659,14 @@ class _Cosmetics:
         return self.replace_result  # type: ignore[return-value]
 
 
-def _commands(*, picker=lambda: None, take_drop=None):
+def _commands(*, picker=lambda: None, take_drop=None, notifications=None):
     slots = _Slots()
     service = _Service()
     return (
         production_command_specs(
             picker=picker,
             take_drop=take_drop,
+            notifications=notifications,
             slots=slots,
             service=service,
             registry=service,
@@ -676,6 +677,58 @@ def _commands(*, picker=lambda: None, take_drop=None):
         slots,
         service,
     )
+
+
+@pytest.mark.parametrize("issue", [None, "registration", "selection", "save"])
+def test_notification_commands_return_the_owner_state_and_change_only_one_choice(issue) -> None:
+    kinds = ["sync-execution", "baseline", "verify", "rebaseline",
+             "sync-plan", "inventory", "comparison", "storage"]
+    state = {"enabled": False, "kinds": kinds[::-1], "issue": issue}
+    expected = {**state, "kinds": kinds}
+    changes = []
+
+    def save(patch):
+        changes.append(patch)
+        return state
+
+    commands, _, service = _commands(notifications=SimpleNamespace(read=lambda: state, save=save))
+    assert _invoke(commands["read_notifications"], {}) == expected
+    assert changes == []
+    assert _invoke(commands["save_notifications"], {"enabled": True}) == expected
+    assert _invoke(commands["save_notifications"], {"kinds": kinds[::-1]}) == expected
+    assert _invoke(commands["save_notifications"], {"kinds": []}) == expected
+    assert changes == [{"enabled": True}, {"kinds": kinds}, {"kinds": []}]
+    assert service.calls == []
+
+
+def test_notification_commands_refuse_invalid_requests_before_accessing_preferences() -> None:
+    commands, _, _ = _commands(notifications=SimpleNamespace(read=pytest.fail, save=pytest.fail))
+    with pytest.raises(CommandPayloadError):
+        _invoke(commands["read_notifications"], {"enabled": False})
+    for invalid in (
+        None, {}, {"enabled": 1}, {"enabled": "false"}, {"enabled": True, "kinds": []},
+        {"enabled": False, "command_id": COMMAND_ID}, {"issue": None}, {"kinds": "verify"},
+        {"kinds": ["verify", "verify"]}, {"kinds": ["unknown"]}, {"kinds": [[]]},
+    ):
+        with pytest.raises(CommandPayloadError):
+            _invoke(commands["save_notifications"], invalid)
+
+
+@pytest.mark.parametrize("command,payload", [("read_notifications", {}), ("save_notifications", {"enabled": False})])
+def test_notification_commands_require_the_owner_and_an_exact_response(command, payload) -> None:
+    commands, _, _ = _commands()
+    with pytest.raises(CommandAdmissionError):
+        _invoke(commands[command], payload)
+    state = {"enabled": False, "kinds": [], "issue": None}
+    for invalid in (
+        {"enabled": False, "kinds": []}, {**state, "path": "private"}, {**state, "enabled": 0},
+        {**state, "issue": "unknown"}, {**state, "kinds": ["storage", "storage"]},
+        {**state, "kinds": [None]},
+    ):
+        owner = SimpleNamespace(read=lambda: invalid, save=lambda patch: invalid)
+        commands, _, _ = _commands(notifications=owner)
+        with pytest.raises(TypeError, match="invalid notification preferences"):
+            _invoke(commands[command], payload)
 
 
 def test_move_reveal_command_routes_only_compact_revisioned_group_identity() -> None:
@@ -1461,6 +1514,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
         "appearance_acknowledged",
         "shell_action",
         "take_drop",
+        "notifications",
     )
     assert all(
         parameter.kind is inspect.Parameter.KEYWORD_ONLY
@@ -1478,6 +1532,7 @@ def test_br_g_32_command_composition_is_constructor_only() -> None:
         is inspect.Parameter.empty
     )
     assert signature.parameters["appearance_acknowledged"].default is None
+    assert signature.parameters["notifications"].default is None
     assert signature.parameters["cosmetics"].default is inspect.Parameter.empty
     assert signature.parameters["service"].default is inspect.Parameter.empty
 

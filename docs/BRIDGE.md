@@ -757,6 +757,8 @@ BOOTSTRAP rows, commands require OPEN.
 | `edit_setup` | `{task_id:TaskId}` | `{task_id:TaskId,task_kind:"sync-plan"\|"inventory",source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | 5 s feedback; no deadline or automatic retry |
 | `read_setup_defaults` | `{}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `commit_setup_defaults` | `{patch:SetupDefaultsPatch}` | canonical `SetupOptions` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `read_notifications` | `{}` | `NotificationSettings` | async-small, 5 s, one identical-payload retry |
+| `save_notifications` | `{enabled:boolean}` or `{kinds:NotificationKind[]}` | `NotificationSettings` | async-small, 5 s feedback, current-state recovery without replay |
 | `probe_recent_pairs` | `{}` | `{ledger_instance:HexId,pairs:[{mapping_id:LocationId,source_id:LocationId,target_id:LocationId,source_state:LocationState,target_state:LocationState}]}` | async-small; 5 s; no automatic retry |
 | `prepare_setup` | `{options:SetupOptions}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `admit_location` | `{purpose:"source"\|"target"\|"inventory",candidate:LocationCandidate}` or `{purpose:"source"\|"target"\|"inventory",continuation_id:SlotId,mount_index:SafeInt}` | `LocationChoice` | current-state recovery; 5 s feedback; no mutation replay |
@@ -1550,6 +1552,15 @@ saves use feedback-only/no-retry policy and asynchronous small work. An uncertai
 save is reconciled through a current defaults read, never an automatic replay.
 The read does not certify the original save outcome. Defaults changes do not
 rewrite existing drafts, queued pairs, frozen Setup or Plan-again values.
+
+`NotificationSettings` is exactly `{enabled:boolean,kinds:NotificationKind[],issue:null|"registration"|"selection"|"save"}`.
+Run types are a unique subset of the eight desktop session kinds, including
+the empty set. Both commands forbid command ID and revision. A save changes
+either registration or run types. Neither command accepts a Windows identity,
+path or notification text. Registration trouble means the switch is unknown.
+Selection trouble shows defaults pending explicit repair. A failed save
+with readable state shows the current choices. A missing reply requires
+a fresh read before another explicit save.
 
 `LocationCandidate` is exactly `{kind:"literal_path",path,selected_mount}` or
 `{kind:"remembered_location",location_id,ledger_instance,selected_mount}`, its

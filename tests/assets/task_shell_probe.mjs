@@ -4,7 +4,7 @@ import { assertSameNode, assertSameNodes } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { ElementFake, installTaskShell, walk } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
-import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets, settingsStub } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
 import { assertReviewProjection, observedRail, pageSnapshots, taskProbe, turns } from "./task_probe.mjs";
@@ -910,7 +910,7 @@ const appModules = await assetModules(assetRoot, {
   `),
   "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
   "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
-  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "settings.js": settingsStub,
   // History's page, counting its entries; its owner has its own probe.
   "history.js": `export function createHistoryPage(createCommands) {
     createCommands(() => {});

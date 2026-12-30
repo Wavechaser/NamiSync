@@ -21,6 +21,8 @@ COMMAND_POLICY = MappingProxyType({
     "edit_setup": CommandPolicy("direct", "feedback-only", "open"),
     "read_setup_defaults": CommandPolicy("direct", "local-5-seconds", "open"),
     "commit_setup_defaults": CommandPolicy("async-small", "feedback-only", "open"),
+    "read_notifications": CommandPolicy("async-small", "local-5-seconds", "open"),
+    "save_notifications": CommandPolicy("async-small", "feedback-only", "open"),
     "probe_recent_pairs": CommandPolicy("async-small", "local-5-seconds", "open"),
     "prepare_setup": CommandPolicy("direct", "local-5-seconds", "open"),
     "admit_location": CommandPolicy("direct", "feedback-only", "open"),

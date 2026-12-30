@@ -1,5 +1,46 @@
 import * as bridge from "./bridge.js";
 
+export function createNotificationCommands(render) {
+  let current = null;
+  let pending = null;
+
+  async function update(change = null) {
+    if (pending !== null) return;
+    if (change && (!current || current.issue === "registration"
+        || (current.issue === "selection" && change.enabled))) return;
+    const attempt = {};
+    pending = attempt;
+    render(current, true, change ? "Saving notifications…" : "Reading notifications…");
+    let message = "";
+    try {
+      current = change ? await bridge.saveNotifications(change, () => {
+        if (pending === attempt) render(current, true, "Waiting for confirmation…");
+      }) : await bridge.readNotifications();
+      if (current.issue === "registration") {
+        message = "Windows notification registration could not be confirmed. Refresh to check again.";
+      } else if (current.issue === "selection") {
+        const failed = change && change.enabled !== current.enabled;
+        message = (failed ? "The change could not be confirmed. " : "")
+          + "Run types could not be read. Defaults are shown. Save these choices or select other run types.";
+      } else if (current.issue === "save") {
+        message = "The change was not saved. Current notification settings are shown.";
+      } else if (current.enabled && !current.kinds.length) {
+        message = "Select a run type to receive notifications.";
+      }
+    } catch {
+      current = null;
+      message = change
+        ? "The change could not be confirmed. Refresh to check current settings."
+        : "Notification settings could not be read. Refresh to try again.";
+    } finally {
+      pending = null;
+      render(current, false, message);
+    }
+  }
+
+  return Object.freeze({ open: () => update(), save: update });
+}
+
 function flatOptions(value) {
   return {
     filters: value.filters, deletion_policy: value.deletion_policy,

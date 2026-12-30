@@ -15,6 +15,7 @@ class ElementFake {
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this[name] = value; }
+  getAttribute(name) { return this[name]; }
   addEventListener(name, listener) { this.listeners.set(name, listener); }
   click() { if (!this.disabled) this.listeners.get("click")?.({}); }
   change(checked) {
@@ -44,10 +45,12 @@ const graph = await assetModules(dirname(process.argv[2]), {
   "bridge.js": `
     export const BridgeTransportError = globalThis.settingsProbe.BridgeTransportError;
     export const readSetupDefaults = () => globalThis.settingsProbe.read();
+    export const readNotifications = () => globalThis.settingsProbe.read();
+    export const saveNotifications = (...args) => globalThis.settingsProbe.commit(...args);
     export const commitSetupDefaults = (...args) => globalThis.settingsProbe.commit(...args);`,
 });
-const { installSetupDefaults } = await graph.load("settings.js");
-const { createSettingsCommands } = await graph.load("settings_commands.js");
+const { installSetupDefaults, installNotifications } = await graph.load("settings.js");
+const { createSettingsCommands, createNotificationCommands } = await graph.load("settings_commands.js");
 const flush = async () => { for (let count = 0; count < 5; count += 1) await Promise.resolve(); };
 const options = (patch = {}) => ({ filters: [], deletion_policy: "trash", trash_on_update: true,
   preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
@@ -163,4 +166,83 @@ for (const action of ["Add", "Remove"]) {
   await flush();
   assert.ok(save.disabled);
 }
+const notificationControls = ["enabled", "kinds", "status", "actions", "refresh", "repair"]
+  .map(name => elements[`#notifications-${name}`] = new ElementFake(name));
+const [toggle, kinds, notice, actions, retry, repair] = notificationControls;
+const notifications = installNotifications(root, createNotificationCommands);
+const choices = kinds.children.map(label => label.children[0]);
+const selected = () => choices.filter(input => input.checked).map(input => input.value);
+const initialKinds = ["sync-execution", "baseline", "verify", "rebaseline"];
+const off = { enabled: false, kinds: initialKinds, issue: null };
+const on = { ...off, enabled: true };
+const load = notifications.open();
+assert.ok(toggle.disabled && kinds.hidden);
+reads.at(-1).resolve(off);
+await load;
+assert.ok(!toggle.disabled && !toggle.checked && kinds.hidden);
+assert.deepEqual(choices.map(input => input.value),
+  [...initialKinds, "sync-plan", "inventory", "comparison", "storage"]);
+toggle.change(true);
+const enabling = saves.at(-1);
+assert.deepEqual(enabling.patch, {enabled: true});
+const beforeReopen = reads.length;
+await notifications.open();
+assert.equal(reads.length, beforeReopen, "reopening cannot replace a pending save");
+let prevented = false;
+toggle.listeners.get("click")({preventDefault() { prevented = true; }});
+assert.ok(prevented);
+enabling.onDelayed();
+assert.match(notice.textContent, /Waiting/);
+enabling.resolve(on);
+await flush();
+enabling.onDelayed();
+assert.ok(notice.hidden && !kinds.hidden && toggle.checked);
+assert.deepEqual(selected(), initialKinds);
+choices.at(-1).change(true);
+assert.deepEqual(saves.at(-1).patch, {kinds: [...initialKinds, "storage"]});
+saves.at(-1).resolve({...on, issue: "save"});
+await flush();
+assert.match(notice.textContent, /not saved/);
+assert.deepEqual(selected(), initialKinds, "use the readback after failed changes");
+toggle.change(false);
+saves.at(-1).reject(new BridgeTransportError());
+await flush();
+assert.ok(toggle.disabled && !actions.hidden);
+assert.match(notice.textContent, /could not be confirmed/);
+const beforeRetry = saves.length;
+retry.click();
+reads.at(-1).resolve({...off, issue: "registration"});
+await flush();
+assert.ok(toggle.disabled && kinds.hidden && !actions.hidden);
+assert.match(notice.textContent, /registration/);
+retry.click();
+reads.at(-1).resolve({...on, issue: "selection"});
+await flush();
+assert.equal(saves.length, beforeRetry, "refresh never replays the save");
+assert.ok(!toggle.disabled && toggle.checked && !kinds.hidden && !repair.hidden);
+toggle.change(false);
+assert.deepEqual(saves.at(-1).patch, {enabled: false});
+saves.at(-1).resolve({...off, issue: "selection"});
+await flush();
+assert.ok(toggle.disabled && !kinds.hidden && !repair.hidden, "repair remains available while off");
+repair.click();
+assert.deepEqual(saves.at(-1).patch, {kinds: initialKinds});
+saves.at(-1).resolve({...off, issue: "selection"});
+await flush();
+assert.match(notice.textContent, /could not be confirmed/);
+assert.ok(!repair.hidden && !actions.hidden, "a failed repair can be retried");
+repair.click();
+saves.at(-1).resolve(off);
+await flush();
+assert.ok(!toggle.disabled && !toggle.checked && kinds.hidden && actions.hidden);
+toggle.change(true);
+saves.at(-1).resolve({...on, kinds: ["inventory"]});
+await flush();
+assert.deepEqual(selected(), ["inventory"]);
+choices.find(input => input.value === "inventory").change(false);
+assert.deepEqual(saves.at(-1).patch, {kinds: []});
+saves.at(-1).resolve({...on, kinds: []});
+await flush();
+assert.match(notice.textContent, /Select a run type/);
+assert.ok(toggle.checked && !kinds.hidden);
 console.log("ok");

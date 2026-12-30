@@ -40,6 +40,19 @@
           </div>
         </div>
       </section>
+      <section class="nami-card nami-settings__card" aria-labelledby="notifications-heading">
+        <h2 id="notifications-heading">Completion notifications</h2>
+        <label class="nami-toggle nami-settings__option">
+          <input id="notifications-enabled" class="nami-toggle__control" type="checkbox" role="switch" aria-controls="notifications-kinds" disabled>
+          <span>Notify me when runs finish in the background</span>
+        </label>
+        <div class="nami-settings__kinds" id="notifications-kinds" role="group" aria-label="Run types" hidden></div>
+        <p id="notifications-status" role="status" aria-live="polite" hidden></p>
+        <div class="nami-settings__actions" id="notifications-actions" hidden>
+          <button class="nami-button" type="button" id="notifications-refresh">Refresh notifications</button>
+          <button class="nami-button" type="button" id="notifications-repair" hidden>Save these choices</button>
+        </div>
+      </section>
       <section class="nami-card nami-settings__card">
         <h2>Appearance</h2>
         <div class="nami-shell__theme">

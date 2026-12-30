@@ -1,5 +1,64 @@
 import { renderFilesystemText, renderText } from "./render.js";
 
+export function installNotifications(root, createNotificationCommands) {
+  const toggle = root.querySelector("#notifications-enabled");
+  const kinds = root.querySelector("#notifications-kinds");
+  const status = root.querySelector("#notifications-status");
+  const actions = root.querySelector("#notifications-actions");
+  const refresh = root.querySelector("#notifications-refresh");
+  const repair = root.querySelector("#notifications-repair");
+  const choices = [];
+
+  function saveKinds() {
+    void commands.save({ kinds: choices.filter(input => input.checked).map(input => input.value) });
+  }
+
+  for (const [value, caption] of [
+    ["sync-execution", "Sync execution"], ["baseline", "Baseline"],
+    ["verify", "Verify"], ["rebaseline", "Rebaseline"],
+    ["sync-plan", "Plan"], ["inventory", "Inventory scan"],
+    ["comparison", "Compare"], ["storage", "Storage scan"],
+  ]) {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className = "nami-checkbox";
+    input.value = value;
+    input.addEventListener("change", saveKinds);
+    choices.push(input);
+    const label = document.createElement("label");
+    label.append(input, caption);
+    kinds.append(label);
+  }
+
+  // Keep keyboard focus while a change is pending.
+  for (const input of [toggle, ...choices]) {
+    input.addEventListener("click", event => {
+      if (input.ariaDisabled === "true") event.preventDefault();
+    });
+  }
+
+  const commands = createNotificationCommands((current, pending, message) => {
+    const unknown = !current || current.issue === "registration";
+    const unreadable = current?.issue === "selection";
+    toggle.disabled = unknown || (unreadable && !current.enabled);
+    toggle.checked = current?.enabled === true;
+    toggle.ariaDisabled = String(pending || toggle.disabled);
+    kinds.hidden = unknown || (!current.enabled && !unreadable);
+    for (const input of choices) {
+      input.checked = current?.kinds.includes(input.value) ?? false;
+      input.ariaDisabled = String(pending);
+    }
+    renderText(status, message);
+    status.hidden = !message;
+    actions.hidden = pending || !(unknown || current.issue);
+    repair.hidden = !unreadable;
+  });
+  toggle.addEventListener("change", () => { void commands.save({ enabled: toggle.checked }); });
+  refresh.addEventListener("click", () => { void commands.open(); });
+  repair.addEventListener("click", saveKinds);
+  return Object.freeze({ open: commands.open });
+}
+
 export function installSetupDefaults(root, createSettingsCommands) {
   const controls = root.querySelector("#setup-defaults-controls");
   const status = root.querySelector("#setup-defaults-status");

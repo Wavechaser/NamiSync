@@ -255,9 +255,9 @@ def test_br_g_32_only_bridge_wrapper_references_pywebview(
         assert not re.search(r"\b(?:chrome|pywebview)\b", code), name
 
 
-def test_setup_defaults_editor_preserves_dirty_fields_and_never_replays() -> None:
+def test_settings_keep_drafts_and_reconcile_notification_changes_without_replay() -> None:
     node = _node_executable()
-    assert node is not None, "Node.js is required for the Setup defaults witness"
+    assert node is not None, "Node.js is required for the Settings witness"
     completed = run_node_probe(
         [str(node), str(PROJECT_ROOT / "tests/assets/settings_probe.mjs"),
          str(PROJECT_ROOT / ASSET_ROOT / "settings.js")], timeout=10,
@@ -2369,6 +2369,9 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     assert '<main id="app">' in index
     assert index.count('id="host-status"') == 1
     assert '<p id="host-status" role="status" aria-live="polite" data-state="starting">Starting...</p>' in index
+    assert re.search(r'<input id="notifications-enabled"[^>]+role="switch" aria-controls="notifications-kinds" disabled>', index)
+    assert 'id="notifications-kinds" role="group" aria-label="Run types" hidden' in index
+    assert 'id="notifications-status" role="status" aria-live="polite"' in index
     assert '<span class="nami-field__label" id="theme-mode-label">Theme</span>' in index
     assert '<div class="nami-combobox" data-value="system" id="theme-mode">' in index
     assert 'class="nami-combobox__trigger"' in index

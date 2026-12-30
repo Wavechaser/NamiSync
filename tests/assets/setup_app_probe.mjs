@@ -1,4 +1,4 @@
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, settingsStub } from "./asset_modules.mjs";
 import { FakeElement, importAsset, installFakeDom } from "./fake_dom.mjs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -385,7 +385,7 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "close_finished.js": 'export const createCloseFinishedConfirmation = () => { throw new Error("unused close dialog"); };',
-    "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
+    "settings.js": settingsStub,
     "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; },enterRun(origin){ globalThis.setupAppHarness.historyOrigins = [...globalThis.setupAppHarness.historyOrigins ?? [], origin]; },tasksChanged(){ globalThis.setupAppHarness.historyTasks = globalThis.setupAppHarness.historyOrigins?.map((taskId) => globalThis.setupAppHarness.history.taskOpen(taskId)); }}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.
     "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',

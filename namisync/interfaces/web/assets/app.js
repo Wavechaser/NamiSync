@@ -1,8 +1,8 @@
 import { installReadinessReceiver } from "./readiness.js";
 import { installAppearanceReceiver } from "./appearance.js";
 import { installThemeCombobox, installThemeSelector } from "./theme.js";
-import { installSetupDefaults } from "./settings.js";
-import { createSettingsCommands } from "./settings_commands.js";
+import { installNotifications, installSetupDefaults } from "./settings.js";
+import { createNotificationCommands, createSettingsCommands } from "./settings_commands.js";
 import { createHistoryPage } from "./history.js";
 import { createHistoryCommands } from "./history_commands.js";
 import { createDataPage, DATA_CONFIRMATIONS } from "./data.js";
@@ -102,6 +102,7 @@ const theme = installThemeSelector(themeCombobox, {
 });
 themeRefresh.addEventListener("click", () => { void theme.refresh(); });
 const setupDefaults = installSetupDefaults(settingsView, createSettingsCommands);
+const notifications = installNotifications(settingsView, createNotificationCommands);
 let appliedPresentationRevision = null;
 installAppearanceReceiver(
   window.chrome.webview,
@@ -416,6 +417,7 @@ function showSettings() {
   nav.go({ page: "settings" });
   renderTasks();
   void setupDefaults.open();
+  void notifications.open();
 }
 
 // History reads afresh on each entry: its first run page under the kept

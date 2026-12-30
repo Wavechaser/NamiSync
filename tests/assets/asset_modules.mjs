@@ -4,6 +4,10 @@ import { copyFile, mkdtemp, readdir, readFile, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+export const settingsStub = `
+  export const installSetupDefaults = () => ({ open() {} });
+  export const installNotifications = () => ({ open() {} });`;
+
 // A data: module cannot resolve relative imports: point an asset's imports of
 // its sibling assets at the files beside it.
 export function linkedAssetSource(source, assetPath) {

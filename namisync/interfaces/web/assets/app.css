@@ -1204,6 +1204,24 @@ body {
   inline-size: fit-content;
 }
 
+.nami-settings__kinds:not([hidden]) {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container (width < 67rem) {
+  .nami-settings__kinds:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.nami-settings__kinds label {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
 .nami-settings__actions,
 .nami-settings__filter-controls {
   display: flex;
@@ -1255,7 +1273,9 @@ body {
   min-inline-size: 0;
 }
 
-#setup-defaults-refresh[hidden] {
+#setup-defaults-refresh[hidden],
+#notifications-actions[hidden],
+#notifications-repair[hidden] {
   display: none;
 }
 

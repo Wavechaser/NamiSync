@@ -1417,6 +1417,23 @@ invalidates pending attention. The worker samples outside the feedback lock
 and alone owns the taskbar COM interface and flash calls. Closing signals
 the worker without waiting for Explorer. See [taskbar behavior](DESKTOP_UI.md#taskbar).
 
+Completion notifications are optional. The per-user switch is the desktop's
+own `HKCU\Software\Classes\AppUserModelId\<id>` key with only a
+`DisplayName` of `NamiSync`. Turning off removes it. No registration writes
+occur while off. A conflicting registration is left alone. Production
+uses `NamiSync.Desktop`, including custom data roots, and development uses
+`NamiSync.Development.Desktop`. The selected kinds persist separately in
+`notifications.json` under the data root. They never enter workflow settings.
+
+The desktop groups path-free counts from admitted live results. Automatic
+verification stays part of Sync execution. A late receipt becomes eligible
+on publication, without backdating an open banner group. The worker keeps one pending and
+one due summary, coalescing overdue counts if Windows stalls. Counters
+saturate at 999+. An independent worker rechecks focus and opt-in before
+WinRT delivery. Windows policy can suppress the banner. No automatic retry,
+activation service or click callback is installed. A callback would need
+to survive delivery and race shutdown of the native window.
+
 NamiSync has one GUI implementation and two correctly classified Windows entry-point families. `namisync` and `python -m namisync` are console entry points; without a subcommand they show usage and direct the user to `namisync-gui`. `namisync-gui` is a GUI entry point and does not retain a console window. `interfaces/launcher.py` owns `main(argv=None)` and `gui_main(argv=None)`; CLI work must not import pywebview. The GUI launcher resolves the local application paths before importing the web host.
 
 GUI arguments are closed: no arguments or one absolute local `--data-dir PATH` (including equals spelling). Unknown/positional/repeated/missing arguments and relative or non-local paths fail before directory creation, mutex acquisition, logging, or pywebview import. A dependency-free Win32 `MessageBoxW` reporter with caption `NamiSync - Startup Error` shows actionable startup failures when no console exists. Logging records failures once available; a second-instance activation is the settled non-error case. The holder takes its mutex before it creates and shows its window, so a second launch polls for a shown window for about two seconds and foregrounds it once it is shown. A window found but not shown counts as none: the window is hidden as its holder closes, and restoring it would show the dying window again, so a second launch never restores or foregrounds a hidden window. It restores the window first only when it is minimized; any other window is only foregrounded, because restoring would un-maximize a maximized window and would show one its holder hid after the check (a minimized window hidden in that instant is the remaining case). If no shown window appears it asks for the mutex once more and starts as the primary when the holder has exited meanwhile; otherwise the holder is still starting or closing (its window not yet shown, hidden or already gone), and it reports "Another NamiSync is starting or closing. Wait for it to finish, then try again."

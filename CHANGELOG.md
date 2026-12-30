@@ -411,8 +411,13 @@ forget or purge. History remains independent.
 #### Background task feedback (2026-12-30)
 
 The Windows taskbar follows active runs across tabs, shows a pause or
-background error, and flashes once for grouped Sync and integrity finishes
-or errors. Returning clears attention. Saved results stay silent.
+background error, and flashes only for failures, refusals, partial failures
+or checksum mismatches. Returning clears attention. Saved results stay silent.
+
+Settings can enable Windows banners for selected background runs.
+Checksum mismatches remain visible in grouped results. Notifications
+start off. Turning off removes the per-user registration. Removing the
+portable app while enabled leaves that registration behind.
 
 #### Plan background task feedback (2026-12-29)
 

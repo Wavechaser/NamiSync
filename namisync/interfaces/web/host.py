@@ -175,6 +175,15 @@ def development_instance_identity() -> DesktopInstanceIdentity:
     )
 
 
+def _notification_id(identity: DesktopInstanceIdentity) -> str | None:
+    # An injected desktop never inherits the user's notification registration.
+    if identity == production_instance_identity():
+        return "NamiSync.Desktop"
+    if identity == development_instance_identity():
+        return "NamiSync.Development.Desktop"
+    return None
+
+
 class InstanceNative(Protocol):
     def create_mutex(self, name: str) -> tuple[object, bool]: ...
 
@@ -1335,8 +1344,10 @@ def run_desktop(
     close_controller: _DesktopCloseController | None = None
     appearance_controller = None
     from .feedback import DesktopFeedback
+    from .notification_preferences import NotificationPreferences
 
-    feedback = DesktopFeedback()
+    app_id = _notification_id(identity)
+    feedback = DesktopFeedback(app_id)
     document_channel = None
     startup_gate: DesktopReadinessGate | None = None
     startup_databases: _StartupDatabases | None = None
@@ -1384,6 +1395,8 @@ def run_desktop(
         service = _create_service(paths)
         registry = _task_registry(service)
         registry.set_feedback(feedback)
+        notifications = NotificationPreferences(app_id, paths.notifications, feedback.select_notifications)
+        notifications.read()
         cosmetics = _ui_state_owner(paths.ui_state)
         initial_appearance = _read_initial_appearance(cosmetics)
         startup_gate = DesktopReadinessGate(startup_deadline_scheduler)
@@ -1446,6 +1459,7 @@ def run_desktop(
             registry=registry,
             service=service,
             cosmetics=cosmetics,
+            notifications=notifications,
             startup_gate=startup_gate,
             readiness_echo=acknowledge_readiness,
             appearance_acknowledged=acknowledge_appearance,
@@ -2000,6 +2014,7 @@ def _production_commands(
     service: object,
     cosmetics: object,
     startup_gate: DesktopReadinessGate,
+    notifications: object | None = None,
     take_drop: Callable[[str], str | None] | None = None,
     readiness_echo: Callable[[int, str], bool] | None = None,
     appearance_acknowledged: Callable[[int], None] | None = None,
@@ -2016,6 +2031,7 @@ def _production_commands(
         registry=registry,
         service=service,
         cosmetics=cosmetics,
+        notifications=notifications,
         shell_ready=startup_gate.acknowledge_shell,
         readiness_echo=(
             startup_gate.acknowledge_echo

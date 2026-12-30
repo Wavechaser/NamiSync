@@ -29,7 +29,7 @@ def main():
         flash(bar, active)
         calls.append(active)
 
-    steps = ("ready", "minimize", "single", "concurrent", "mixed", "paused", "finish", "clear", "result")
+    steps = ("ready", "minimize", "single", "concurrent", "mixed", "paused", "success", "finish", "clear", "result")
 
     def script(step, paths):
         from System.Windows.Forms import FormWindowState
@@ -46,9 +46,11 @@ def main():
             window.active = (("paused", 35), ("running", 65))
         elif step == "paused":
             window.active = (("paused", 35), ("paused", 65))
+        elif step == "success":
+            window.active = ()
+            owner.capture(SimpleNamespace(kind="verify", state="completed", result=None))()
         elif step == "finish":
             paths["background"] = owner._background
-            window.active = ()
             for kind in ("storage", "verify"):
                 owner.capture(SimpleNamespace(kind=kind, state="failed", result=None))()
         elif step == "clear":
@@ -59,7 +61,7 @@ def main():
                 "minimized": window.native.WindowState == FormWindowState.Minimized,
                 "calls": calls,
             }) + ")"
-        delay = 3000 if step == "finish" else 1200
+        delay = 3000 if step in ("success", "finish") else 1200
         return f"new Promise(resolve => setTimeout(() => resolve({{}}), {delay}))"
 
     with (patch.object(DesktopFeedback, "bind", attach),

@@ -78,9 +78,10 @@ show yellow when no other work is running. Waiting and restored holds
 contribute nothing. A background failure or checksum mismatch leaves a red
 indicator when idle until the user returns or starts work.
 
-Sync execution and integrity runs ending in the background, including
-cancellations, request one flash per two-second group. Other runs join
-only on failure or mismatch. The first eligible finish starts the timer.
+Only a background failure, refusal, partial failure or checksum mismatch
+requests a flash. Ordinary finishes and cancellations alone stay quiet,
+even when selected for a banner. The first eligible result starts a
+two-second timer and the group requests one flash.
 Returning cancels pending attention and stops flashing. NamiSync never
 activates the window to announce a result.
 
@@ -1763,7 +1764,7 @@ A task whose terminal state event arrives before its session record reads
 finishing, with controls withdrawn and the bar idle. The result appears
 once the record arrives.
 
-Settings has Setup defaults, Appearance and About cards. Explicit Save
+Settings has Setup defaults, Completion notifications, Appearance and About cards. Explicit Save
 defaults patches only changed supported options; excludes Add/Remove preserve exact
 pattern spelling and ADS stays unavailable. The Settings command owner
 keeps the saved baseline independent of edits. Add and Remove remain
@@ -1773,6 +1774,19 @@ advisory left, Save right with reserved row height. Delayed save stays pending;
 unconfirmed save offers Read current defaults before another explicit write, never
 replay or claimed settlement. Existing drafts/frozen Plan-again choices remain
 unchanged. Read current defaults retries that card alone.
+
+Completion notifications start off. Switching on reveals checkboxes for
+Sync execution, Baseline, Verify and Rebaseline (initially selected), and
+Plan, Inventory scan, Compare and Storage scan. Each change saves immediately.
+Turning off keeps the selection. If reading the selection fails, the card
+shows defaults for explicit repair and keeps turning off available. Refresh
+checks current state after an uncertain change.
+
+Only selected background finishes enter each two-second group. Banners
+name a single run type or give a run count. They omit paths, flag checksum
+mismatches and can count overlapping problems, including cancellation and
+incomplete results. Returning, changing the selection, opting out or closing
+dismisses pending groups. The [taskbar](#taskbar) works independently.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with

@@ -303,7 +303,13 @@ a window station share the clipboard, so an actual write needs a separate
 station or the user's agreement. Explorer handoffs use test doubles.
 
 Reserve the input desktop for `-m native_desktop` (real activation, native
-dialogs and the shared picker scenario). The complete headed command also runs
+dialogs, taskbar and banner checks, and the shared picker scenario).
+The [feedback tests](../tests/interfaces/web/test_feedback_headed.py)
+minimize their own installed window. The banner case uses a unique test
+identity, enables notifications in Settings, groups two synthetic finishes,
+turns notifications off and checks removal of that key. Watch for the
+two-run mismatch banner. A successful API return alone cannot prove display.
+The complete headed command also runs
 material, startup, transport and host checks outside those targeted selections:
 
 ```powershell

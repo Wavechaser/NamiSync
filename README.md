@@ -68,7 +68,12 @@ progress, throughput and estimated time remaining. Filesystem completion,
 verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
 The Windows taskbar shows progress across tabs, even when minimized.
-It flashes once for nearby background Sync and integrity finishes or errors.
+It flashes only for background failures, refused or partially failed runs,
+and checksum mismatches.
+Turn on **Settings → Completion notifications** to receive Windows
+banners for selected runs. This is off by default. Turn it off before
+removing the portable app to remove its per-user notification registration.
+Deleting the app while enabled leaves that entry behind.
 The desktop's History page and the CLI show retained runs, and Locations
 lists the folders the ledger tracks. Database checks, backs up and restores both
 databases. It can also delete one confirmed maintenance backup or

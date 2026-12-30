@@ -352,7 +352,7 @@ paths = AppPaths.from_root(sys.argv[1])
 print(json.dumps({
     name: str(getattr(paths, name))
     for name in (
-        "root", "ledger", "history", "settings", "ui_state",
+        "root", "ledger", "history", "settings", "ui_state", "notifications",
         "logs", "log_file", "webview2"
     )
 }))

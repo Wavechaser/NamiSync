@@ -356,7 +356,11 @@ async function expireAsync(milliseconds) {
   await flush();
 }
 
+let notifications;
 function success(request) {
+  if (["read_notifications", "save_notifications"].includes(request.command)) {
+    return { schema_version: 1, request_id: request.request_id, ok: true, result: notifications };
+  }
   if (["read_setup_defaults", "commit_setup_defaults"].includes(request.command)) {
     return { schema_version: 1, request_id: request.request_id, ok: true,
       result: { filters: [], deletion_policy: "trash", trash_on_update: true,
@@ -1043,3 +1047,39 @@ send(savedDefaults.message);
 await flush();
 assert.equal(cleanup.includes(`ack:completion:${hostGeneration}:${savedDefaults.request.request_id}:${savedDefaults.message.completion_token}`), false,
   "lost admission cannot authorize completion cleanup");
+
+const notificationStart = asyncRequests.length;
+for (const patch of [{}, { enabled: 1 }, { kinds: ["verify", "verify"] },
+  { kinds: ["unknown"] }, { enabled: true, kinds: [] }]) {
+  assert.throws(() => asyncBridge.saveNotifications(patch), TypeError);
+}
+assert.equal(asyncRequests.length, notificationStart);
+notifications = { enabled: false, kinds: [], issue: null };
+await assert.rejects(asyncBridge.saveNotifications({enabled: false}), asyncBridge.BridgeTransportError);
+assert.equal(asyncRequests.length, notificationStart + 1, "lost notification save cannot replay");
+assert.deepEqual(asyncRequests.at(-1).payload, {enabled: false});
+delivery = exchange => { send(exchange.message); return exchange.admission; };
+for (const invalid of [{enabled: 0}, {kinds: ["baseline", "baseline"]}, {kinds: ["bad"]},
+  {issue: "unknown"}, {extra: true}]) {
+  const before = asyncRequests.length;
+  notifications = {enabled: true, kinds: ["verify"], issue: null, ...invalid};
+  await assert.rejects(asyncBridge.readNotifications(), asyncBridge.BridgeTransportError);
+  assert.equal(asyncRequests.length, before + 2, "invalid reads retry once");
+}
+for (const issue of [null, "registration", "selection", "save"]) {
+  notifications = {enabled: false, kinds: [], issue};
+  assert.deepEqual(await asyncBridge.readNotifications(), notifications);
+  assert.deepEqual(asyncRequests.at(-1).payload, {});
+}
+let notificationExchange;
+delivery = exchange => { notificationExchange = exchange; return exchange.admission; };
+notifications = {enabled: true, kinds: ["sync-execution", "inventory"], issue: null};
+const notificationFeedback = [];
+const saving = asyncBridge.saveNotifications({kinds: notifications.kinds}, status => notificationFeedback.push(status));
+await flush();
+assert.deepEqual(notificationExchange.request.payload, {kinds: notifications.kinds});
+await expireAsync(5000);
+assert.deepEqual(notificationFeedback, [{state: "pending", check: null}]);
+assert.equal(asyncObservations.length, defaultsObservations);
+send(notificationExchange.message);
+assert.deepEqual(await saving, notifications);

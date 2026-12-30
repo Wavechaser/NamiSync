@@ -28,6 +28,8 @@ const COMMAND_POLICY_JSON = `{
   "edit_setup": {"response_policy": "feedback-only"},
   "read_setup_defaults": {"response_policy": "local-5-seconds"},
   "commit_setup_defaults": {"response_policy": "feedback-only"},
+  "read_notifications": {"response_policy": "local-5-seconds"},
+  "save_notifications": {"response_policy": "feedback-only"},
   "probe_recent_pairs": {"response_policy": "local-5-seconds"},
   "prepare_setup": {"response_policy": "local-5-seconds"},
   "admit_location": {"response_policy": "feedback-only"},
@@ -786,15 +788,44 @@ export function replaceCosmeticSection(expectedRevision, theme, onDelayed = null
   );
 }
 
-export async function readSetupDefaults() {
-  const read = () => dispatchAttempt("read_setup_defaults", Object.freeze({}),
-    validateSetupOptions, SETUP_READ_TIMEOUT_MS);
+async function readSettings(command, validate, asyncSmall = false) {
+  const timeout = TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT[command].response_policy];
+  const read = () => dispatchAttempt(command, Object.freeze({}), validate, timeout, asyncSmall);
   try {
     return await read();
   } catch (error) {
     if (!(error instanceof BridgeTransportError)) throw error;
   }
   return read();
+}
+
+export function readSetupDefaults() {
+  return readSettings("read_setup_defaults", validateSetupOptions);
+}
+
+function notificationKinds(kinds) {
+  const known = Object.keys(TASK_SESSION_PAUSE_SUPPORT);
+  return Array.isArray(kinds) && kinds.length <= known.length && [...kinds].every(kind => known.includes(kind))
+    && new Set(kinds).size === kinds.length;
+}
+
+function validateNotifications(value) {
+  return isExactObject(value, ["enabled", "kinds", "issue"])
+    && typeof value.enabled === "boolean" && notificationKinds(value.kinds)
+    && (value.issue === null || isOneOf(value.issue, ["registration", "selection", "save"]));
+}
+
+export function readNotifications() {
+  return readSettings("read_notifications", validateNotifications, true);
+}
+
+export function saveNotifications(change, onDelayed = null) {
+  if (!(isExactObject(change, ["enabled"]) && typeof change.enabled === "boolean")
+      && !(isExactObject(change, ["kinds"]) && notificationKinds(change.kinds))) {
+    throw new TypeError("Notification change is invalid");
+  }
+  return dispatchAttempt("save_notifications", freezeJson(change),
+    validateNotifications, null, true, onDelayed);
 }
 
 export function commitSetupDefaults(patch, onDelayed = null) {

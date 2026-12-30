@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets, settingsStub } from "./asset_modules.mjs";
 import { bridgeDouble, assertReviewProjection, taskProbe } from "./task_probe.mjs";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
@@ -257,7 +257,7 @@ const modules = await assetModules(process.argv[2], {
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter() {} });",
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ open() {}, refresh() {} });",
-  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "settings.js": settingsStub,
   "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
   "execution_confirmation.js": `export const createExecutionConfirmation = (...factory) => ({
     element: new HTMLElement('dialog'), show(request) { globalThis.inventoryConfirmations.push({factory, request}); }

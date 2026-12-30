@@ -2,7 +2,7 @@
 // observe what the panels received and what the page sent next.
 import { readFile } from "node:fs/promises";
 import { bridgeDouble, taskProbe } from "./task_probe.mjs";
-import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets, settingsStub } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { ElementFake } from "./task_shell_dom.mjs";
 
@@ -192,7 +192,7 @@ const modules = await assetModules(assetRoot, {
   };`,
   "appearance.js": "export const installAppearanceReceiver = () => ({});",
   "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({ open() {}, refresh() {}, invalidate() {} });",
-  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "settings.js": settingsStub,
   "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: new HTMLElement('dialog'), show() {} });",
   "rail.js": `export const createTaskRail = (callbacks) => {

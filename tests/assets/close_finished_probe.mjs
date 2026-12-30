@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets, settingsStub } from "./asset_modules.mjs";
 import { ElementFake, installTaskShell, walk } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { liveSnapshot, taskFixture, terminalSnapshot } from "./task_fixture.mjs";
@@ -168,7 +168,7 @@ const overrides = {
   "readiness.js": 'export const installReadinessReceiver = () => ({revision: () => 0,whenReceivedAfter: () => Promise.resolve("0".repeat(32))});',
   "appearance.js": 'export const installAppearanceReceiver = () => ({});',
   "theme.js": 'export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({refresh(){return Promise.resolve();},open(){}});',
-  "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
+  "settings.js": settingsStub,
   "history.js": 'export const createHistoryPage = () => ({element: new HTMLElement("section"), enter(){}, tasksChanged(){}});',
   "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({element: new HTMLElement("section"), enter(){}});',
   "data_commands.js": 'export const createDataCommands = () => ({});',

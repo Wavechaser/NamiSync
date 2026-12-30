@@ -1,7 +1,7 @@
 import { ReviewElement } from "./fake_dom.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets, settingsStub } from "./asset_modules.mjs";
 import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { liveSnapshot, taskAssign, taskFixture, taskWith, terminalSnapshot } from "./task_fixture.mjs";
@@ -1327,7 +1327,7 @@ const appOverrides = {
   ...viewportShell,
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
-  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "settings.js": settingsStub,
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,

@@ -47,6 +47,7 @@ from namisync.interfaces.web.readiness import (
 )
 from namisync.interfaces.web.slots import SlotUnavailableError
 from namisync.interfaces.web.volumes import VolumeQueries
+from .notification_preferences import ISSUES as NOTIFICATION_ISSUES, NotificationPreferences, validated_kinds
 from .shell_actions import ShellRows
 from namisync.interfaces.service import (
     BulkControlView,
@@ -1015,6 +1016,7 @@ def production_command_specs(
     appearance_acknowledged: Callable[[int], None] | None = None,
     shell_action: Callable[[str, str], bool] | None = None,
     take_drop: Callable[[str], str | None] | None = None,
+    notifications: NotificationPreferences | None = None,
 ) -> Mapping[str, CommandSpec]:
     """Bind the exact production rows to process-local dependencies."""
 
@@ -1233,6 +1235,20 @@ def production_command_specs(
         if type(payload) is not SemanticSettingsPatchView:
             raise TypeError("commit_setup_defaults received an unvalidated payload")
         return _setup_options_to_wire(service.commit_setup_defaults(payload))
+
+    def read_notifications(payload: object) -> object:
+        if notifications is None:
+            raise CommandAdmissionError("notification preferences unavailable")
+        if payload is not None:
+            raise TypeError("read_notifications received an unvalidated payload")
+        return _notifications_to_wire(notifications.read())
+
+    def save_notifications(payload: object) -> object:
+        if notifications is None:
+            raise CommandAdmissionError("notification preferences unavailable")
+        if type(payload) is not dict:
+            raise TypeError("save_notifications received an unvalidated payload")
+        return _notifications_to_wire(notifications.save(payload))
 
     def read_presets(payload: object) -> object:
         if payload is not None:
@@ -2488,6 +2504,18 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 work=CommandWork.ASYNC_SMALL,
             ),
+            "read_notifications": CommandSpec(
+                validate_payload=_validate_no_fields("read_notifications"),
+                handler=read_notifications,
+                response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "save_notifications": CommandSpec(
+                validate_payload=_validate_notification_patch,
+                handler=save_notifications,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                work=CommandWork.ASYNC_SMALL,
+            ),
             "probe_recent_pairs": CommandSpec(
                 validate_payload=_validate_probe_recent_pairs,
                 handler=probe_recent_pairs,
@@ -3061,6 +3089,33 @@ def _validate_edit_setup(value: object) -> _EditSetupPayload:
     if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
         raise CommandPayloadError("edit_setup payload is invalid")
     return _EditSetupPayload(task_id)
+
+
+def _validate_notification_patch(value: object) -> dict[str, object]:
+    if type(value) is dict:
+        if set(value) == {"enabled"} and type(value["enabled"]) is bool:
+            return {"enabled": value["enabled"]}
+        if set(value) == {"kinds"}:
+            try:
+                return {"kinds": validated_kinds(value["kinds"])}
+            except ValueError as error:
+                raise CommandPayloadError("invalid notification kinds") from error
+    raise CommandPayloadError("save_notifications payload is invalid")
+
+
+def _notifications_to_wire(value: object) -> dict[str, object]:
+    if type(value) is not dict or set(value) != {"enabled", "kinds", "issue"}:
+        raise TypeError("invalid notification preferences")
+    issue = value["issue"]
+    if type(value["enabled"]) is not bool or (
+        issue is not None and (type(issue) is not str or issue not in NOTIFICATION_ISSUES)
+    ):
+        raise TypeError("invalid notification preferences")
+    try:
+        kinds = validated_kinds(value["kinds"])
+    except ValueError as error:
+        raise TypeError("invalid notification preferences") from error
+    return {"enabled": value["enabled"], "kinds": kinds, "issue": issue}
 
 
 def _validate_probe_recent_pairs(value: object) -> None:
