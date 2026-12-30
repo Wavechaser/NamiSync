@@ -22,6 +22,7 @@ including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
+The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G28](#segment-g--gui-polish)
 are complete. G29–G30 are proposed desktop ride-alongs. Release remains
@@ -1134,7 +1135,8 @@ is for consideration after GUI close and adds no work to G.
   O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
-  [second bugfix pass](#second-bugfix-pass).
+  [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
+  the [sibling review](#m2-sibling-review).
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1166,7 +1168,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-28 | O9 | Standalone pages omitted the pair count at exit | Native host and transport fixtures | [BUG-0523](BUGS.md#bug-0523) and [BUG-0531](BUGS.md#bug-0531) | Met. Nine installed checks passed unattended. |
-| 2026-12-29 | [Sibling review](#m2-sibling-review) | Retry instructions lose the selected databases (B3b). Spelling conflates places (B12b/B12c). Separate failures lose an explicit argument, a newer draft and settlement of a handled refusal. | CLI, root admission, Comparison and recovery | [BUG-0534](BUGS.md#bug-0534)–[0538](BUGS.md#bug-0538) | Not applied. Paused at the third substantive finding. Proposals only. |
+| 2026-12-29 | [Sibling review](#m2-sibling-review) | Retry instructions lose the selected databases (B3b). Spelling conflates places (B12b/B12c). Separate failures lose an explicit argument, a newer draft and settlement of a handled refusal. | CLI, root admission, Comparison and recovery | [BUG-0534](BUGS.md#bug-0534)–[0538](BUGS.md#bug-0538) | Met for O29 and the three small fixes after review. Not applied to 0537, deferred by the user. |
 
 - **M2-O1 Faster review indexes** (complete, 2026-12-28, `602271c4`).
   Bulk packing and iteration preserve [compact view indexes](PRESENTATION.md#current-plan-projection-implementation).
@@ -1400,17 +1402,27 @@ including all three severe cases. They do not certify every route.
 | 0320, 0366, 0376, 0436–0438, 0440, 0442–0444, 0454–0456, 0460–0464, 0466, 0469, 0492, 0503, 0511, 0524–0526 | Checked selection, recovery instructions and omitted inputs. Inventory pages and History attribution use their respective snapshots. Separate invocations reusing copied ids were excluded. Real CLI children exposed 0534 and 0535. |
 | 0378, 0526 | Compared nested input decoding in settings, presets, UI state and recovery. No supported producer established for artificially nested History records. |
 
-**Proposed work after the pause** (unaccepted). B3b's guidance problem
-recurs in a different command family. B16 explicitly retained root
-spelling checks. The other three failures have different owners.
+**Service after the pause** (2026-12-30). The user selected fixes within
+existing owners. Storage coverage and both Setup scenario lists still
+passed (0532–0533). [0537](BUGS.md#bug-0537) remains deferred.
 
-| Finding and consequence | Proposed owner and decisive check |
-| --- | --- |
-| [0535](BUGS.md#bug-0535) · Wrong folder reviewed | Give CLI Forget and Purge one way to render a review retry with the supplied database options, or ask for re-entry when unsafe to quote. Cover missing mode, malformed and changed tokens in applicable text and JSON paths. Check the separately qualified unknown-outcome advice too. Follow each instruction with competing id 1 folders, partial and full overrides. Preserve validation order and token checks. |
-| [0538](BUGS.md#bug-0538) · Resume all skips valid work | Translate the typed live review limit inside the task recovery boundary so ordinary refusal settlement runs. Check clean restart, the same saved attempt and unaffected neighbors. Preserve the mark after unexpected failure or process death. The three-row probe lowered the limit to two. Growth beyond the production limit across scans with retained missing rows is inferred. |
-| [0536](BUGS.md#bug-0536) · Hidden filter | Let Comparison restore the prior query only while the field still belongs to that open. Check Retry with a submitted search, newer unsent typing, Clear and a fresh visit. Match the visible query and returned rows after submission. |
-| [0534](BUGS.md#bug-0534) · Wrong History operation | Dispatch by presence in the CLI. Reject an empty run with exit 2 before reading. Check omitted, empty, filtered and valid runs in text and JSON. |
-| [0537](BUGS.md#bug-0537) · Distinct roots refused | Keep the conservative check pending a separate identity decision. The shared place comparison also keeps spelling as a floor. Any relaxation needs the same result across Setup, Sync and preflight with alias, missing-target, identical and nested controls. |
+- **M2-O29 Location review guidance** (complete, 2026-12-30, `409a601c`).
+  For [0535](BUGS.md#bug-0535), the CLI derives one review instruction
+  from the original database options. All 18 PowerShell retries matched
+  the selected review with competing location ids, both verbs, three
+  error paths and single or paired overrides. Interrupted commits and
+  unprintable paths were checked separately.
+- **M2-O30 Restore blocked by saved work** (complete, 2026-12-30, `13512e03`).
+  For [0539](BUGS.md#bug-0539), the desktop distinguishes saved work
+  from named open tasks. Checked both roles from service to bridge,
+  Data outcomes, invalid and uncertain replies and unchanged Reset refusal.
+
+Small fixes covered empty History RUN (`cb7c3bff`), Comparison search
+during Retry (`3c5ed75e`) and recovery after an Inventory limit
+(`273fd58f`). With three rows and a temporary limit of two, Resume all
+finished both saved attempts after restart. Full-scale growth is inferred.
+Independent diff and integrated reviews passed. Interfaces and Workflows
+passed 7,459 tests and all 13 import contracts held.
 
 ### Segment S — Simplify The Desktop
 
@@ -1789,8 +1801,8 @@ owns these choices. Current behavior stays in force.
 - **Maintenance replies.** Decide whether Forget, Purge and Restore should
   carry only fields meaningful to each outcome. Preserve live task and saved
   work distinctions, uncertainty, retained files, movement and History
-  reporting. Keep CLI JSON and Sync confirmation separate. The saved work
-  refusal on Restore is a defect of its own ([BUG-0539](BUGS.md#bug-0539)).
+  reporting. Keep CLI JSON and Sync confirmation separate. O30 fixed
+  the saved work refusal on Restore ([BUG-0539](BUGS.md#bug-0539)).
 
 **Deferred consolidation** (user, 2026-12-29, unowned). Reconsider only
 with evidence that the remaining path preserves the relevant guarantee.

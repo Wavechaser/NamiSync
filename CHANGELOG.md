@@ -48,6 +48,14 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Keep reviews and retries on the intended work (2026-12-30)
+
+[O29 and O30](docs/M2_PLAN.md#m2-sibling-review) keep Forget and Purge
+review instructions on the selected databases and explain when saved
+work blocks a restore. History rejects an empty run token. Comparison
+keeps searches entered during Retry. An Inventory review limit no longer
+leaves a saved Baseline marked as interrupted after a clean restart.
+
 #### Save recovery sooner, apply missing-row changes atomically and speed up run opening (2026-12-30)
 
 [O8](docs/M2_PLAN.md#segment-o--optimization) reserves
@@ -69,8 +77,7 @@ cover locked History, transaction counts and 100,000-operation plans.
 
 The [M2 sibling review](docs/M2_PLAN.md#m2-sibling-review) found five
 more cases across CLI selection, Comparison search, Baseline recovery
-and root overlap. It records reproductions and proposed checks.
-Product behavior is unchanged.
+and root overlap.
 
 #### Service database, CLI and desktop errors (2026-12-28)
 

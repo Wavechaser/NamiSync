@@ -5,30 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## O8, O27 and O28 — 2026-12-30, against `c5297d9d`
+## M2 sibling fixes — 2026-12-30, against `13512e03`
 
-**Current state** — [O8, O27 and O28](M2_PLAN.md#segment-o--optimization)
-are complete on `milestone2`. Keep the shared one-second History wait at
-confirmed Windows session end. Visibility actions are atomic. Check the
-ledger before retrying an unknown commit. Older builds cannot resume
-newly tagged Sync runs.
+**Current state** — [O29 and O30](M2_PLAN.md#m2-sibling-review) and
+three small fixes landed on local `milestone2`. BUG-0532 and 0533
+still pass. The user deferred [0537](BUGS.md#bug-0537). The conservative
+root overlap check remains unchanged.
 
-**Verified** — [All three comparisons and the exit gate](../evidence/EV-0079/README.md)
-passed, including independent diff and integrated review. The slowest
-holdout took 1.222 s. The serial suite and C: recheck gave 12,400 passes
-after [one fixture correction](BUGS.md#bug-0541). Five symlink privilege
-cases and one exFAT share skipped. All 35 private-desktop journeys and
-13 import contracts passed.
+**Verified** — Interfaces and Workflows passed 7,459 tests. Focused
+Storage tests passed and all 13 import contracts held. All 18 PowerShell
+retries reached the selected review. Independent diff and integrated
+reviews passed.
 
-**Next** — G29–G30 and release remain proposed. The
-[sibling review](M2_PLAN.md#m2-sibling-review) remains paused at
-BUG-0534–0538. [BUG-0539](BUGS.md#bug-0539) and the separate measurement
-launcher [BUG-0540](BUGS.md#bug-0540) remain open. Keep the
+**Next** — G29–G30 and release remain proposed. The measurement launcher
+[BUG-0540](BUGS.md#bug-0540) remains open. Keep the
 [browser retry idea](M2_PLAN.md#browser-read-retries-after-gui-close)
 for consideration after GUI close. D1 hardware stays with its originating
 thread. Prior clipboard permission was used.
 
 **In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
 
-**Not verified** — No actual Windows sign-out, power cut, input-desktop
-tests, live database rehearsal or release gates.
+**Not verified** — No headed windows, full repository suite or release
+gates this round. Recovery used lowered limits. Production-scale growth
+was outside this check.

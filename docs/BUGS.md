@@ -5082,13 +5082,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0537"></a>
 
-- MODERATE - OPEN (2026-12-29). Root spelling conflation. Distinct NTFS
+- MODERATE - OPEN (2026-12-30). Root spelling conflation. Distinct NTFS
   sibling folders named U+10400 and U+10428 resolved separately but
   Setup and Sync validation rejected the pair as nested or identical.
   Preflight's overlap predicate agreed. Cause: the root checks fold
   these names together with `normcase` even though their file identities
   and relative keys differ ([BUG-0353](#bug-0353)). This safe refusal
   occurs at a [retained spelling check](DEFENSE.md#253-guard-family-dispositions).
+  Reproduced again and deferred by the user on 2026-12-30. No row owns
+  a change to root identity. Before relaxing the check, verify aliases,
+  missing targets and identical and nested roots across all three paths.
 
 <a id="bug-0505"></a>
 
