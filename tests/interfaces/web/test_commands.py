@@ -54,11 +54,9 @@ from namisync.interfaces.web.bridge import (
 )
 from namisync.interfaces.web.commands import (
     ADAPTER_PUBLIC_VIEW_DATACLASSES,
-    CommandAccess,
     CommandAdmissionError,
     CommandConflictError,
     CommandPayloadError,
-    CommandRetry,
     CommandResponsePolicy,
     CommandWork,
     PickerUnavailableError,
@@ -713,7 +711,7 @@ def test_br_g_32_production_command_table_is_exact_immutable_and_policy_complete
     with pytest.raises(TypeError):
         commands["future_command"] = commands["pick_folder"]  # type: ignore[index]
     with pytest.raises(FrozenInstanceError):
-        commands["pick_folder"].retry = CommandRetry.NONE  # type: ignore[misc]
+        commands["pick_folder"].work = CommandWork.ASYNC_SMALL  # type: ignore[misc]
 
 
 @pytest.mark.parametrize("corruption", ("unknown", "missing", "order"))
@@ -769,7 +767,6 @@ def test_operation_anchor_request_is_exact_read_only_and_session_bound() -> None
     assert service.calls == [("get-plan-operation-anchor", TASK_ID, {
         "session_id": SESSION_ID, "expected_revision": 3, "operation_id": "8" * 32,
     })]
-    assert spec.access is CommandAccess.READ_ONLY
     invalid = [
         {**payload, "node_id": "node-" + "9" * 32},
         {key: value for key, value in payload.items() if key != "session_id"},
@@ -791,7 +788,6 @@ def test_inventory_anchor_is_bounded_exact_read_only_and_session_bound():
     assert _invoke(spec, payload)["index"] == 17
     boundary_payload = {**payload, "item_id": "é" * 512}
     assert _invoke(spec, boundary_payload)["index"] == 17
-    assert spec.access is CommandAccess.READ_ONLY
     for invalid in ({**payload, "command_id": "a" * 32}, {**payload, "node_id": "node-" + "9" * 32},
                     {**payload, "session_id": "foreign"}, {**payload, "expected_revision": True},
                     {**payload, "item_id": ""}, {**payload, "item_id": "x" * 1025},
@@ -1058,6 +1054,22 @@ def test_m1_7_plan_commands_refuse_unbounded_or_noncanonical_payloads(command, p
     commands, _slots, _service = _commands()
     with pytest.raises(CommandPayloadError):
         _invoke(commands[command], payload)
+
+
+def test_execute_requires_command_id_and_revision_and_list_tasks_rejects_both() -> None:
+    commands, _, registry = _commands()
+    payload = {
+        "task_id": TASK_ID, "request_id": "4" * 32, "command_id": COMMAND_ID,
+        "expected_revision": 1, "destructive_acknowledged": False,
+    }
+    for field in ("command_id", "expected_revision"):
+        missing = {key: value for key, value in payload.items() if key != field}
+        for invalid in (missing, {**payload, field: True}):
+            with pytest.raises(CommandPayloadError):
+                _invoke(commands["start_execution"], invalid)
+        with pytest.raises(CommandPayloadError):
+            _invoke(commands["list_tasks"], {field: payload[field]})
+    assert registry.calls == []
 
 
 def test_plan_filter_contract_admits_rename_and_rejects_retired_recase() -> None:

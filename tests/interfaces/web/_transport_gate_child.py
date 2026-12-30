@@ -402,12 +402,9 @@ def _test_spec(
     browser_gate: _BrowserGateControl | None,
 ):
     from namisync.interfaces.web.commands import (
-        CommandAccess,
         CommandPayloadError,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
 
     def validate(payload: object) -> _Report:
@@ -580,11 +577,7 @@ def _test_spec(
     return CommandSpec(
         validate_payload=validate,
         handler=report,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
     )
 
 

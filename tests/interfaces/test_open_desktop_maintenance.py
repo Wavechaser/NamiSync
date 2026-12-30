@@ -35,7 +35,7 @@ from namisync.interfaces.web.bridge import (
     BRIDGE_SCHEMA_VERSION, AdmissionGranted, BridgeDispatcher,
 )
 from namisync.interfaces.web.commands import (
-    CommandAccess, CommandResponsePolicy, CommandRetry, CommandSpec, FieldRequirement,
+    CommandResponsePolicy, CommandSpec,
 )
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.web.paths import WindowsPathLeaseNative
@@ -479,11 +479,7 @@ class _ClosingWindow:
             commands={"work": CommandSpec(
                 validate_payload=lambda payload: payload,
                 handler=lambda payload: self._calls[payload["call"]](),
-                access=CommandAccess.MUTATING,
-                command_id=FieldRequirement.FORBIDDEN,
-                revision=FieldRequirement.FORBIDDEN,
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
-                retry=CommandRetry.NONE,
             )},
             admit=lambda _name: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)),
         )

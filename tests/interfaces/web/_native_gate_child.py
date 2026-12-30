@@ -559,11 +559,8 @@ def _install_native_observer(
 def _run_live(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     from namisync.interfaces.web import bridge, host
     from namisync.interfaces.web.commands import (
-        CommandAccess,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
@@ -574,11 +571,7 @@ def _run_live(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         return CommandSpec(
             validate_payload=lambda payload: payload,
             handler=handler,
-            access=CommandAccess.READ_ONLY,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=CommandResponsePolicy.INTERACTIVE,
-            retry=CommandRetry.NONE,
         )
     recorder.set("runtime", _runtime_identity())
     recorder.set("input_index", str(arguments.index.resolve()))
@@ -1022,11 +1015,8 @@ def _run_packaged_popup(
 
     from namisync.interfaces.web import bridge, host
     from namisync.interfaces.web.commands import (
-        CommandAccess,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
@@ -1107,11 +1097,7 @@ def _run_packaged_popup(
         spec = CommandSpec(
             validate_payload=lambda payload: payload,
             handler=packaged_probe,
-            access=CommandAccess.READ_ONLY,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=CommandResponsePolicy.INTERACTIVE,
-            retry=CommandRetry.NONE,
         )
         return {"packaged_probe": spec}
 
@@ -1283,8 +1269,8 @@ def _run_runtime_refusal(
 def _run_reload_containment(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     from namisync.interfaces.web import bridge, host
     from namisync.interfaces.web.commands import (
-        CommandAccess, CommandRetry, CommandSpec, CommandResponsePolicy,
-        CommandWork, FieldRequirement,
+        CommandSpec, CommandResponsePolicy,
+        CommandWork,
     )
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
@@ -1403,11 +1389,7 @@ def _run_reload_containment(arguments: argparse.Namespace, recorder: _Recorder) 
         return {"ab6_hold": CommandSpec(
             validate_payload=lambda payload: payload,
             handler=hold,
-            access=CommandAccess.MUTATING,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
-            retry=CommandRetry.NONE,
             work=CommandWork.ASYNC_SMALL,
         )}
 

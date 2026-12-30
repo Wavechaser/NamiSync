@@ -2080,17 +2080,13 @@ class _Control:
 
 def _test_spec(handler: Callable[[object], object]) -> object:
     from namisync.interfaces.web.commands import (
-        CommandAccess, CommandRetry, CommandSpec, CommandResponsePolicy, FieldRequirement,
+        CommandSpec, CommandResponsePolicy,
     )
 
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
     )
 
 

@@ -451,7 +451,9 @@ owns the real post-effect failure/recovery path. Source helper names, copied
 predicates, timer-allocation counts and duplicate envelope checks are not
 additional product guarantees. Keep accessible markup and security-boundary
 checks. Compare native commands and browser response policies against the
-independent command catalog. Optional Plan-again tracing records the
+independent command catalog. Exercise ID and revision requirements before
+handlers run, and read retries and mutation observation through the browser
+wrappers. Optional Plan-again tracing records the
 product's eligibility decision without reproducing it.
 
 Frontend static Node probes use `run_node_probe`. Node and private-desktop
@@ -821,9 +823,11 @@ Keep one independently specified expected command catalog for exposure/policy
 checks; consumers reuse it or derive operational lists from production specs.
 Derivation must not make unintended command exposure self-accepting.
 The literal oracle lives in `tests/interfaces/web/_command_catalog.py`; its
-ordered names and complete policy facts feed the native, browser, installed-host
-and benchmark checks. Browser/native agreement alone is insufficient. Keep
-unknown, missing and wrong-policy controls, explicit test-command extensions,
+ordered names, readiness phases, work classes and response policies feed the
+native, browser, installed-host and benchmark checks. Browser/native agreement
+alone is insufficient. Keep controls for extra, missing and reordered
+commands and for wrong phases, routing and response policies. Retain
+explicit test-command extensions,
 immutable production specs and test-support exclusion from the wheel.
 Optional measurement runs are not automatic gates. Known direct consumer breaks
 still need migration or an explicit disposition. Evidence retention follows

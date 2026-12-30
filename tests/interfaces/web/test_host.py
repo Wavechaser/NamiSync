@@ -30,11 +30,8 @@ from namisync.core.models import VolumeId
 from namisync.db.schema import HISTORY_SCHEMA_VERSION
 from namisync.interfaces.web.bridge import AdmissionRefused, BridgeDispatcher, NativeFolderDrops
 from namisync.interfaces.web.commands import (
-    CommandAccess,
-    CommandRetry,
     CommandSpec,
     CommandResponsePolicy,
-    FieldRequirement,
     PickerUnavailableError,
 )
 from namisync.interfaces.web.document_channel import (
@@ -1503,11 +1500,7 @@ def test_host_admission_uses_the_final_composed_command_mapping() -> None:
         "headed_probe": CommandSpec(
             validate_payload=lambda payload: payload,
             handler=lambda payload: {"seen": payload["value"]},
-            access=CommandAccess.READ_ONLY,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=CommandResponsePolicy.INTERACTIVE,
-            retry=CommandRetry.NONE,
         )
     }
     dispatcher = host._bridge_dispatcher(
@@ -4070,11 +4063,7 @@ def test_third_document_contains_a_held_refused_native_return(
         commands={"refused_probe": CommandSpec(
             validate_payload=lambda payload: payload,
             handler=lambda _payload: pytest.fail("retired command ran"),
-            access=CommandAccess.READ_ONLY,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=CommandResponsePolicy.INTERACTIVE,
-            retry=CommandRetry.NONE,
         )},
         admit=lambda _name: AdmissionRefused(),
     )

@@ -1679,23 +1679,14 @@ def _rebind_fixture(fixed: PlanArtifact, actual: PlanArtifact) -> PlanArtifact:
 
 def _headed_test_spec(handler: Callable[[object], object]) -> object:
     from namisync.interfaces.web.commands import (
-        CommandAccess,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
 
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        # Activation mutates only the test fixture's visible-task selection;
-        # classify the combined metadata/activation command conservatively.
-        access=CommandAccess.MUTATING,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
     )
 
 

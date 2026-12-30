@@ -48,13 +48,10 @@ from namisync.interfaces.web.bridge import (
     snapshot_bridge_response_result,
 )
 from namisync.interfaces.web.commands import (
-    CommandAccess,
     CommandConflictError,
     CommandPayloadError,
-    CommandRetry,
     CommandSpec,
     CommandResponsePolicy,
-    FieldRequirement,
     FolderChoiceChangedError,
     FolderChoiceUnavailableError,
     PickerUnavailableError,
@@ -225,11 +222,7 @@ def _spec(
     return CommandSpec(
         validate_payload=validator,
         handler=handler,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
         phase=phase,
     )
 

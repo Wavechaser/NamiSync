@@ -694,12 +694,9 @@ def _test_report_spec(
     schedule_a1_keyboard: object = None,
 ):
     from namisync.interfaces.web.commands import (
-        CommandAccess,
         CommandPayloadError,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
 
     parts: list[tuple[str, object]] = []
@@ -933,11 +930,7 @@ def _test_report_spec(
     return CommandSpec(
         validate_payload=validate,
         handler=report,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
     )
 def _valid_complete_report(
     payload: dict[str, object],

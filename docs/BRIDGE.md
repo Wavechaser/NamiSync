@@ -691,8 +691,10 @@ Of the `TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
 Plan again the page words that one "Close two finished tasks". `internal_error` after
 admitted work may instead mean uncertain result delivery; the task-command
 wrappers retain their existing uncertainty recovery. Native command rows
-declare phase and retry policy. The host enforces phase admission and the
-browser wrappers implement retries. Handler data cannot change either.
+bind the payload validator and handler to a readiness phase, work class
+and response policy. Validators enforce each command's ID and revision
+fields. The host enforces phase admission and browser wrappers decide
+when to retry. Handler data cannot change either decision.
 No private detail is appended to errors.
 
 `admission_busy` is a definitive task start refusal when the dispatcher

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from namisync.interfaces.web.bridge import AdmissionGranted, BridgeDispatcher
 from namisync.interfaces.web.commands import (
-    CommandAccess, CommandResponsePolicy, CommandRetry, CommandSpec, FieldRequirement,
+    CommandResponsePolicy, CommandSpec,
 )
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 
@@ -14,11 +14,7 @@ def dispatch_result(value: object) -> dict[str, object]:
     spec = CommandSpec(
         validate_payload=lambda payload: payload,
         handler=lambda _payload: value,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
         phase=CommandPhase.OPEN,
     )
     dispatcher = BridgeDispatcher(

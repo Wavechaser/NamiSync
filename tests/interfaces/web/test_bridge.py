@@ -27,12 +27,9 @@ from namisync.interfaces.web.bridge import (
     start_edge_chromium,
 )
 from namisync.interfaces.web.commands import (
-    CommandAccess,
-    CommandRetry,
     CommandSpec,
     CommandResponsePolicy,
     CommandWork,
-    FieldRequirement,
 )
 from namisync.interfaces.web.document_channel import DocumentChannel
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
@@ -50,11 +47,7 @@ def _test_spec(handler) -> CommandSpec:
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.INTERACTIVE,
-        retry=CommandRetry.NONE,
     )
 
 
@@ -62,11 +55,7 @@ def _async_test_spec(handler) -> CommandSpec:
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.MUTATING,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
-        retry=CommandRetry.NONE,
         work=CommandWork.ASYNC_SMALL,
     )
 
@@ -75,11 +64,7 @@ def _observed_direct_spec(handler) -> CommandSpec:
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.MUTATING,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
-        retry=CommandRetry.NONE,
     )
 
 
@@ -87,11 +72,7 @@ def _unobserved_async_spec(handler) -> CommandSpec:
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
-        retry=CommandRetry.NONE,
         work=CommandWork.ASYNC_SMALL,
     )
 
@@ -1913,11 +1894,7 @@ def test_current_direct_command_has_no_original_result_custody(
         commands={"current": CommandSpec(
             validate_payload=lambda payload: payload,
             handler=lambda payload: calls.append(payload) or {"current": True},
-            access=CommandAccess.READ_ONLY,
-            command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
             response_policy=response_policy,
-            retry=CommandRetry.NONE,
         )},
         admit=_admit_open,
     )

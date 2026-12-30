@@ -415,12 +415,9 @@ def _benchmark_specs(
     publisher: EvidencePublisher,
 ):
     from namisync.interfaces.web.commands import (
-        CommandAccess,
         CommandPayloadError,
-        CommandRetry,
         CommandSpec,
         CommandResponsePolicy,
-        FieldRequirement,
     )
 
     def validate_start(payload: object) -> _Payload:
@@ -517,24 +514,16 @@ def _benchmark_specs(
         marker.write_bytes(b"")
         return {"accepted": True}
 
-    common = {
-        "command_id": FieldRequirement.FORBIDDEN,
-        "revision": FieldRequirement.FORBIDDEN,
-        "response_policy": CommandResponsePolicy.INTERACTIVE,
-        "retry": CommandRetry.NONE,
-    }
     return {
         "benchmark_start": CommandSpec(
             validate_payload=validate_start,
             handler=start,
-            access=CommandAccess.MUTATING,
-            **common,
+            response_policy=CommandResponsePolicy.INTERACTIVE,
         ),
         "benchmark_report": CommandSpec(
             validate_payload=validate_report,
             handler=report,
-            access=CommandAccess.READ_ONLY,
-            **common,
+            response_policy=CommandResponsePolicy.INTERACTIVE,
         ),
     }
 

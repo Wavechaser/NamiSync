@@ -78,7 +78,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
          desc="Composition root of the desktop: instance lease, NamiSyncService, TaskRegistry, BridgeDispatcher, UiStateOwner, appearance, document channel, readiness gate and close controller.")
     node("host.bridge", "Bridge dispatcher", "Exact-origin trust, 64 KiB request wall, envelope v1.", [W + "bridge.py"], "host", W + "bridge.py",
          desc="BridgeDispatcher.dispatch admits one JSON request from the exact trusted document, bounds it before parsing into presentation values, asks readiness to admit the command, and returns a v1 response envelope capped at 8 MiB.")
-    node("host.commands", "Command table", "CommandSpec per command: validator, handler, access, retry, phase.", [W + "commands.py"], "host", W + "commands.py")
+    node("host.commands", "Command table", "Each CommandSpec binds a validator and handler to a phase, work class and response policy.", [W + "commands.py"], "host", W + "commands.py")
     node("host.drain", "Task registry and drain", "Per-task delivery state, read_task_snapshot, review state owners.", [W + "drain.py"], "host", W + "drain.py",
          desc="TaskRegistry implements TaskAuthority. It owns command receipts, snapshot reduction, delivery generations and the Plan and Inventory review states. An import contract forbids it from reaching the dispatcher, service or lifecycle aggregate.")
     node("host.snapshot", "Task snapshot", "Reduces observer updates into snapshot v8 with ETA.", [W + "task_snapshot.py"], "host", W + "task_snapshot.py")
@@ -281,8 +281,8 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     G1, G2, G3, G4, G5 = "Desktop wire", "Application", "Sessions and events", "Domain pipeline", "Persistence"
     con("bridgeenv", G1, "Bridge envelope v1", "host.bridge", ["page.bridge"], "interfaces/web/bridge.py", "One JSON request per command from the exact trusted origin; the complete request is bounded before any presentation value is built.",
         ["request ≤ 64 KiB UTF-8", "command: snake_case ≤ 64 chars, allowlisted", "response {schema_version: 1, request_id, ok, result}", "response ≤ 8 MiB canonical JSON"])
-    con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "The immutable row for each of more than 90 commands: how it is validated, who handles it and how it may be retried.",
-        ["validate_payload, handler", "access: read-only | mutating", "command_id, revision: forbidden | required", "retry: none | same-payload-once", "phase: bootstrap | open; work: direct | async-small"])
+    con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "An immutable row selects how the bridge admits, validates and dispatches each command.",
+        ["validate_payload, handler", "phase: bootstrap | open", "work: direct | async-small", "response_policy: CommandResponsePolicy"])
     con("snapshot", G1, "Task snapshot v8", "host.snapshot", ["page.bridge", "page.rail"], "interfaces/web/task_snapshot.py", "The host reduces ordered events continuously. Repeated reads consume nothing.",
         ["task_id, session_id, revision", "session_state, lifecycle_state, phase", "presentation, active_item, verify_entered", "gap_first_missed_seq, loss_count, lifecycle_changes", "terminal_result, can_pause, can_resume, can_stop"], ["session"])
     con("visible", G1, "Visible sequence and windows", "host.review", ["page.plan", "page.inv"], "interfaces/web/visible_sequence.py", "Compact visibility indexes over a projection; collapse and search never reinterpret membership or selection.",

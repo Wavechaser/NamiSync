@@ -71,7 +71,7 @@ class _HeldRestore:
     def extension(self, _document: object, registry: object) -> dict[str, object]:
         import namisync.db.maintenance as maintenance
         from namisync.interfaces.web.commands import (
-            CommandAccess, CommandResponsePolicy, CommandRetry, CommandSpec, FieldRequirement,
+            CommandResponsePolicy, CommandSpec,
         )
 
         service = registry._lifecycle
@@ -92,9 +92,7 @@ class _HeldRestore:
 
         return {"test_restore": CommandSpec(
             validate_payload=lambda payload: payload, handler=restore,
-            access=CommandAccess.MUTATING, command_id=FieldRequirement.FORBIDDEN,
-            revision=FieldRequirement.FORBIDDEN,
-            response_policy=CommandResponsePolicy.FEEDBACK_ONLY, retry=CommandRetry.NONE,
+            response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
         )}
 
     def closing(self) -> None:

@@ -1992,17 +1992,13 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
 
 def _trace_spec(handler: object) -> object:
     from namisync.interfaces.web.commands import (
-        CommandAccess, CommandRetry, CommandSpec, CommandResponsePolicy, FieldRequirement,
+        CommandSpec, CommandResponsePolicy,
     )
 
     return CommandSpec(
         validate_payload=lambda payload: payload,
         handler=handler,
-        access=CommandAccess.READ_ONLY,
-        command_id=FieldRequirement.FORBIDDEN,
-        revision=FieldRequirement.FORBIDDEN,
         response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
-        retry=CommandRetry.NONE,
     )
 
 
