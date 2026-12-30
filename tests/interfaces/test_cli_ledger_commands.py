@@ -1000,6 +1000,16 @@ def test_an_interrupted_missing_change_points_to_the_rows_not_history(
 # history filters
 
 
+@pytest.mark.parametrize("options", [(), ("--limit", "1"), ("--kind", "sync")])
+def test_history_rejects_an_explicit_empty_run(tmp_path: Path, options) -> None:
+    databases = _databases(tmp_path)
+    code, output, errors = _cli("history", "", *options, *databases)
+    assert code == EXIT_USAGE and not output and "run token" in errors
+    code, result = _json("history", "", *options, *databases)
+    assert (code, result["reason"], result["reason_detail"]) == (EXIT_USAGE, "input", "run-empty")
+    assert "runs" not in result and "run" not in result
+
+
 def test_history_filters_by_kind_and_since_and_pages_by_cursor(tmp_path: Path) -> None:
     _source, target, databases = _synced(tmp_path)
     for _ in range(2):

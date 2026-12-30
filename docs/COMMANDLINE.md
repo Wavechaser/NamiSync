@@ -43,7 +43,8 @@ desktop implementation and retains no console window.
   a commit token; with `--commit TOKEN` the commitment is that token
   ([Commit tokens](#commit-tokens)).
 - `namisync history [RUN]`: list retained run summaries or render one summary
-  and stream its typed item detail in bounded database pages.
+  and stream its typed item detail in bounded database pages. Omit RUN to
+  list runs. An explicit empty string exits 2 (`input`, `run-empty`).
 
 Recent-run listings include blocked/deferred exception counts and history
 duplicate/rejected receipt counts, so a filesystem-completed safe subset or a
@@ -1337,7 +1338,7 @@ commands](#ledger-commands) add these `reason_detail` values:
 `no-refresh-needs-location-id`, `run-with-filters` and
 `json-needs-review-only-or-commit` (`usage`), and
 `settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
-`listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path`,
+`listing-cursor`, `history-cursor`, `run-empty`, `unknown-path`, `visibility-path`,
 `forget-token-unreadable`, `purge-token-unreadable`, `prune-history-token-unreadable`,
 `prune-days` and `reset-token-unreadable` (`input`).
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`

@@ -1915,7 +1915,12 @@ def _run_history(
     namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
 ) -> int:
     filtered = namespace.kind is not None or namespace.since is not None
-    if namespace.run and (filtered or namespace.after is not None):
+    if namespace.run == "":
+        print("Input error: RUN needs a run token.", file=stderr)
+        print("Leave RUN out to list runs, or copy a token from `namisync history`.", file=stderr)
+        _reason("input", "run-empty")
+        return EXIT_USAGE
+    if namespace.run is not None and (filtered or namespace.after is not None):
         print(
             "Input error: --kind, --since and --after filter the list of runs, "
             "not one run.",
@@ -1939,7 +1944,7 @@ def _run_history(
     service, ledger, history = opened
     report = _JSON.get()
     try:
-        if namespace.run:
+        if namespace.run is not None:
             try:
                 run = service.get_history_summary(namespace.run, read_ledger=read_ledger)
             except KeyError as error:

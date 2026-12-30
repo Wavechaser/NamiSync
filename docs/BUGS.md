@@ -5159,13 +5159,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0534"></a>
 
-- MINOR - OPEN (2026-12-29). History run argument conflation.
+- MINOR - FIXED (2026-12-30). History run argument conflation.
   With a recorded run, `history "" --json` returned the run list and
   exit 0. Adding `--limit 1` also succeeded. An empty run supplied by a
-  script can therefore select a different operation silently. Cause:
-  the CLI History handler tests the run's truth value and loses the
-  distinction between an omitted argument and a supplied empty string.
-  Compare [BUG-0524](#bug-0524) and `verify --run ""`, which exits 2.
+  script silently selected a different operation. Cause: the CLI tested
+  the run's truth value. It now lists runs only when RUN is omitted.
+  An explicit empty value fails before a read with exit 2 and `run-empty`,
+  as for `verify --run ""`. Checked text and JSON with and without
+  filters and a limit. Compare [BUG-0524](#bug-0524).
 
 <a id="bug-0524"></a>
 
