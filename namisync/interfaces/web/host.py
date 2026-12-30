@@ -1334,6 +1334,9 @@ def run_desktop(
     initial_appearance = None
     close_controller: _DesktopCloseController | None = None
     appearance_controller = None
+    from .feedback import DesktopFeedback
+
+    feedback = DesktopFeedback()
     document_channel = None
     startup_gate: DesktopReadinessGate | None = None
     startup_databases: _StartupDatabases | None = None
@@ -1342,6 +1345,7 @@ def run_desktop(
 
     def close_appearance() -> None:
         nonlocal appearance_controller, document_channel
+        feedback.close()
         controller = appearance_controller
         appearance_controller = None
         channel = document_channel
@@ -1379,6 +1383,7 @@ def run_desktop(
         # commands and window are composed before any database work.
         service = _create_service(paths)
         registry = _task_registry(service)
+        registry.set_feedback(feedback)
         cosmetics = _ui_state_owner(paths.ui_state)
         initial_appearance = _read_initial_appearance(cosmetics)
         startup_gate = DesktopReadinessGate(startup_deadline_scheduler)
@@ -1536,6 +1541,10 @@ def run_desktop(
             # ready; the service never closes under their work.
             startup_databases.join()
 
+        def accept_close() -> None:
+            startup_gate.cancel()
+            feedback.close()
+
         close_controller = _DesktopCloseController(
             window,
             service,
@@ -1549,7 +1558,7 @@ def run_desktop(
             close_appearance=close_appearance,
             startup_close_requested=notice.request_close,
             close_status=notice.show_close_status,
-            accept_close=startup_gate.cancel,
+            accept_close=accept_close,
         )
 
         replacement_retired = False
@@ -1698,6 +1707,14 @@ def run_desktop(
                 bind_document_channel()
 
             window.events.before_load += before_document_load
+
+            def bind_feedback() -> None:
+                try:
+                    feedback.bind(window.native, registry)
+                except Exception as error:
+                    _log_presentation_failure("taskbar.configuration_failed", error)
+
+            window.events.before_show += bind_feedback
             try:
                 appearance_controller = _configure_window_appearance(
                     window,
@@ -1824,7 +1841,11 @@ def run_desktop(
 
         from .frame import configure_session_end
 
-        configure_session_end(window, close_controller._end_session)
+        def end_session() -> None:
+            feedback.close()
+            close_controller._end_session()
+
+        configure_session_end(window, end_session)
         window.events.closing += close_controller._on_closing
         # Database work overlaps WebView2 initialization; once loaded, the
         # page shows its startup notice and the readiness gate holds commands.

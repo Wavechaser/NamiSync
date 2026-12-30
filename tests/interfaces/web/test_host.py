@@ -796,8 +796,9 @@ def _patch_primary(
     )
     slots = SimpleNamespace()
     registry = SimpleNamespace(
+        set_feedback=lambda feedback: setattr(registry, "feedback", feedback),
         bind_recovery_order=lambda saved: lambda: saved,
-        restore_tasks=lambda: None,
+        restore_tasks=lambda: setattr(registry, "at_restore", registry.feedback),
         begin_close=lambda: order.append("registry.begin_close"),
     )
     commands = SimpleNamespace()
@@ -1044,6 +1045,7 @@ def test_host_prepares_before_create_and_starts_only_edge(
     )
     assert commands_entry[1]["slots"] is slots_entry[1]
     _, service, registry = next(item for item in order if item[0] == "task_registry")
+    assert registry.at_restore is registry.feedback
     assert commands_entry[1]["registry"] is registry
     assert commands_entry[1]["service"] is service
     owner_entry = next(item for item in order if item[0] == "ui_state_owner")
@@ -2328,6 +2330,7 @@ def test_failed_startup_keeps_recovery_exclusive_through_service_cleanup(tmp_pat
         return close(service)
 
     monkeypatch.setattr(host, "_task_registry", lambda service: SimpleNamespace(
+        set_feedback=lambda feedback: None,
         bind_recovery_order=lambda saved: lambda: saved, restore_tasks=refuse, begin_close=lambda: None,
     ))
     monkeypatch.setattr(_RecordedService, "close", cleanup)
@@ -3835,7 +3838,8 @@ def test_frame_registers_at_before_show_and_follows_appearance_material(
     assert len(configured) == 1
     assert observers == [configured[0].material_presented]
     events = webview.window.events
-    session, caption = events.before_show.handlers
+    session, feedback, caption = events.before_show.handlers
+    assert feedback.__name__ == "bind_feedback"
     assert session.__qualname__ == "configure_session_end.<locals>.before_show"
     assert caption == configured[0]._before_show
     assert configured[0]._before_show not in events.before_load.handlers

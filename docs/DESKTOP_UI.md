@@ -70,6 +70,20 @@ never enabled. Host
 mechanics are in
 [INTERFACES](INTERFACES.md#window-frame).
 
+### Taskbar
+
+The button follows the single running task across tabs and while minimized.
+Multiple running tasks or an unknown total show activity. Paused tasks
+show yellow when no other work is running. Waiting and restored holds
+contribute nothing. A background failure or checksum mismatch leaves a red
+indicator when idle until the user returns or starts work.
+
+Sync execution and integrity runs ending in the background, including
+cancellations, request one flash per two-second group. Other runs join
+only on failure or mismatch. The first eligible finish starts the timer.
+Returning cancels pending attention and stops flashing. NamiSync never
+activates the window to announce a result.
+
 Microsoft's [Fluent](https://github.com/microsoft/fluentui/) and
 [WinUI](https://github.com/microsoft/microsoft-ui-xaml/) examples guide behavior,
 states and accessibility; the packaged web surface remains plain same-origin ES

@@ -408,6 +408,12 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Background task feedback (2026-12-30)
+
+The Windows taskbar follows active runs across tabs, shows a pause or
+background error, and flashes once for grouped Sync and integrity finishes
+or errors. Returning clears attention. Saved results stay silent.
+
 #### Plan background task feedback (2026-12-29)
 
 [G29 and G30](docs/M2_PLAN.md#background-task-feedback) propose taskbar

@@ -25,7 +25,7 @@ The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 Segments A, B, C and
 [D](#segment-d--look-before-syncing) remain closed. [G25–G28](#segment-g--gui-polish)
-are complete. G29–G30 are proposed desktop ride-alongs. Release remains
+are complete. [G29](#background-task-feedback) shipped and G30 is active. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1074,7 +1074,20 @@ against any intervening S43 and S45 changes before building. The
 [browser read retry follow-up](#browser-read-retries-after-gui-close)
 is for consideration after GUI close and adds no work to G.
 
-- **M2-G29 Taskbar progress and attention** (proposed).
+The user accepted both rows on 2026-12-30 against `34334294` after S43
+and S45. Each row owns one desktop commit, direct tests, independent diff
+and integrated review, affected ordinary and installed checks, and the
+desktop and interface docs. The host owns foreground tracking and a fixed
+two-second window starting with each channel's first eligible finish.
+No workflow, task result or recovery format changes. Repository stops apply.
+
+- **M2-G29 Taskbar progress and attention** (complete).
+  The installed host exercised native calls on a minimized window with
+  controlled progress, plus real task journeys. Explorer's painted colors
+  and flash visibility still need a visual check.
+  Scope covers the web task registry and presentation state, desktop
+  host and Windows taskbar adapter. Challenge early completion before
+  publication and missed focus changes alongside the host cases below.
   Show progress on the NamiSync window's taskbar button without registration,
   including when minimized or when G30 is off. Follow one running task's
   determinate or indeterminate progress. With several running tasks show
@@ -1092,7 +1105,15 @@ is for consideration after GUI close and adds no work to G.
     failures, foreground changes, cancellation, restart and shutdown. Check
     progress, attention and clearing on the installed Windows desktop.
     Keep the taskbar useful if notification delivery is unavailable.
-- **M2-G30 Completion notifications** (proposed, after G29).
+- **M2-G30 Completion notifications** (active).
+  Rechecked the host after G29. The desktop owns a per-user registration
+  and a separate local run selection. Two Settings commands read state
+  and change one choice at a time. Challenge registration conflicts,
+  unreadable selections, late receipts and pending alerts on opt-out.
+  Scope adds local desktop preferences, native registration and delivery,
+  Settings assets and their command adapters, Bridge and Features docs,
+  and portable removal guidance. Exercise an isolated identity in the
+  installed package. Keep shell tests independent of production preferences.
   Add an opt-in **Completion notifications** switch in Settings, off by
   default. Offer one saved set of run types under it. Start with Sync
   execution, Baseline, Verify and Rebaseline selected. Plan, Inventory scan,

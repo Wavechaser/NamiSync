@@ -377,28 +377,38 @@ class TaskPresentationState:
             throughput_bytes_per_second=rate, eta_seconds=eta,
         )
 
+    @property
+    def feedback_state(self) -> str | None:
+        if self.terminal_observed or self.session_state != "active":
+            return None
+        if self.lifecycle_state in _WORKING_STATES:
+            return "running"
+        if self.lifecycle_state == "paused" and self.started:
+            return "paused"
+        return None
+
+    @property
+    def display_percent(self) -> float | None:
+        progress = self.progress
+        if progress is None or progress["bytes_total"] is None:
+            return None
+        if int(progress["bytes_total"]) > 0:
+            return self.aggregate_high_water
+        if progress["bytes_total"] == "0" and progress["items_total"] is not None and progress["items_total"] > 0:
+            return max(0.0, min(100.0, progress["items_done"] / progress["items_total"] * 100))
+        return None
+
     def snapshot(self) -> dict[str, object]:
         """Return detached, bounded display facts; no retained item-result map."""
 
         progress = self.progress
         active = self.active_item
-        aggregate_percent = (
-            self.aggregate_high_water
-            if progress is not None and progress["bytes_total"] is not None
-            and int(progress["bytes_total"]) > 0 else None
-        )
         item_percent = (
             self.item_high_water
             if active is not None and active["item_bytes_total"] is not None
             and int(active["item_bytes_total"]) > 0 else None
         )
-        display_percent = aggregate_percent
-        if (
-            display_percent is None and progress is not None
-            and progress["bytes_total"] == "0" and progress["items_total"] is not None
-            and progress["items_total"] > 0
-        ):
-            display_percent = max(0.0, min(100.0, progress["items_done"] / progress["items_total"] * 100))
+        display_percent = self.display_percent
         lifecycle = self.lifecycle_state
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {

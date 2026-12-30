@@ -67,6 +67,8 @@ The desktop presents searchable Plan and Inventory views, file-level details,
 progress, throughput and estimated time remaining. Filesystem completion,
 verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
+The Windows taskbar shows progress across tabs, even when minimized.
+It flashes once for nearby background Sync and integrity finishes or errors.
 The desktop's History page and the CLI show retained runs, and Locations
 lists the folders the ledger tracks. Database checks, backs up and restores both
 databases. It can also delete one confirmed maintenance backup or

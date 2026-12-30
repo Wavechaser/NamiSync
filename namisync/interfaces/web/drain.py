@@ -7,12 +7,12 @@ import logging
 from collections import OrderedDict
 from copy import deepcopy
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from threading import Condition, Lock
 from time import monotonic
 from types import MappingProxyType
-from typing import Literal, Never
+from typing import TYPE_CHECKING, Literal, Never
 
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.interfaces.task_port import (
@@ -92,6 +92,9 @@ from .comparison_review import ComparisonReview
 from .storage_review import StorageReview
 from .inventory_review import InventoryReviewState, inventory_scan_scope
 from .task_snapshot import TaskPresentationState
+
+if TYPE_CHECKING:
+    from .feedback import DesktopFeedback
 
 
 # Task-owned inventory commands only. Sync start and execution entries are
@@ -410,6 +413,31 @@ class _TaskState:
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
+    feedback: DesktopFeedback | None = None
+    restored_hold: bool = False
+    pending_finish: Callable[[], None] | None = None
+
+    def publish_feedback(self) -> None:
+        """Only in-memory feedback calls are made under the task lock."""
+        self.restored_hold = False
+        if self.feedback is not None and self.pending_finish is None:
+            with suppress(Exception):
+                self.feedback.started()
+        if self.pending_finish is not None:
+            finish, self.pending_finish = self.pending_finish, None
+            with suppress(Exception):
+                finish()
+
+    def _resume_feedback(self, previous: TaskPresentationState) -> None:
+        # Opening a saved pause restores totals, but only running it counts.
+        current = self.presentation_state
+        if self.session_id is None or current.feedback_state is None:
+            return
+        if self.restored_hold:
+            if current.lifecycle_state in {"running", "pausing"}:
+                self.publish_feedback()
+        elif previous.feedback_state is None:
+            self.publish_feedback()
 
     def sink(self, generation: int) -> TaskObservationSink:
         def recover(record: SessionRecordView) -> None:
@@ -421,6 +449,7 @@ class _TaskState:
                 self.presentation_state = state.recover_lifecycle(
                     record.state, record.started_at is not None, record.resume_notice,
                 )
+                self._resume_feedback(state)
                 self.condition.notify_all()
 
         def fail(session_id: str) -> None:
@@ -476,6 +505,9 @@ class _TaskState:
         return self.presentation_state
 
     def _offer(self, generation: int, update: TaskDeliveryUpdate) -> None:
+        self._reduce(generation, update, live=True)
+
+    def _reduce(self, generation: int, update: TaskDeliveryUpdate, *, live: bool) -> None:
         with self.condition:
             if self.closing or generation != self.generation:
                 return
@@ -490,9 +522,20 @@ class _TaskState:
                 self.ordinary_integrity.offer(update)
             if type(update) is SessionRecordView:
                 self.terminal_record = update
+                if live and self.feedback is not None:
+                    # Capture foreground at delivery. A very short run can
+                    # finish before its start is published or rolled back.
+                    with suppress(Exception):
+                        finish = self.feedback.capture(update, provisional=self.session_id is None)
+                        if self.session_id is None:
+                            self.pending_finish = finish
+                        else:
+                            finish()
             elif update.body_type == "Terminal":
                 self.terminal_event = deepcopy(update)
             self.presentation_state = candidate
+            if type(update) is SessionEventView and update.body_type == "StateChanged":
+                self._resume_feedback(state)
             self.condition.notify_all()
         if candidate.progress_inconsistent and not state.progress_inconsistent:
             _LOG.error("task progress presentation became inconsistent")
@@ -634,7 +677,29 @@ class TaskRegistry:
         # is withheld until the slot is released.
         self._closes_in_flight: set[tuple[str, str | None]] = set()
         self._closing = False
+        self._feedback: DesktopFeedback | None = None
         self.save_release: Callable[[str, str, str | None, bool, str | None], None] | None = None
+
+    def set_feedback(self, feedback: DesktopFeedback) -> None:
+        """Bind the host before restoring or accepting any tasks."""
+        self._feedback = feedback
+
+    def feedback_progress(self) -> tuple[tuple[str, float | None], ...]:
+        """Sample published sessions without repairing observers or starts."""
+        with self._condition:
+            if self._closing:
+                return ()
+            tasks = tuple(self._tasks.values())
+        progress = []
+        for task in tasks:
+            with task.condition:
+                state = task.presentation_state
+                if task.session_id is None or task.closing or task.restored_hold or state is None:
+                    continue
+                activity = state.feedback_state
+                if activity is not None:
+                    progress.append((activity, state.display_percent))
+        return tuple(progress)
 
     def bind_recovery_order(self, saved: tuple[str, ...]) -> Callable[[], tuple[str, ...]]:
         """Reserve cold ids before accepting any new shells or starts."""
@@ -663,6 +728,7 @@ class TaskRegistry:
                 recorded = task.browse is not None and task.browse.record
                 self._tasks[task.task_id] = state = _TaskState(
                     task.task_id, None, self._clock, task_kind=item.task_kind,
+                    feedback=self._feedback, restored_hold=item.held,
                     setup_folders=item.folders, restored=None if item.held else item, predecessor=predecessor,
                     recorded_comparison=recorded, last_run_token=task.last_run,
                     # Without a saved release, a recording's audit is unknown.
@@ -826,6 +892,7 @@ class TaskRegistry:
 
     def _reserve_locked(self, task: _TaskState) -> None:
         # Publication changes visibility only. Replies may arrive in any order.
+        task.feedback = self._feedback
         if task.predecessor is None:
             self._rail.append(task.task_id)
         else:
@@ -1877,6 +1944,7 @@ class TaskRegistry:
                 task.start_command_id = command_id
                 task.prior_session_id = task.prior_delivery = None
                 task.transition = False
+                task.publish_feedback()
                 task.condition.notify_all()
             return candidate
 
@@ -3040,6 +3108,7 @@ class TaskRegistry:
             task.execution_gap_maximum = prior.execution_gap_maximum
             task.execution_membership = prior.execution_membership
             task.presentation_state = prior.presentation_state
+            task.pending_finish = None
             task.observer_failed = False
             task.session_kind = prior.session_kind
             task.prior_session_id = None
@@ -3073,6 +3142,7 @@ class TaskRegistry:
             task.prior_session_id = None
             task.prior_delivery = None
             task.transition = False
+            task.publish_feedback()
             task.condition.notify_all()
 
     def _start_existing_task(
@@ -3114,6 +3184,7 @@ class TaskRegistry:
                     return None
                 task.generation += 1
                 task.presentation_state = None
+                task.pending_finish = None
                 task.terminal_record = task.terminal_event = None
                 task.observer_failed = False
                 task.transition = False
@@ -3217,6 +3288,7 @@ class TaskRegistry:
             task.unsaved = candidate.unsaved
             task.start_response_ids.add(command_id)
             task.transition = False
+            task.publish_feedback()
             task.condition.notify_all()
         return result
 
@@ -3282,19 +3354,6 @@ class TaskRegistry:
             raise ObservationConflictError(
                 "planning lifecycle returned a different task"
             )
-        with provisional.condition:
-            if provisional.closing:
-                raise TaskUnavailableError("task registry closed during start")
-            provisional._presentation(candidate.session_id)
-            provisional.session_id = candidate.session_id
-            if provisional.task_kind is None:
-                provisional.task_kind = "sync-plan"
-            provisional.request_id = candidate.request_id
-            if provisional.task_kind == "sync-plan":
-                provisional.plan_request_id = candidate.request_id
-            provisional.session_kind = provisional.task_kind
-            provisional.start_response_ids.add(command_id)
-            provisional.condition.notify_all()
         with self._condition:
             if self._closing:
                 raise TaskUnavailableError("task registry closed during start")
@@ -3302,8 +3361,22 @@ class TaskRegistry:
                 raise RuntimeError("provisional task delivery is unavailable")
             if provisional.task_id in self._tasks:
                 raise RuntimeError("task delivery publication was repeated")
-            self._provisional.pop(provisional.task_id, None)
-            self._tasks[provisional.task_id] = provisional
+            with provisional.condition:
+                if provisional.closing:
+                    raise TaskUnavailableError("task registry closed during start")
+                provisional._presentation(candidate.session_id)
+                provisional.session_id = candidate.session_id
+                if provisional.task_kind is None:
+                    provisional.task_kind = "sync-plan"
+                provisional.request_id = candidate.request_id
+                if provisional.task_kind == "sync-plan":
+                    provisional.plan_request_id = candidate.request_id
+                provisional.session_kind = provisional.task_kind
+                provisional.start_response_ids.add(command_id)
+                self._provisional.pop(provisional.task_id, None)
+                self._tasks[provisional.task_id] = provisional
+                provisional.publish_feedback()
+                provisional.condition.notify_all()
             self._condition.notify_all()
         return candidate
 
@@ -3377,7 +3450,7 @@ class TaskRegistry:
             )
             validate_session_record_view(current, expected_session_id=session_id)
             if current.result is not None:
-                task._offer(generation, current)
+                task._reduce(generation, current, live=False)
         except BaseException as error:
             failed = True
             interrupted = not isinstance(error, Exception)
