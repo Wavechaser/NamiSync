@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-30).** Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
-[O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are proposed.
+[O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are active.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
@@ -1128,7 +1128,8 @@ is for consideration after GUI close and adds no work to G.
   work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
-  and O5 closed on decisions. O8, O27 and O28 are proposed. O9–O13 are the
+  and O5 closed on decisions. O8, O27 and O28 were accepted on 2026-12-30.
+  O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass).
@@ -1148,6 +1149,15 @@ is for consideration after GUI close and adds no work to G.
   [paired measurements](PERFORMANCE.md#segment-o-comparisons) and independent
   review per row. Stop on lost equivalence or a failed gate. No new
   release limits.
+- **Accepted comparisons (2026-12-30).** Start from `85656e2a`. Review
+  and commit O8, O27 and O28 separately. For O8 save before host return
+  on the O5 lock trials, with a gap on unconfirmed audit, no replay and
+  unchanged ordinary behavior. For O27 count one write transaction for
+  100 missing rows on each route and action. For O28 require lower median
+  elapsed time and peak traced allocations separately at start and resume
+  (100,000 operations, ABBAAB fresh children for each metric). Preserve
+  the outcomes below. Stop on lost guarantees or a failed gate. Renew
+  the uncontended exit gate on the integrated build.
 
 Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
 
@@ -1181,7 +1191,7 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   [Fourteen trials](PERFORMANCE.md#locked-history-at-session-end--2026-12-28)
   showed the cost of waiting for History and of saving before a late
   commit. The user chose recovery first at confirmed Windows session
-  end only. O8 owns the proposed follow-up. Current deadlines still apply.
+  end only. O8 owns the follow-up.
 - **M2-O6 Faster ordinary verification with full coverage** (complete, 2026-12-28, `8568020c`).
   The [checkpoint runner](TESTS.md#4-ordinary-repository) retries actual
   short-name skips and checks both passes. [Three consecutive runs](PERFORMANCE.md#ordinary-checkpoint-verification--2026-12-28)
@@ -1190,27 +1200,44 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
   Cache only the immutable [expected topology](DATABASE.md#exact-topology-authority).
   Both roles built once per process and [repeated reads](PERFORMANCE.md#database-opens--2026-12-28)
   were faster. Candidate admission and migration checks remain in force.
-- **M2-O8 Reserve recovery time at confirmed Windows session end** (proposed).
+- **M2-O8 Reserve recovery time at confirmed Windows session end** (active, accepted 2026-12-30).
+  The host starts one shared one-second History budget at confirmation.
+  The service passes it to dispatcher audit queues before waiting for
+  any ongoing pause. Include blocked offers and flushes. Keep terminal
+  settlement and writer ownership. Check dispatcher, native host and
+  recovery tests, DISPATCHER, INTERFACES and the O5 workload.
   User decision, 2026-12-28. Within the [three-second host wait](INTERFACES.md#closing-the-desktop),
   favor saving the paused task over waiting for History. Accept an
   explicit audit gap when the write cannot be confirmed before saving,
-  even if it later commits. Until implementation, a locked writer can
-  outlast the host wait. Set the budget at acceptance. Check a late
+  even if it later commits. Check a late
   commit, sustained contention, a pause already in progress and multiple
   tasks. Preserve ordinary Pause and window-close retries, exact reopened
   results, no replay and the [uncontended exit gate](PERFORMANCE.md#desktop-pause-at-session-end).
-- **M2-O27 One transaction per visibility action** (proposed).
+- **M2-O27 One transaction per visibility action** (active, accepted 2026-12-30).
+  The recorder and writer own atomicity. Keep CLI scope reads paged.
+  Update visibility in Inventory and runtime, service, CLI and its error
+  owner, bridge validation and desktop messages, with database, CLI,
+  desktop, renderer and replay tests. Update DATABASE, INVENTORY,
+  INTERFACES, COMMANDLINE, BRIDGE and DESKTOP_UI where affected.
+  Both routes report completed, failed, ledger-replaced or commit-unknown.
+  Preserve success counts. Definite failures and replacement confirm no
+  changes. Unknown means check before retry, all desktop rows unresolved
+  and no CLI counts. Keep CLI v1 fields and add visibility_disposition.
   User decision, 2026-12-29. Acknowledge and Restore should commit each
   action in one ledger transaction, even though that changes how a failure
   reads. Today every row opens its own claim and transaction. First
   consumers are the desktop action and `namisync missing`. A definite
-  failure or a replaced ledger then changes nothing. Settle the reply and
-  the CLI JSON at acceptance, including a commit whose outcome is unknown.
+  failure or a replaced ledger then changes nothing.
   - **Gate.** Compare the same missing rows before and after, on both routes.
     Rows that reappeared or were removed stay unchanged and are counted. Check
     a failure part way, a ledger replaced before the write, an unconfirmed
     commit, a repeated command id and a rerun that changes nothing.
-- **M2-O28 Hash the plan fingerprint at run start** (proposed).
+- **M2-O28 Hash the plan fingerprint at run start** (active, accepted 2026-12-30).
+  Format approved 2026-12-30. Prefix the new SHA-256 digest with byte
+  `01`. Exactly 32 bytes means legacy. No schema change. Older builds
+  cannot match new receipts on resume. Update core execution, Sync,
+  runtime and recorder, their fixtures, recorder, resume and migration
+  tests, RECORDER and WORKFLOWS. No changed finish or selection contract.
   User request, 2026-12-30. The [recorder](RECORDER.md#idempotency)
   serializes the whole plan to distinguish a resume from reuse of a run
   token. One scratch measurement on 100,000 synthetic operations put this
@@ -1222,9 +1249,8 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
     open the recorder even before the first execution check. Establish
     fingerprint validity there and for direct callers. Avoid another plan
     copy, cache or persisted validation flag.
-  - **Compatibility.** Settle the format before release. Keep the required
-    `start_payload_hash` column. Subject to separate format acceptance, tag
-    new compact hashes in the existing BLOB. Compute the old full-plan hash
+  - **Compatibility.** Keep the required `start_payload_hash` column.
+    Tag new compact hashes in the existing BLOB. Compute the old full-plan hash
     only for an existing legacy receipt, outside the write transaction.
     Resume matching old runs without rewriting their receipts. Reject unknown
     formats and conflicting inputs. A format change alone must never finalize
