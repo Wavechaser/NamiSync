@@ -29,7 +29,9 @@ from namisync.interfaces.cli import (
 )
 from namisync.interfaces.service import NamiSyncService
 
-from tests.interfaces._location_cli import _cli, _json, _texts, seed_acknowledged_location
+from tests.interfaces._location_cli import (
+    _cli, _json, _texts, run_printed_command, seed_acknowledged_location,
+)
 from _released_fixture import copy_released_pair
 
 
@@ -455,12 +457,42 @@ def test_another_program_holding_historys_file_is_named(tmp_path: Path) -> None:
     assert _counts(ledger) == (0, 0)
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_review_retries_keep_the_selected_databases(tmp_path: Path, kind: str) -> None:
+    ledger, history, selected = _pair(tmp_path)
+    # The same id names another folder on the default ledger.
+    other = tmp_path / "other"
+    other.mkdir()
+    assert _json("inventory", str(other))[0] == EXIT_SUCCESS
+    command = (f"namisync {kind} --location-id 1 --database '{ledger}' "
+               f"--history-database '{history}' --review-only")
+    for flags, expected in [((), EXIT_USAGE), (("--commit", "bad"), EXIT_USAGE),
+                            (("--commit", "0" * 32), EXIT_REFUSED)]:
+        code, report = _json(kind, *selected, *flags)
+        assert code == expected and command in _texts(report)
+        if flags:
+            code, _, errors = _cli(kind, *selected, *flags)
+            assert code == expected and command in errors
+    assert "Photos" in run_printed_command(tmp_path, command)
+    assert _counts(ledger) == (1, 1)
+
+
+@pytest.mark.parametrize("option", ["--database", "--history-database"])
+def test_review_retry_keeps_a_single_override_without_inventing_the_other(tmp_path, option):
+    path = tmp_path / "Pat's ledger.db"
+    code, result = _json("forget", "--location-id", "1", option, str(path))
+    assert code == EXIT_USAGE
+    quoted = str(path).replace("'", "''")
+    assert f"namisync forget --location-id 1 {option} '{quoted}' --review-only" in _texts(result)
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("machine", [False, True])
 @pytest.mark.parametrize("kind", KINDS)
 def test_an_interrupted_commit_says_how_to_find_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, machine: bool,
 ) -> None:
-    ledger, _history, selected = _pair(tmp_path)
+    ledger, history, selected = _pair(tmp_path)
     _code, reviewed = _json(kind, *selected, "--review-only")
     commit = getattr(NamiSyncService, f"commit_{kind}")
 
@@ -478,7 +510,7 @@ def test_an_interrupted_commit_says_how_to_find_out(
         code, _output, errors = _cli(*arguments)
     assert code == EXIT_FAILED
     assert f"Interrupted before {kind} finished." in errors
-    assert f"namisync {kind} --location-id 1 --review-only to see whether" in errors
+    assert (f"namisync {kind} --location-id 1 --database '{ledger}' "
+            f"--history-database '{history}' --review-only to see whether") in errors
     assert "unless the delete committed" in errors
-    assert "Add the same options to any NamiSync command above." in errors
     assert _counts(ledger) == ((0, 0) if kind == "forget" else (1, 0))

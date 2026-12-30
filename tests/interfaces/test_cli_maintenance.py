@@ -189,6 +189,16 @@ def _written(stream: io.TextIOWrapper) -> str:
     return stream.buffer.getvalue().decode(stream.encoding)
 
 
+def test_review_retry_does_not_offer_a_lossy_database_command(tmp_path: Path) -> None:
+    stderr = _encoded_stream("cp1252")
+    code = main(["purge", "--location-id", "1", "--database", str(tmp_path / "数据.db"),
+                 "--commit", "bad"], stderr=stderr)
+    assert code == EXIT_USAGE
+    message = _written(stderr)
+    assert "same database options" in message and "--review-only" in message
+    assert "namisync purge" not in message
+
+
 def test_recovery_never_quotes_a_path_the_console_cannot_show(tmp_path: Path) -> None:
     ledger, history = tmp_path / "ledger.db", tmp_path / "数据.db"
     kept = Path(f"{history}.replaced-reset-20260601T020304000000Z")

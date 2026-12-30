@@ -954,6 +954,8 @@ service, renders and maps exits; the owners are the desktop's.
 - Forget and Purge share command admission and confirmation. Each accepts
   only its own review token and applies its own transaction. Even an empty
   Purge must validate a supplied token before reporting nothing to do.
+  Instructions to review again include the database options you supplied.
+  If the console cannot show a path exactly, re-enter the same options.
   When there is work to commit, `--review-only` warns that unfinished
   saved tasks using this location can block it. Only commit checks for saved
   work while holding the exclusive ledger claim.

@@ -5337,15 +5337,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0535"></a>
 
-- MODERATE - OPEN (2026-12-29). Location review option omission.
+- MODERATE - FIXED (2026-12-30). Location review option omission.
   On a custom database pair, Forget and Purge suggested reviewing the
   same location id without its database options when a JSON request
   omitted both `--review-only` and `--commit`, or supplied a malformed
   or mismatched token. Running the suggested review with `--json`
   reviewed a different folder with id 1 on the default pair.
-  It issued a different token. Deletion still needs a separate commit.
-  Cause: the CLI builds both input and changed-review guidance from the
-  verb and id alone, losing the selection as in [BUG-0469](#bug-0469).
+  Deletion still needed a separate commit. Cause: the CLI built advice
+  from the verb and id alone, as in [BUG-0469](#bug-0469). O29 now
+  uses one command for input errors, changed reviews and uncertain
+  outcomes. It quotes supplied database options or asks for the same
+  options when the stream cannot show a path. Checked both verbs with
+  competing ids, single and paired overrides, and interrupted commits.
 
 <a id="bug-0375"></a>
 

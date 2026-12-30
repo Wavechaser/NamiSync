@@ -2909,11 +2909,16 @@ def _run_location_maintenance(
     purge = kind == "purge"
     title = kind.capitalize()
     location_id = namespace.location_id
-    command = f"namisync {kind} --location-id {location_id}"
+    paths = _database_paths(namespace)
+    options, retype = _database_options(_given_options(namespace, *paths), stderr)
+    if retype:
+        command = f"{kind} with --location-id {location_id} and the same database options"
+    else:
+        command = f"namisync {kind} --location-id {location_id} {options}".rstrip()
     if (code := _review_input_error(namespace, command, stderr)) is not None:
         return code
     expected = namespace.commit
-    opened = _open_service(_database_paths(namespace), stderr)
+    opened = _open_service(paths, stderr)
     if type(opened) is int:
         return opened
     service, ledger, history = opened
@@ -2977,18 +2982,16 @@ def _run_location_maintenance(
             token = review.token
         unknown = (
             f"The ledger keeps {'every row' if purge else 'the whole location'} unless the delete committed; "
-            f"run namisync {kind} --location-id {location_id} --review-only to see whether "
+            f"run {command} --review-only to see whether "
             f"{'they are' if purge else 'it is'} still there."
         )
-        if selected is not None:
-            unknown = f"{unknown}\n{selected(stderr)}"
         try:
             if purge:
                 result = service.commit_purge(location_id, token)
             else:
                 result = service.commit_forget(location_id, token)
         except (ForgetRefused, PurgeRefused) as error:
-            return _location_refused(kind, error, stderr)
+            return _location_refused(kind, error, command, stderr)
         except KeyboardInterrupt:
             # It can arrive once the delete committed, and only the ledger says whether it did.
             print(f"Interrupted before {kind} finished.", file=stderr)
@@ -3049,14 +3052,13 @@ def _render_forget_review(review, stdout: TextIO) -> None:
         )
 
 
-def _location_refused(kind: str, error: ForgetRefused | PurgeRefused, stderr: TextIO) -> int:
+def _location_refused(kind: str, error: ForgetRefused | PurgeRefused, command: str, stderr: TextIO) -> int:
     if error.refusal is ForgetRefusal.UNKNOWN_LOCATION:
         return _unknown_location(error.location_id, stderr)
     print(f"{kind.capitalize()} refused: {_safe(error)}", file=stderr)
     if error.refusal is ForgetRefusal.CHANGED:
         print(
-            f"Review it again with namisync {kind} --location-id {error.location_id} "
-            "--review-only, then commit the new token.",
+            f"Review it again with {command} --review-only, then commit the new token.",
             file=stderr,
         )
     print("Nothing was deleted.", file=stderr)
