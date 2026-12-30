@@ -21,11 +21,11 @@ cases and one exFAT share case skipped on both.
 Use the host's new service binding and the browser response policies when
 rechecking command wiring. The [sibling review](M2_PLAN.md#m2-sibling-review)
 remains paused with BUG-0534–0538 open. Keep root overlap conservative.
-O8, O27 and release remain proposed. D1 hardware stays with its originating
-thread. The earlier clipboard permission was used.
+O8, O27, O28 and release remain proposed. D1 hardware stays with its
+originating thread. The earlier clipboard permission was used.
 
 **In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
 
-**Not verified** — The saved-queue Restore observation is under
-[Unowned](M2_PLAN.md#unowned). No saved-only desktop reproduction, real
+**Not verified** — The saved work refusal on Restore is open as
+[BUG-0539](BUGS.md#bug-0539), reproduced without a real window. No real
 input-desktop run, portable release or live-database rehearsal in this pass.

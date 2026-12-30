@@ -18,7 +18,7 @@ full record.
 
 **Work order (2026-12-30).** Segment S is closed after the
 [sixth pass](#sixth-pass--removing-redundant-work). S1–S53 are complete.
-[O1–O7](#segment-o--optimization) are complete. O8 and O27 are proposed.
+[O1–O7](#segment-o--optimization) are complete. O8, O27 and O28 are proposed.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
@@ -1126,7 +1126,7 @@ against any intervening S43 and S45 changes before building.
   work and preparing for Windows session end. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
-  and O5 closed on decisions. O8 and O27 are proposed. O9–O13 are the
+  and O5 closed on decisions. O8, O27 and O28 are proposed. O9–O13 are the
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass).
@@ -1208,6 +1208,21 @@ Mechanism ledger under [SCOPE](procedures/SCOPE.md#mechanism-ledger).
     Rows that reappeared or were removed stay unchanged and are counted. Check
     a failure part way, a ledger replaced before the write, an unconfirmed
     commit, a repeated command id and a rerun that changes nothing.
+- **M2-O28 Hash the plan fingerprint at run start** (proposed).
+  User request, 2026-12-30. The start hash tells a resumed run from a
+  reused run token. It serializes the whole plan again, although the
+  [recorder](DATABASE.md) runs just after the workflow has checked the
+  plan's fingerprint, which covers the same plan fields. Hash the
+  fingerprint with the run's other inputs instead. One scratch measurement
+  on 100,000 synthetic operations put the current hash at about 3 seconds
+  and 600 MB, on every start and resume. Settle it before release: a run
+  paused under the old hash would conflict when it resumes, and until then
+  only development runs can (inferred). The column stays required.
+  - **Gate.** Measure the same start before and after. The same run still
+    resumes. A changed plan, selection, mapping, folder or start time is
+    still refused. Decide at acceptance whether a run paused under the old
+    hash resumes or is refused with a direction. Migrated v0.1.0 runs keep
+    their rows unchanged.
 
 #### First bugfix pass
 
@@ -1750,11 +1765,8 @@ owns these choices. Current behavior stays in force.
 - **Maintenance replies.** Decide whether Forget, Purge and Restore should
   carry only fields meaningful to each outcome. Preserve live task and saved
   work distinctions, uncertainty, retained files, movement and History
-  reporting. Keep CLI JSON and Sync confirmation separate.
-  A 2026-12-29 probe with a stubbed Restore found that a saved queue
-  refusal from `_saved_tasks()` projects `tasks` with no references.
-  The browser rejected that reply for both database roles. Check a real
-  saved queue through the desktop before assigning a fix.
+  reporting. Keep CLI JSON and Sync confirmation separate. The saved work
+  refusal on Restore is a defect of its own ([BUG-0539](BUGS.md#bug-0539)).
 
 **Deferred consolidation** (user, 2026-12-29, unowned). Reconsider only
 with evidence that the remaining path preserves the relevant guarantee.
