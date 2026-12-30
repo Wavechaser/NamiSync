@@ -5748,6 +5748,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Plan projection
 
+<a id="bug-0541"></a>
+
+- MINOR - FIXED (2026-12-30). Plan fixture dependency mismatch.
+  At `d3349b0f`, computing the shared fixture's real fingerprint exposed
+  a frozen set in the selection test's operation dependencies. Canonical
+  projection requires a tuple, so the test stopped before checking the
+  blocked dependent. The fixture now supplies the same id as a singleton
+  tuple. No other test passed `dependencies=frozenset(...)`. The selection
+  and safety assertions are unchanged.
+
 <a id="bug-0272"></a>
 
 - MODERATE - FIXED (2026-09-18). Subtree/direct membership confusion.

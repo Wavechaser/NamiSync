@@ -568,7 +568,7 @@ def test_plan_projection_separates_safety_eligibility_from_current_selection() -
             prior_target_path="old-dependent.txt",
             source=file_stat(identity_index=5),
         ),
-        dependencies=frozenset({dependency.op_id}),
+        dependencies=(dependency.op_id,),
     )
     projection = build_plan_projection(
         REQUEST_ID,
