@@ -497,6 +497,63 @@ reversed those outcomes. A learns the child's identity on the visit.
 C compares it with the parent listing. Replacing the guard would change
 the [descendant identity policy](SCANNER.md#disk-usage-walk).
 
+### Single-open Storage census — 2026-12-31
+
+At `6cd31059` on the same Windows host, extend the preceding trial to
+whole trees in a scratch process. Compare A, the current logical-size
+workflow, with B, a single-open prototype on drive-letter NTFS roots.
+Use the same root selection and boundary checks. B reads the volume
+serial on the root handle and checks each directory's volume and
+128-bit ID against the volume and parent listing. Refuse reparse
+traversal during open. Check directory attributes before listing.
+Skip visible reparse and recall folders and retain the visited ID set.
+Validate names and path lengths, count files and sum logical bytes
+without making per-file rows. Fold backwards, replacing each directory
+in the queue with its immutable result. Both use checked byte addition
+and an idle cancellation callback. Producer SHA-256 prefixes
+`76BBBFA6AEE58AE5` (walk) and `0FAB78D0E5C8CCF8` (controls).
+
+**Fixed tree.** Under build on F: put 1,024 siblings below 12 common
+ancestors with one Unicode file each, lengths cycling from 0 to 250
+bytes. Add a second name for one file, an empty `.synctrash` and a
+junction. An initial comparison differed on one newly written directory
+timestamp. Set and verify ordinary directory times before testing.
+Warm A then time ABBAAB in one process through snapshot construction.
+A took 368.1, 322.9 and 317.9 ms. B took 89.5, 103.8 and 86.3 ms.
+All six snapshots matched the reference, including 1,039 folders,
+1,025 file names and 125,691 bytes. The existing root listing matched
+between the final B snapshot and the A reference. This did not test a
+new focus reader.
+
+**Fault cases.** Between discovering a child and opening it, replace its
+parent or the child with a junction to the original directory. B left
+the child unreadable and its ancestors partial in both cases, as for a
+new ordinary child at the same path. Moving the original child back
+under a new ordinary parent preserved its five bytes. Replacing the
+selected root invalidated the result. Cancellation with a handle open
+and the first excess directory both aborted. All 3,141 successful
+single-open prototype handles across the fixture and controls had matching closes.
+
+**Live trees.** Time with `perf_counter` after root selection through the
+snapshot. Read whole-process peak working set as above. Run B on Windows,
+B on C: including Windows, then A on Windows in fresh processes. Allow
+one million directories in the probes. Report gaps and aggregate counts
+only. The host was shared and other diagnostics ran during the study.
+
+| Tree | Walk | Seconds | Peak MiB | Directories | Files | Logical bytes | Partial / unreadable / skipped |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows | B | 14.48 | 102.6 | 150,857 | 208,947 | 53,451,800,373 | 24 / 53 / 0 |
+| C: including Windows | B | 78.65 | 359.5 | 787,126 | 1,058,325 | 337,814,920,807 | 396 / 881 / 155 |
+| Windows | A | 27.74 | 126.0 | 150,857 | 208,947 | 53,451,800,373 | 24 / 53 / 0 |
+
+The drive walk made 786,971 directory open attempts, closed all 786,090
+successful handles and encountered four unsupported entries. Its fold
+took 1.01 s. The earlier drive measurements used a different live
+population. One sample on uncontrolled caches establishes neither a
+speedup ratio nor a deadline. The prototype excluded allocation, hard-link
+deduplication, the dispatcher and UI. Mounted roots, non-NTFS volumes,
+cloud traversal and concurrent review remain untested.
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:

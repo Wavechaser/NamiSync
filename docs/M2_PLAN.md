@@ -16,15 +16,15 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-30).** Segment S is closed. S1–S53 are complete,
+**Work order (2026-12-31).** Reopen [D for Storage](#storage-follow-up)
+with D11–D14 proposed in order. Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O8, O27 and O28](#segment-o--optimization) are complete.
 The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
-Segments A, B, C and
-[D](#segment-d--look-before-syncing) remain closed. [G25–G28](#segment-g--gui-polish)
+Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
@@ -803,7 +803,7 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   without planning a sync.
 - **Entry.** A7, A8 and B9's Setup prefill are complete. D may overlap C.
   D9 uses [desktop recovery](INTERFACES.md#reopening-saved-tasks) from C2.
-- **Exit** (2026-12-27, at `f84a9421`). Both Browse cards, volume overview,
+- **First exit** (2026-12-27, at `f84a9421`). Both Browse cards, volume overview,
   comparison, checksum adoption, disk usage and shell actions work through
   the GUI. Reopening starts nothing. D10 closed the final review.
 - **Non-goals.** Changing files or adopting checksums through Sync.
@@ -975,6 +975,77 @@ from the task list.
   installed private desktop journeys passed with release checks
   independent of card labels (`f84a9421`). Close during restore and
   Setup passed on a separate startup retry.
+
+#### Storage follow-up
+
+Reopened 2026-12-31. D1–D10 stay complete. Make one local Storage scan
+faster, simpler and more useful on a whole drive. Keep the
+[existing non-goals](#non-goals), volume custody and independent admission
+for [focused reads](INTERFACES.md#storage-scans) and [path actions](DESKTOP_UI.md#path-actions).
+No new scan modes. Keep cloud folders out of this pass. Skip recognized
+cloud and recall directories, junctions, symlinks and nested mounts.
+Preserve the existing exception for an admitted mount anchor only.
+
+**Replacement decision** (user, 2026-12-31). For the read-only Storage
+census alone, accept a replaced ordinary ancestor when the originally
+listed child is still at the same path with the same volume and identity.
+The view can be stale. Reject redirection. Require a matching child ID
+on the single-open path. Preserve [existing limitations](SCANNER.md#disk-usage-walk)
+on filesystems without stable identity.
+Keep both root checks and discard the census on failed revalidation.
+No result grants authority to a later operation. Other scanners and
+filesystem actions retain their checks.
+
+**Exit.** Compare the integrated scan with the earlier walk on matched
+fixtures, including deep and wide trees. Report elapsed time, memory,
+coverage and logical totals separately from allocation. Check Windows
+and a whole system drive, including the first usable review. Treat 90 s
+as exploratory. Renew affected [verification](TESTS.md) at segment close.
+
+- **M2-D11 Open each Storage directory once** (proposed, after D10).
+  Use the [single-open trial](PERFORMANCE.md#single-open-storage-census--2026-12-31)
+  to replace repeated ancestor probes on supported volumes. Verify the
+  opened directory against its parent listing and enumerate through that
+  same handle. Share `FileIdExtdDirectoryInfo` enumeration and validation
+  with focused reads. Sum logical bytes and count files directly in the
+  census, creating file rows only on focus. Preserve cancellation, name
+  checks, duplicate directory protection and coverage on errors.
+  Keep a safe fallback for unsupported capabilities, including exFAT.
+  Never retry a refusal through weaker checks. Compare full snapshots
+  on stable trees and count opens. Test replacements, redirects, mount
+  anchors, malformed listings, cancellation and handle release.
+- **M2-D12 Include Windows and scale the folder census** (proposed, after D11).
+  Remove the Windows exception from drive scans. Count ordinary hidden,
+  system and application folders under normal permissions. Fold subtree
+  totals backwards in the existing directory population before publishing
+  the immutable result. Evaluate a one-million-folder ceiling against
+  [drive and wide-tree measurements](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
+  Check peak and retained memory across open tasks, extreme fan-out,
+  limited listings and sorting. Keep [bounded admission](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
+  including queued, skipped and unreadable folders. Verify the exact limit,
+  first excess without publication, cancellation and release.
+- **M2-D13 Count local allocation once per file** (proposed, after D12).
+  Keep logical bytes by name. Use reliable allocation from the same listing
+  for folder totals. Attribute shared bytes deterministically, starting
+  with the nearest common ancestor of observed names. Release the bounded
+  full ID map after the fold. Keep only bounded shared-file evidence
+  needed to avoid charging those bytes again when focusing a folder. Check
+  conflicting link metadata, compression, sparse and resident files and
+  the [WOF zero-allocation case](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
+  Limit extra metadata queries to justified exceptions and recheck identity.
+  Verify order independence and known totals for links within one folder
+  and across siblings, including limited listings and omitted bytes.
+  Expose gaps or a clearly identified logical fallback without mixing units.
+- **M2-D14 Show what occupies the drive** (proposed, after D13).
+  Use one consistent size basis for the [icicle](PRESENTATION.md#storage-icicle),
+  table, ranking and shares. Prefer local allocation and keep logical size
+  available. Explain shared space and any fallback. Keep measurable sums
+  for Partial, unknown sizes for Unreadable and Not scanned, and distinguish
+  the latter two by failed access versus deliberate exclusion. Separate
+  other used space from skipped folders. Never imply reclaimable space.
+  Check [bridge replies](BRIDGE.md#implemented-command-map), changing
+  listings, overflow, unknown or negative remainders and installed
+  navigation from Browse and Plan.
 
 ### Segment G — GUI Polish
 
@@ -1743,15 +1814,6 @@ desktop runs used private Windows desktops.
 Deferred work that fits no row, under
 [SCOPE](procedures/SCOPE.md#deferred-work). Defects verified in the source are open
 entries in [BUGS](BUGS.md) instead.
-
-- **Storage coverage and size on disk** (2026-12-31, unowned).
-  [System drive diagnostics](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
-  exceeded the folder limit even without Windows. Consider treating Windows
-  as an ordinary child alongside a larger bounded census. Prefer one walk
-  with logical sizes and reliable local allocation where available. Resolve
-  shared hard links and memory cost before changing the chart. Admit cloud
-  folders only with safe traversal and meaningful local accounting. Keep
-  partial, unreadable and deliberately skipped coverage distinct.
 
 - **Browse input observations** (2026-12-27, unclassified). An invalid
   replacement can cancel a scan before the replacement is refused.

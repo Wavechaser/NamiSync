@@ -206,6 +206,14 @@ mounts. Test setup now shares database snapshots and post-copy executors.
 
 ### M2 Segment D
 
+#### Reopen Storage for whole-drive scans (2026-12-31)
+
+Proposed [D11–D14](docs/M2_PLAN.md#storage-follow-up) for directory
+traversal, larger scans including Windows, allocation and presentation.
+Recorded the Storage-only ancestor replacement decision and
+[single-open measurements](docs/PERFORMANCE.md#single-open-storage-census--2026-12-31).
+Cloud traversal remains excluded. No product changes.
+
 #### Review Browse across tasks and restarts (2026-12-27)
 
 Close a drive's menu when a poll identifies the volume. Keep focus on
