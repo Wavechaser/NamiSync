@@ -893,6 +893,16 @@ cases.set("comparison-resubmit", async () => {
   assert.equal(old.snapshot.sessionReleased, true);
 });
 
+function comparisonWindow(revision, anchor, names) {
+  return {view_revision:revision, offset:0, total:names.length, anchor_node_id:anchor,
+    anchor_visible_index:anchor === null ? null : names.indexOf(anchor),
+    rows:names.map((name, index) => ({
+      node_id:name, visible_index:index, display:name, is_container:name === "second", depth:0, status:"only-a", items:2,
+      a_size:String(index + 1), b_size:null, a_modified:null, b_modified:null, position_in_set:index+1,
+      set_size:names.length, parent_visible_index:null, first_child_visible_index:null, expanded:null,
+    }))};
+}
+
 cases.set("comparison-view", async () => {
   const h = await loadScenario({snapshot:comparisonForm(),
     initialSummary:{...comparing, session_state:"completed", session_released:true}});
@@ -937,13 +947,7 @@ cases.set("comparison-view", async () => {
   const body = panel.element.querySelector(".nami-plan-review__detail-body");
   function respond(i, ...names) {
     const {revision, anchor, reply} = pages[i];
-    reply.resolve({view_revision:revision, offset:0, total:2, anchor_node_id:anchor,
-      anchor_visible_index:anchor === null ? null : names.indexOf(anchor),
-      rows:names.map((name, index) => ({
-        node_id:name, visible_index:index, display:name, is_container:name === "second", depth:0, status:"only-a", items:2,
-        a_size:String(index + 1), b_size:null, a_modified:null, b_modified:null, position_in_set:index+1,
-        set_size:2, parent_visible_index:null, first_child_visible_index:null, expanded:null,
-      }))});
+    reply.resolve(comparisonWindow(revision, anchor, names));
   }
   show();
   await turns();
@@ -1086,6 +1090,75 @@ cases.set("comparison-view", async () => {
     await turns();
     while (document.frames.length) document.frames.shift()();
     assert.ok(!rescan.disabled && panel.element.textContent.includes(message), panel.element.textContent);
+  }
+});
+
+cases.set("comparison-search-retry", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(),
+    initialSummary:{...comparing, session_state:"completed", session_released:true}});
+  installFakeDom();
+  const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
+  for (const action of ["submit", "type", "newer", "clear"]) {
+    const reopen = deferred(), updates = [];
+    const matches = query => ["photo.jpg", "song.wav"].filter(name => name.includes(query));
+    const result = (revision, query) => ({view_revision:revision, sort_column:"filename", sort_direction:"ascending",
+      filters:[], search_query:query, differences:2, crumbs:[], total:matches(query).length});
+    let opens = 0, view = result(0, action === "clear" ? "photo" : "");
+    const panel = createBrowsePanel({
+      openComparisonView:() => ++opens === 2 ? reopen.promise : view,
+      updateComparisonView:(_task, revision, change) => {
+        updates.push(change.searchQuery);
+        return view = result(revision + 1, change.searchQuery);
+      },
+      getComparisonWindow(_task, revision, offset, limit, anchor) {
+        if (opens === 1) throw new Error("no page");
+        return comparisonWindow(revision, anchor, matches(view.search_query));
+      },
+    }, {expanded:false});
+    const show = () => panel.render(h.task, h.railViews.get(TASK_A));
+    const field = panel.element.querySelector("[data-action=comparison-search]");
+    const clear = panel.element.querySelector("[data-action=comparison-search-clear]");
+    const rows = panel.element.querySelector(".nami-plan-review__rows");
+    const retry = panel.element.querySelectorAll("button").find(b => b.textContent === "Retry");
+    panel.element.querySelector(".nami-plan-review__list").clientHeight = 250;
+    show();
+    await turns();
+    assert.ok(!retry.hidden && !retry.disabled);
+    retry.dispatch("click");
+    assert.equal(opens, 2);
+    const query = action === "clear" ? "" : "photo";
+    if (action === "clear") {
+      assert.ok(!clear.hidden);
+      clear.dispatch("click");
+    } else {
+      field.value = query;
+      field.dispatch("input");
+      if (action !== "type") field.dispatch("keydown", {key:"Enter"});
+      if (action === "newer") {
+        field.value = "song";
+        field.dispatch("input");
+      }
+    }
+    assert.deepEqual(updates, []);
+    reopen.resolve(view);
+    await turns();
+    assert.deepEqual([field.value, clear.hidden], [action === "newer" ? "song" : query, !query], action);
+    if (action === "type") {
+      assert.deepEqual(updates, []);
+      field.dispatch("keydown", {key:"Enter"});
+    }
+    await turns();
+    assert.deepEqual(updates, [query]);
+    assert.equal(field.value, action === "newer" ? "song" : query);
+    assert.ok(rows.textContent.includes("photo.jpg"));
+    assert.equal(rows.textContent.includes("song.wav"), !query);
+    field.value = "discarded";
+    field.dispatch("input");
+    panel.suspend();
+    show();
+    await turns();
+    assert.deepEqual([field.value, clear.hidden], [query, !query], "fresh visit restores the accepted query");
+    panel.suspend();
   }
 });
 

@@ -1930,6 +1930,8 @@ admission or a reviewed choice. No action starts Sync.
   resizing, filters, sorting, Details and context menus where applicable.
   Start with Name, Status, A size, B size, A modified and B modified.
   Keep Send to Sync visible. Omit execution selection and checkboxes.
+  Retry preserves a search typed, submitted or cleared while the view
+  reopens. A fresh visit shows the last accepted query.
 - Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
   a name differing only in case, or unreadable. It is a column because color
   cannot carry it alone. Folder rows show a count ("3 differences").

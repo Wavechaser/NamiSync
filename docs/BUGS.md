@@ -1498,13 +1498,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0536"></a>
 
-- MODERATE - OPEN (2026-12-29). Comparison search draft overwrite race.
+- MODERATE - FIXED (2026-12-30). Comparison search draft overwrite race.
   After a window read failed, pressing Retry and submitting `photo`
   during reopening left matching rows under a blank field with Clear
   hidden. Reproduced with the Comparison JavaScript fixture. Cause:
-  Comparison queues the new query but restores the field and Clear from
-  the earlier open reply. Sending the queue then changes the view without
-  restoring its visible search. Compare Inventory [BUG-0346](#bug-0346).
+  Comparison restored the earlier query while a newer search waited
+  to run. The open reply now restores the field and Clear only when
+  no search is queued or waiting for its timer. Checked submission,
+  newer typing, Clear and a fresh visit. Compare Inventory
+  [BUG-0346](#bug-0346).
 
 <a id="bug-0532"></a>
 

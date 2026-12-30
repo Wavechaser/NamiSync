@@ -565,7 +565,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       const top = patch?.collapseNodeId ? list.scrollTop : patch ? 0 : browse.scrollTop ?? 0;
       clearPage();
       owner.view = next;
-      if (!patch && search) {
+      if (!patch && search && !owner.queued && !search.pending) {
         search.field.value = next.search_query;
         search.clear.hidden = !next.search_query;
       }
