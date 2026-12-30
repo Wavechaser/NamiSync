@@ -112,7 +112,7 @@ from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_to
 from namisync.db.maintenance import database_exists
 from namisync.db.prune import (
     HistoryPruneResult, HistoryPruneReview, PruneCheck,
-    auto_prune_batch, commit_history_prune, dated_prune_token, is_prune_token,
+    auto_prune_batch, commit_history_prune, is_prune_token,
     last_pruned, review_history_prune,
 )
 from namisync.db.purge import PurgeCheck, commit_location_purge
@@ -1367,8 +1367,7 @@ class LocalWorkflowRuntime:
         with closing(self._database(history=True).open_reader(self.history_path)) as connection:
             review = review_history_prune(connection, a, b)
         return PruneReview(
-            review.stage_one, review.stage_two, dated_prune_token(review.token, a, b),
-            review.reclaimable_bytes, a, b,
+            review.stage_one, review.stage_two, review.token, review.reclaimable_bytes, a, b,
         )
 
     def commit_prune(
@@ -1399,7 +1398,7 @@ class LocalWorkflowRuntime:
             with claim:
                 result = commit_history_prune(
                     self.history_path, database=self._database(history=True), claim=claim,
-                    cutoff_a=a, cutoff_b=b, token=token, bind_dates=True,
+                    cutoff_a=a, cutoff_b=b, token=token,
                     compact_empty=enable is None, committing=committing,
                 )
                 if result.check is PruneCheck.CHANGED:

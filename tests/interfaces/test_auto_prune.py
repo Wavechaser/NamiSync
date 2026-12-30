@@ -62,13 +62,15 @@ def test_commit_rechecks_once_and_only_manual_pruning_compacts_free_pages(
         reviews.append(read(*args))
         return reviews[-1]
 
-    monkeypatch.setattr(runtime, "review_history_prune", observe)
-    monkeypatch.setattr(prune, "review_history_prune", observe)
     with NamiSyncService(tmp_path / "ledger.db", history) as service:
+        other = service.review_prune(all_details_days=31)
+        monkeypatch.setattr(runtime, "review_history_prune", observe)
+        monkeypatch.setattr(prune, "review_history_prune", observe)
         review = service.review_prune()
         assert review.reclaimable_bytes > 0 and len(reviews) == 1
+        assert review.token == reviews[0].token
         with pytest.raises(PruneRefused, match="differ"):
-            service.commit_prune(reviews[0].token, enable=enable)
+            service.commit_prune(other.token, enable=enable)
         assert len(reviews) == 2 and not service.read_settings().auto_prune
         result = service.commit_prune(review.token, enable=enable)
         assert reviews == [reviews[0]] * 3

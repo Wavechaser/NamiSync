@@ -58,11 +58,12 @@ def _review(path, b=NOW, a=LATER):
         return review_history_prune(connection, a, b)
 
 
-def _commit(path, review, b=NOW, *, exclusive=True):
+def _commit(path, review, b=NOW, *, exclusive=True, committing=None):
     with closing(DatabaseConnectionOwner(path, history=True)) as db:
         with acquire_database_claim(path, exclusive=exclusive) as claim:
             return commit_history_prune(
                 path, database=db, claim=claim, cutoff_a=LATER, cutoff_b=b, token=review.token,
+                committing=committing,
             )
 
 
@@ -204,11 +205,6 @@ def test_one_snapshot_two_cuts_and_population_bound_confirmation(tmp_path):
         assert is_prune_token(review.token)
         assert review.stage_one == PruneStage(1, 1, 1, NOW, NOW)
         assert review.stage_two == PruneStage()
-        other = tmp_path / "other.db"
-        _record(other, [replace(NOOP, path="another")])
-        assert _review(other).stage_one == review.stage_one
-        assert _commit(other, review).check == PruneCheck.CHANGED
-        assert review == _review(path, a=NOW + timedelta(seconds=1))
         with pytest.raises(ValueError, match="exclusive"):
             _commit(path, review, exclusive=False)
         _record(path, [COPY], number=6, end=NOW - timedelta(days=1))
@@ -231,24 +227,18 @@ def test_dated_confirmation_requires_both_dates_and_exact_receipts_before_commit
     _record(path, [NOOP])
     _record(other, [replace(NOOP, path="another")])
     review = _review(path)
-    token = prune.dated_prune_token(review.token, LATER, NOW)
     notified = []
-    with closing(DatabaseConnectionOwner(path, history=True)) as db:
-        with acquire_database_claim(path, exclusive=True) as claim:
-            def commit(a, b, supplied):
-                return commit_history_prune(
-                    path, database=db, claim=claim, cutoff_a=a, cutoff_b=b,
-                    token=supplied, bind_dates=True, committing=notified.append,
-                )
-
-            assert commit(LATER, NOW, review.token).check == PruneCheck.CHANGED
-            assert commit(LATER + timedelta(days=1), NOW, token).check == PruneCheck.CHANGED
-            assert commit(LATER, NOW - timedelta(days=1), token).check == PruneCheck.CHANGED
-            changed = prune.dated_prune_token(_review(other).token, LATER, NOW)
-            assert commit(LATER, NOW, changed).check == PruneCheck.CHANGED
-            assert not notified
-            assert commit(LATER, NOW, token).stage_one == review.stage_one
-            assert notified == [review]
+    for changed in (
+        _review(path, a=LATER + timedelta(days=1)),
+        _review(path, b=NOW - timedelta(days=1)),
+        _review(other),
+    ):
+        assert (changed.stage_one, changed.stage_two) == (review.stage_one, review.stage_two)
+        assert _commit(path, changed, committing=notified.append).check == PruneCheck.CHANGED
+    assert not notified
+    assert _review(path) == review
+    assert _commit(path, review, committing=notified.append).stage_one == review.stage_one
+    assert notified == [review]
 
 
 def test_marks_counts_and_held_items_are_guarded_and_checked(tmp_path):

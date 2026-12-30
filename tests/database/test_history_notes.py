@@ -192,13 +192,18 @@ def test_notes_change_no_recorded_fact_and_no_prune_token(path: Path) -> None:
             assert facts() == before
 
 
-def test_both_prune_stages_keep_a_saved_note(path: Path) -> None:
+def test_both_prune_stages_keep_a_note_edited_after_review(path: Path) -> None:
     with HistoryStore(path, clock=FakeClock()) as store:
-        store.save_note(FINISHED, None, "kept")
+        store.save_note(FINISHED, None, "original")
     later = NOW.replace(year=NOW.year + 1)
-    for cutoffs, stage in (((later, NOW), 1), ((later, later), 2)):
+    for cutoffs, stage, before, after in (
+        ((later, NOW), 1, "original", "edited"),
+        ((later, later), 2, "edited", "kept"),
+    ):
         with closing(connect_history_reader(path)) as connection:
             review = review_history_prune(connection, *cutoffs)
+        with HistoryStore(path, clock=FakeClock()) as store:
+            assert store.save_note(FINISHED, before, after) == HistoryNoteSave(SAVED, after)
         with (
             closing(DatabaseConnectionOwner(path, history=True)) as database,
             acquire_database_claim(path, exclusive=True) as claim,
@@ -212,7 +217,7 @@ def test_both_prune_stages_keep_a_saved_note(path: Path) -> None:
         assert result.check is PruneCheck.PRUNED
         with HistoryRepository(path) as repository:
             summary = repository.get_summary(FINISHED)
-        assert (summary.prune_stage, summary.note) == (stage, "kept")
+        assert (summary.prune_stage, summary.note) == (stage, after)
 
 
 def test_summaries_read_the_note_in_their_own_snapshot(path: Path) -> None:

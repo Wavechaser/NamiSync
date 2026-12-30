@@ -77,12 +77,6 @@ class HistoryPruneReview:
     reclaimable_bytes: int
 
 
-def dated_prune_token(digest: str, cutoff_a: datetime, cutoff_b: datetime) -> str:
-    """Bind the user's two dates even when no run crosses a cutoff."""
-    material = f"prune-history:{cutoff_a.isoformat()}:{cutoff_b.isoformat()}:{digest}"
-    return hashlib.sha256(material.encode("ascii")).hexdigest()[:PRUNE_TOKEN_LENGTH]
-
-
 class PruneCheck(StrEnum):
     CHANGED = "changed"
     PRUNED = "pruned"
@@ -180,9 +174,10 @@ def review_history_prune(
                     totals[stage - 1] = totals[stage - 1].add(run["ended_at"], items, receipts)
         free_pages = connection.execute("PRAGMA freelist_count").fetchone()[0]
         page_size = connection.execute("PRAGMA page_size").fetchone()[0]
-        return HistoryPruneReview(
-            *totals, digest.hexdigest()[:PRUNE_TOKEN_LENGTH], free_pages * page_size,
-        )
+        population = digest.hexdigest()[:PRUNE_TOKEN_LENGTH]
+        material = f"prune-history:{cutoff_a.isoformat()}:{cutoff_b.isoformat()}:{population}"
+        token = hashlib.sha256(material.encode("ascii")).hexdigest()[:PRUNE_TOKEN_LENGTH]
+        return HistoryPruneReview(*totals, token, free_pages * page_size)
     finally:
         if own:
             connection.rollback()
@@ -323,7 +318,7 @@ def _finish_prune(
 def commit_history_prune(
     path: str | Path, *, database: DatabaseConnectionOwner, claim: DatabaseClaim,
     cutoff_a: datetime, cutoff_b: datetime, token: str,
-    bind_dates: bool = False, compact_empty: bool = True,
+    compact_empty: bool = True,
     committing: Callable[[HistoryPruneReview], None] | None = None,
 ) -> HistoryPruneResult:
     """The exclusive claim excludes writers across review, commits and compaction."""
@@ -335,8 +330,7 @@ def commit_history_prune(
     database.require_role(resolved, history=True)
     with closing(database.open_writer(resolved)) as connection:
         review = review_history_prune(connection, cutoff_a, cutoff_b)
-        expected = dated_prune_token(review.token, cutoff_a, cutoff_b) if bind_dates else review.token
-        if expected != token:
+        if review.token != token:
             return HistoryPruneResult(PruneCheck.CHANGED)
         if not (review.stage_one.runs or review.stage_two.runs):
             if compact_empty and review.reclaimable_bytes:

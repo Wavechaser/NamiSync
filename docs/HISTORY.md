@@ -212,12 +212,12 @@ ends before B, both cutoffs in UTC. They trust the system clock: nothing
 guards against a wrong one, and crossing time zones shifts them by about a day. A stage already applied or removing no
 receipts is skipped. Each stage reports runs, items, receipts and the range
 of end times. The review also reports `reclaimable_bytes` (free pages times
-page size), even with both stages empty. One framed digest binds the runs,
-stages and exact receipts, independent of the cutoffs and free space. The token
-a user confirms also binds the two reviewed dates. Under the exclusive
-claim, the writer reviews once and compares that dated token before any
-removal or compaction. Direct database callers can still confirm the exact
-receipt digest. The commit notification carries the checked totals for
+page size), even with both stages empty. Every caller receives the same
+confirmation token for the two cutoffs, runs, stages and exact receipts.
+Changing either cutoff invalidates the token even when the selection stays
+the same. Free space and notes do not affect it. Under the exclusive claim,
+the writer reviews once and compares the token before any removal or
+compaction. The commit notification carries the checked totals for
 History's record of a partial prune. Enabling automatic pruning never
 compacts free pages alone.
 
