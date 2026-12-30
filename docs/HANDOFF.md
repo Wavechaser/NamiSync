@@ -5,29 +5,30 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S45 and S51 follow-ups — 2026-12-30, against `b891ef44`
+## O8, O27 and O28 — 2026-12-30, against `c5297d9d`
 
-**Current state** — [Segment S](M2_PLAN.md#sixth-pass--removing-redundant-work)
-is closed on `milestone2`. Native desktop commands keep only the validator,
-handler, phase, work class and response policy. All History prune reviews
-issue the existing dated token. Direct callers with an old bare digest must
-review again.
+**Current state** — [O8, O27 and O28](M2_PLAN.md#segment-o--optimization)
+are complete on `milestone2`. Keep the shared one-second History wait at
+confirmed Windows session end. Visibility actions are atomic. Check the
+ledger before retrying an unknown commit. Older builds cannot resume
+newly tagged Sync runs.
 
-**Verified** — Independent reviews, host comparison, CLI pruning and all
-13 import contracts passed. The serial suite passed 12,383 tests after
-the C: rerun. Five symlink privilege cases and one exFAT share skipped.
-All 35 installed journeys and four extra host and transport checks passed
-on private desktops.
+**Verified** — [All three comparisons and the exit gate](../evidence/EV-0079/README.md)
+passed, including independent diff and integrated review. The slowest
+holdout took 1.222 s. The serial suite and C: recheck gave 12,400 passes
+after [one fixture correction](BUGS.md#bug-0541). Five symlink privilege
+cases and one exFAT share skipped. All 35 private-desktop journeys and
+13 import contracts passed.
 
-**Next** — The [browser retry idea](M2_PLAN.md#browser-read-retries-after-gui-close)
-remains unowned for consideration after GUI close. The other
-[review notes](M2_PLAN.md#unowned) remain unowned. The
-[sibling review](M2_PLAN.md#m2-sibling-review) remains paused with
-BUG-0534–0538 open. Keep root overlap conservative. [BUG-0539](BUGS.md#bug-0539)
-remains open separately. G29–G30, O8, O27, O28 and release remain proposed.
-D1 hardware stays with its originating thread. Prior clipboard permission was used.
+**Next** — G29–G30 and release remain proposed. The
+[sibling review](M2_PLAN.md#m2-sibling-review) remains paused at
+BUG-0534–0538. [BUG-0539](BUGS.md#bug-0539) and the separate measurement
+launcher [BUG-0540](BUGS.md#bug-0540) remain open. Keep the
+[browser retry idea](M2_PLAN.md#browser-read-retries-after-gui-close)
+for consideration after GUI close. D1 hardware stays with its originating
+thread. Prior clipboard permission was used.
 
 **In flight** — None. See [workspace holds](M2_PLAN.md#workspace-holds).
 
-**Not verified** — No input-desktop tests, performance measurements,
-live database rehearsal or release gates in this follow-up.
+**Not verified** — No actual Windows sign-out, power cut, input-desktop
+tests, live database rehearsal or release gates.
