@@ -30,6 +30,13 @@ _STEPS = (
       input.dispatchEvent(new Event("input"));
       return layout();
     """, "browse-default"),
+    ("intermediate", """
+      const table = find(".nami-volumes");
+      table.style.maxInlineSize = "49rem";
+      const columns = getComputedStyle(table.firstElementChild).gridTemplateColumns;
+      table.style.removeProperty("max-inline-size");
+      return {columns: columns.split(" ").length};
+    """, None),
     ("refresh", """
       await until(() => find(".nami-volumes").textContent.includes("Not responding"));
       find('[aria-label="Refresh volumes"]').focus();
@@ -39,12 +46,20 @@ _STEPS = (
     ("contrast", "return {forced_colors: true};", None),
     ("focus_sort", """
       await until(() => findAllMeters().length === 3 && matchMedia("(forced-colors: active)").matches);
-      find('[aria-label="Sort drives"]').focus();
+      find('[role="combobox"][aria-label="Sort drives"]').focus();
       return {key: "ArrowDown"};
     """, None),
+    ("sort_options", """
+      const popup = document.getElementById(document.activeElement.getAttribute("aria-controls"));
+      const bounds = popup.getBoundingClientRect();
+      return {options: popup.querySelectorAll('[role="option"]').length,
+        visible: popup.checkVisibility() && bounds.top >= 0 && bounds.bottom <= innerHeight};
+    """, None),
+    ("descending", 'return {key: "ArrowDown"};', None),
+    ("choose", 'return {key: "Enter"};', None),
     ("minimum", """
       const target = document.activeElement;
-      return {...layout(), sorted: target.value, focus: getComputedStyle(target).outlineStyle,
+      return {...layout(), sorted: target.textContent, focus: getComputedStyle(target).outlineStyle,
         contrast: matchMedia("(forced-colors: active)").matches,
         stalled: find(".nami-volumes").textContent.includes("Not responding")};
     """, "browse-minimum"),
@@ -104,7 +119,17 @@ def step_script(body: str, _paths: dict[str, object]) -> str:
       const card = bar.closest('[role="row"]');
       const bounds = selector => card.querySelector(selector).getBoundingClientRect();
       const name = bounds("button"), icon = bounds(".nami-icon"), details = bounds(".nami-volumes__details");
+      const record = cards[0].querySelector('[role="switch"]').closest("label").getBoundingClientRect();
+      const compare = cards[0].querySelector(".nami-button--primary").getBoundingClientRect();
+      const sort = cards[1].querySelector('[role="combobox"]').getBoundingClientRect();
+      const hint = cards[1].querySelector(".nami-field__hint").getBoundingClientRect();
+      const refresh = find('[aria-label="Refresh volumes"]').getBoundingClientRect();
+      const edges = table.getBoundingClientRect();
       return {
+        actions: [compare.left - record.right, compare.right - edges.right, record.bottom - compare.top],
+        tools: [sort.left - edges.left, hint.left - sort.right, refresh.right - edges.right, hint.bottom - sort.top],
+        columns: getComputedStyle(table.firstElementChild).gridTemplateColumns.split(" ").length,
+        letters: [...table.querySelectorAll("[data-row-action]")].map(button => button.textContent[0]),
         cards: cards.map(card => card.querySelector("h2").textContent),
         viewport: [innerWidth, innerHeight],
         draft: find("#setup-a-path").value,

@@ -2148,15 +2148,25 @@ body {
   grid-template-columns: 4rem minmax(8rem, 1fr) auto auto;
 }
 
-.nami-browse .nami-select {
+.nami-browse__submit {
   margin-inline-start: auto;
-  max-inline-size: 100%;
+}
+
+.nami-volumes__tools {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.nami-volumes__tools .nami-combobox__trigger {
+  inline-size: 14rem;
 }
 
 .nami-volumes .nami-data-table {
   display: grid;
   gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
 }
 
 .nami-volumes .nami-data-table .nami-data-table__row {

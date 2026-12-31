@@ -1,10 +1,11 @@
 import { createTree } from "./data_table.js";
 import { formatByteCount } from "./format.js";
 import { createIcon } from "./icons.js";
-import { element, button } from "./page_parts.js";
+import { element, button, iconButton } from "./page_parts.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { slot } from "./read_token.js";
 import { reconcilePathMenu } from "./row_menu.js";
+import { installCombobox } from "./theme.js";
 
 const SORTS = [
   ["letter", "Drive letter · A to Z"], ["letter-desc", "Drive letter · Z to A"],
@@ -85,21 +86,34 @@ export function createVolumeCards(readVolumes, scan) {
   viewport.ariaLabel = "Volumes";
   const body = element("div");
   viewport.append(body);
-  const sort = element("select", "nami-select");
-  sort.ariaLabel = "Sort drives";
+  const control = element("div", "nami-combobox");
+  const trigger = button("", "nami-combobox__trigger");
+  const popup = element("div", "nami-combobox__popup");
+  popup.id = "volume-sort-options";
+  popup.setAttribute("role", "listbox");
+  trigger.ariaLabel = popup.ariaLabel = "Sort drives";
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-controls", popup.id);
+  trigger.ariaHasPopup = "listbox";
+  trigger.append(element("span"));
   for (const [value, label] of SORTS) {
-    const option = element("option", "", label);
-    option.value = value;
-    sort.append(option);
+    const option = element("div", "nami-combobox__option");
+    option.id = `volume-sort-${value}`;
+    option.setAttribute("role", "option");
+    option.dataset.value = value;
+    option.append(element("span", "nami-combobox__selection"), element("span", "", label));
+    popup.append(option);
   }
-  sort.value = "letter";
+  control.append(trigger, popup);
+  const sort = installCombobox(control, popup, Object.fromEntries(SORTS));
   sort.addEventListener("change", paint);
-  const refresh = button("Refresh", "nami-button nami-button--clear", "arrow-clockwise");
-  refresh.ariaLabel = "Refresh volumes";
+  const refresh = iconButton("arrow-clockwise", "Refresh volumes");
   const status = element("span", "nami-field__hint");
   status.setAttribute("role", "status");
-  const tools = element("div", "nami-setup__primary-options");
-  tools.append(refresh, element("span", "nami-field__hint", "Select a drive to scan it."), status, sort);
+  const hints = element("div", "nami-setup__primary-options");
+  hints.append(element("span", "nami-field__hint", "Select a drive to scan it."), status);
+  const tools = element("div", "nami-volumes__tools");
+  tools.append(control, hints, refresh);
   let editable = false;
   const rows = createTree(body, { mode: "row-action", rowKey: drive => drive.letter,
     decorateRow: (row, drive, kept) => decorateRow(row, drive, kept, scan, editable) }, 76);
@@ -115,6 +129,7 @@ export function createVolumeCards(readVolumes, scan) {
   let owner = null;
   function suspend() {
     owner = null;
+    sort.disabled = true;
     query.renew();
     clearTimeout(timer);
   }
@@ -152,6 +167,7 @@ export function createVolumeCards(readVolumes, scan) {
       editable = enabled;
       if (owner === model) return paint();
       owner = model;
+      sort.disabled = false;
       volumes = [];
       paint();
       reload();

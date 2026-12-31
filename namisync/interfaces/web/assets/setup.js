@@ -279,7 +279,10 @@ function createBrowse(callbacks) {
   start.addEventListener("click", () => callbacks.compare());
   const actions = document.createElement("div");
   actions.classList.add("nami-setup__primary-options");
-  actions.append(back, swap, start, record.label);
+  const submit = document.createElement("div");
+  submit.classList.add("nami-setup__primary-options", "nami-browse__submit");
+  submit.append(record.label, start);
+  actions.append(back, swap, submit);
   compare.append(actions);
   fields[2].line.append(scan);
   const volumes = createVolumeCards(callbacks.readVolumes, path => {

@@ -1906,9 +1906,12 @@ first fully visible row. A new review, Plan again's included, opens as before.
 ### Browse Setup
 
 Browse shows two stacked cards on editable Setup. Compare folders has A and B
-path fields with the Setup pickers and clear buttons, then Compare beside
-Record in Inventory (off by default). Storage has a path and Scan on one
-line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overview).
+path fields with the Setup pickers and clear buttons. Record in Inventory
+(off by default) and Compare sit together at the right, Compare last.
+Storage has a path and Scan on one line. The shared Sort drives combobox
+and selection hint sit at the left above the [volume overview](INTERFACES.md#volume-overview).
+The icon-only Refresh volumes button sits at the right. Two cards need
+at least 25 rem each and a gap. Below that, use one column.
 Each draft retains its paths across mode switches. The task card shows
 A and B for comparisons and the submitted folder or drive for Storage.
 Picker results are text only

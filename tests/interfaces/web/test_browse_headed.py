@@ -57,6 +57,10 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
         row = report[size]
         assert row["cards"] == ["Compare folders", "Storage"]
         assert row["fits"] and row["bar"] > 0 and 0 <= int(row["meter"]) <= 100, row
+        gap, end, overlap = row["actions"]
+        assert 0 < gap <= 20 and abs(end) < 1 and overlap > 0, row
+        start, gap, end, overlap = row["tools"]
+        assert abs(start) < 1 and 0 < gap <= 20 and abs(end) < 1 and overlap > 0, row
         width, right, left, name, top, bottom, track = row["geometry"]
         assert round(width) == 24 and right < left and name <= top < bottom <= track, row["geometry"]
         assert row["driveCount"] == 4 and row["usb"] and row["network"], row
@@ -65,7 +69,9 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
         assert "Browse folders and storage." in row["rail"] and r"A:C:\Draft" in row["rail"]
     narrow = report["minimum"]
     assert narrow["stalled"] and narrow["contrast"] and narrow["focus"] != "none", narrow
-    assert narrow["sorted"] == "letter-desc"
+    assert report["default"]["columns"] >= 2 and report["intermediate"]["columns"] == narrow["columns"] == 1
+    assert report["sort_options"] == {"options": 8, "visible": True}
+    assert narrow["sorted"] == "Drive letter · Z to A" and narrow["letters"] == report["default"]["letters"][::-1]
     assert report["cleared"] == {"focus": "setup-a-path", "value": ""}
 
 

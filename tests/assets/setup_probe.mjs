@@ -864,6 +864,8 @@ function ambiguousFolder({ panel, model, locationFeedback }) {
 
 async function browse() {
   globalThis.getComputedStyle = () => ({ fontSize: "16px" });
+  globalThis.window = document.defaultView;
+  globalThis.HTMLButtonElement = FakeElement;
   const pending = [];
   const scans = [];
   const { panel, model } = createHarness({
@@ -917,11 +919,17 @@ async function browse() {
   second.browse.storage = "C:\\photos";
   panel.render(second);
   assert.equal(scan.disabled, false);
-  const sort = panel.element.querySelector("select");
+  const sort = byClass(panel.element, "nami-combobox");
+  sort.dispatchEvent = event => sort.dispatch(event.type);
+  const trigger = sort.querySelector("button");
+  assert.equal(trigger.textContent, "Drive letter · A to Z");
   for (const [value, expected] of [["letter-desc","FEDC"], ["letter","CDEF"], ["label","DCEF"],
     ["label-desc","CDEF"], ["percent","DCEF"], ["percent-desc","CDEF"], ["free","CDEF"], ["free-desc","DCEF"]]) {
-    sort.value = value;
-    sort.dispatch("change");
+    trigger.click();
+    const option = sort.querySelector(`[data-value="${value}"]`);
+    option.click();
+    assert.equal(trigger.textContent, option.textContent);
+    assert.equal(trigger.ariaExpanded, "false");
     assert.equal(order(), expected, value);
   }
   let nextPoll;
@@ -936,7 +944,10 @@ async function browse() {
     nextPoll = run;
   };
   const refresh = panel.element.querySelectorAll("button").find(button => button.ariaLabel === "Refresh volumes");
+  assert.equal(refresh.querySelector("svg").dataset.icon, "arrow-clockwise");
+  assert.equal(refresh.textContent, "");
   refresh.click();
+  assert.equal(pending[2].refresh, true);
   const reading = { letter: "N", state: "reading", shell_id: "a".repeat(32) };
   const refreshed = { ...drive, free: "7", shell_id: "9".repeat(32) };
   pending[2].resolve([refreshed, reading]);
@@ -1011,7 +1022,10 @@ async function browse() {
   second.restored = {offered:false, guidance:"Select Close.", kept:null};
   panel.render(second);
   assert.ok(compare.disabled && scan.disabled);
+  trigger.click();
+  assert.equal(trigger.ariaExpanded, "true");
   panel.suspend();
+  assert.equal(trigger.ariaExpanded, "false");
 }
 
 const cases = {
