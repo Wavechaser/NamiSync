@@ -40,7 +40,7 @@ if (process.argv[3] === "parity") {
     settled += Number(value.settled);
   }
   for (const kind of ["comparison", "storage"]) {
-    assert.equal(proposes(ended(kind, "completed", {integrity:"not-run"}, {scanUnread:true})), false);
+    assert.equal(proposes(ended(kind, "completed", {integrity:"not-run"}, {scanUnread:true})), kind === "storage");
   }
   assert.ok(settled > 0 && settled < cases.length, "the host's table holds both answers");
   // The host asks the execution too, which a later session replaces only as the session.

@@ -1602,7 +1602,7 @@ canceled."
   still shows an earlier finding. A file left unanswered adds no finding of its own: a
   check canceled part way stays gray and Finished when its result names no problem, even
   if it had found a file missing or changed.
-- A scan that completed but left something unread (`scan_unread`, same rule) makes the
+- An Inventory scan that completed but left something unread (`scan_unread`, same rule) makes the
   card yellow, Inventory scan incomplete, "Part of this location could not be scanned."
   The host says so as the scan's session is released, so until then the card keeps what
   the scan before it left: Inventory scan completed for a first scan, and Inventory scan
@@ -2026,6 +2026,11 @@ the same cancellation, release and replacement rules as Rescan. A running
 Storage scan shows an indeterminate bar. The table opens after completion
 and release. **Compare folder** puts the focused path in A on Browse home.
 Review the other path and the recording switch before choosing Compare.
+
+A completed scan with a snapshot shows **Storage ready**. Coverage gaps
+get a notice on the page and markers in the table. They and unavailable
+drive accounting leave the card in Finished. **Close finished tasks**
+can include released ready and canceled scans. Failed or refused scans stay open.
 
 - On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
   folders by estimated size on disk. Read deeper levels from left to right

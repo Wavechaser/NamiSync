@@ -217,6 +217,13 @@ mounts. Test setup now shares database snapshots and post-copy executors.
 
 ### M2 Segment D
 
+#### Keep Storage results usable when coverage is partial (2026-12-31)
+
+[Storage](docs/DESKTOP_UI.md#storage-review) shows **Storage ready** when
+it has a snapshot. The page identifies skipped and unreadable folders.
+Close finished tasks can include released ready and canceled scans.
+Failed and refused scans stay open.
+
 #### Scan whole drives and estimate size on disk in Storage (2026-12-31)
 
 [D11–D14](docs/M2_PLAN.md#storage-follow-up) check and enumerate each

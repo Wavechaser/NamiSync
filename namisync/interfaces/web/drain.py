@@ -3629,7 +3629,8 @@ class TaskRegistry:
                 task.ordinary_integrity = replacement
             task.unanswered = unanswered
             if browse is not None:
-                task.scan_unread = browse.unread
+                # Storage coverage belongs to the snapshot, not the close decision.
+                task.scan_unread = task.task_kind == "comparison" and browse.unread
             if scan_completed:
                 if scan is None or scan.unread:
                     task.scan_unread = True

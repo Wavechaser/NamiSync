@@ -158,8 +158,9 @@ _STEPS = (
     """, None),
     ("replace", "return await scan(paths.other);", None),
     ("replacement", """
-      await until(() => rows()[0]?.textContent.includes("new.bin"));
-      return {rows:text(), cards:[...document.querySelectorAll(".nami-task-card__title")].map(el => el.textContent)};
+      await until(() => text().some(t => t.includes("new.bin")));
+      return {rows:text(), notice:find(".nami-storage .nami-plan-review__status").innerText,
+        cards:[...document.querySelectorAll(".nami-task-card__title")].map(el => el.textContent)};
     """, None),
     ("first_back", 'return {disabled:control("Back").disabled};', None),
     ("go_home", 'return press("Browse");', None),

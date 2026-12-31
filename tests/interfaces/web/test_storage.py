@@ -292,6 +292,37 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
     assert [b["name"] for b in tuned if b["node_id"]] == ["one", "two", "large", "medium", "exact", "last", "too deep"]
 
 
+@pytest.mark.parametrize("state", ["completed", "refused", "failed"])
+def test_storage_bulk_close_depends_on_released_result_not_coverage(tmp_path, monkeypatch, state):
+    root = tmp_path / "storage"
+    child = root / "partial" / "denied"
+    child.mkdir(parents=True)
+    entries = scanner._StorageReader.entries
+
+    def listing(self, path, identity):
+        if state == "failed":
+            raise RuntimeError("scan failed")
+        if state == "refused" or path == str(child):
+            raise PermissionError(path)
+        yield from entries(self, path, identity)
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", listing)
+    with _recovery_desktop(tmp_path) as (_, registry, store):
+        run = _start(registry, root)
+        ids = run.task_id, run.session_id
+        assert _wait_terminal_snapshot(registry, *ids)["session_state"] == state
+        assert registry.close_tasks((ids,)).tasks[0].disposition == "kept"
+        released = _release_terminal(registry, *ids)
+        assert not released.scan_unread and not registry.list_tasks().tasks[0].scan_unread
+        if state == "completed":
+            assert registry.read_storage(run.task_id, "summary")["unread"]
+            assert registry.close_tasks((ids,)).tasks[0].disposition == "closed"
+            assert not registry.list_tasks().tasks and not store.read()
+        else:
+            assert registry.close_tasks((ids,)).tasks[0].disposition == "kept"
+            assert registry.list_tasks().tasks[0].task_id == run.task_id
+
+
 def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
     root = tmp_path / "empty"
     root.mkdir()
@@ -323,7 +354,7 @@ def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
             proceed.set()
         _finish(registry, running, "canceled")
         _finish(registry, waiting, "canceled")
-        registry.close_task(waiting.task_id, waiting.session_id)
+        assert registry.close_tasks(((waiting.task_id, waiting.session_id),)).tasks[0].disposition == "closed"
         ready = _start(registry, root, running)
         _finish(registry, ready)
         for _ in range(TASK_EFFECT_CAPACITY - 2):

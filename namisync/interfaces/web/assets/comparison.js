@@ -10,7 +10,7 @@ import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
 import { createStorageChart, driveBreakdown, logicalSize } from "./storage_chart.js";
 import { currentSnapshot, form, sessionReleased, sessionState, stopAttempt } from "./task_record.js";
-import { comparisonRecording, storageCoverageNotice, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
+import { comparisonRecording, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
 
 const COLUMNS = [
   ["filename", "Name", 9], ["status", "Status", 8], ["a-size", "A size", 5],
@@ -315,7 +315,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       model.setup.record && progress?.terminal_result ? comparisonRecording(progress.terminal_result) : null,
       wording(info.keptNotice), wording(info.unclosedNotice),
       ...digest.warnings.full, ...digest.liveWarnings.full,
-      view?.unread ? storage ? storageCoverageNotice : "Some entries could not be read." : null,
+      view?.unread ? storage ? "Some entries were skipped or couldn’t be read." : "Some entries could not be read." : null,
       view?.large || progress?.phase === "comparison-large" ? LARGE : null,
       live && progress?.phase === "comparison-prior-large"
         ? "Inventory previously held over 120,000 entries. A smaller folder may avoid the 150,000 limit." : null,

@@ -423,7 +423,7 @@ cases.set("storage-view", async () => {
   const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[], chart_root:null,
     chart:[{node_id:"photos", parent_id:null, name:"phot\u202Eos", depth:0, offset:"0", size:"80", logical:"16", unread:false},
       {node_id:null, parent_id:null, name:null, depth:0, offset:"80", size:"20", logical:"12", unread:false}],
-    size:"100", logical:"28", scanned:"90", files:12, folders:3, volume:true, used:"150", capacity:"200", total:5};
+    size:"100", logical:"28", scanned:"90", files:12, folders:3, unread:true, volume:true, used:"150", capacity:"200", total:5};
   const pages = [], scans = [], moves = [];
   let current = root;
   const panel = createBrowsePanel({
@@ -471,6 +471,8 @@ cases.set("storage-view", async () => {
   await turns();
   assert.ok(!rows.textContent.includes("obsolete") && rows.textContent.includes("photos"), panel.element.textContent);
   assert.match(rows.textContent, /NamiSync.*Cloud/);
+  assert.match(panel.element.textContent, /Some entries were skipped or couldn’t be read/);
+  for (const label of ["Partial", "Unreadable", "Not scanned"]) assert.ok(rows.textContent.includes(label));
   assert.match(panel.element.textContent, /100 B on disk.*90 B scanned.*60 B other used.*50 B free.*150 B used of 200 B/);
   assert.ok(!rows.querySelector(".nami-progress"));
   assert.equal(rows.querySelector(".nami-tree-row").ariaDescription, "80% of scanned folder");

@@ -826,8 +826,6 @@ export function taskErrorText(task, unselected = false) {
   return wording(error, unselected ? "rail-unread" : null);
 }
 
-export const storageCoverageNotice = "Some entries were skipped or couldn’t be read.";
-
 // unselected: the rail shows this task while another task or Settings is current.
 // view: the task's render view from app.js (bulkResumeAvailable, batchPaused).
 export function taskStatusDigest(task, unselected = false, view = null) {
@@ -947,7 +945,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     warnings = resultWarnings(snapshot?.terminal_result);
     const subject = storage ? "Storage" : "Comparison";
     title = subject + (executionState === "completed" && !record.scanUnread(task) ? " ready"
-      : executionState === "canceled" && !form?.setup.record ? " canceled" : " incomplete");
+      : executionState === "canceled" && (storage || !form?.setup.record) ? " canceled" : " incomplete");
     state = ["failed", "refused"].includes(executionState) ? "error"
       : record.scanUnread(task) || warnings.full.length ? "degraded" : executionState;
   }
@@ -997,7 +995,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (externalWait) detail = "Another NamiSync process is using this volume. Work starts automatically when it’s free.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
-  else if (browseScan && record.scanUnread(task)) detail = storage ? storageCoverageNotice : "Some entries could not be read.";
+  else if (browseScan && record.scanUnread(task)) detail = "Some entries could not be read.";
   else if (browseScan) {
     const message = snapshot?.terminal_result?.error ?? (executionState === "canceled"
       ? "Canceled. Rescan or go back to Browse." : storage
@@ -1005,7 +1003,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
         ? "Couldn’t scan this location. Choose an available local folder or drive." : "Scanning storage."
       : executionState === "completed"
       ? "Review the metadata differences." : snapshot?.phase === "compare-b" ? "Scanning folder B." : "Scanning folders.");
-    detail = form?.setup.record && ["canceled", "failed", "refused"].includes(executionState)
+    detail = !storage && form?.setup.record && ["canceled", "failed", "refused"].includes(executionState)
       ? `Comparison incomplete. ${message}` : message;
   }
   else if (scanning) detail = "Inventory scan in progress.";

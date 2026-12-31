@@ -1,5 +1,6 @@
 """Installed Browse setup, comparison and storage journeys."""
 
+import _winapi
 import json
 import shutil
 from pathlib import Path
@@ -161,6 +162,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     (root / "nested" / "inside.bin").write_bytes(b"x" * (256 * 1024 - 1))
     (root / "direct.bin").write_bytes(b"y" * (64 * 1024 - 1))
     (other / "new.bin").write_bytes(b"new")
+    _winapi.CreateJunction(str(root), str(other / "link"))
     wide = root.parent / "Wide"
     wide.mkdir()
     for i in range(260):
@@ -211,8 +213,9 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert "direct.bin" in report["sorted"]["rows"][0] and "nested" in report["sorted"]["rows"][1]
     assert report["draft"]["a"] == str(root / "nested")
     replaced = report["replacement"]
-    assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 1, replaced
-    assert "new.bin" in replaced["rows"][0]
+    assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 2, replaced
+    assert "Not scanned" in replaced["rows"][0] and "new.bin" in replaced["rows"][1]
+    assert "Some entries were skipped" in replaced["notice"]
     assert report["first_back"]["disabled"]
     assert report["setup"] == {"path": str(other), "a": str(root / "nested")}
     window = report["window_match"]

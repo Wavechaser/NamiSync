@@ -837,8 +837,9 @@ detach. A task is safe to close when all of these hold:
 - no standalone check of the task has left a file unanswered, whatever ran since;
 - no scan or standalone check that ran lost its History audit without a later
   answer (`lost_inventory_audit`);
-- no completed scan has left something unread since the last one that read the
-  whole location. Such a scan still completes, so its result cannot show it.
+- no completed Inventory scan or comparison has left something unread since
+  the last one that read the whole location. [Storage](#storage-scans)
+  reports coverage within its result.
 
 On either kind of task, a scan or standalone check that completes with a clean
 audit answers a scan's lost audit. Only a standalone check that also took files
@@ -907,7 +908,8 @@ is denied one of them still shows as incomplete:
 - protected folders under a user profile, and the profiles of other accounts;
 - `PerfLogs` at the root of the system drive.
 
-So the root of a system drive still counts as unread, and a bulk close keeps its task.
+So an Inventory scan of the system drive root still counts as unread,
+and a bulk close keeps its task.
 
 The page reads three of the facts the recheck uses; a lost inventory audit is not one
 of them. `scan_unread` and
@@ -1807,7 +1809,10 @@ cancellation, release and replacement in both directions. A task starts
 with a single local path. The frozen Setup root is display text. A new
 scan admits it afresh. Storage uses no ledger, recents or History.
 Carry the original Browse family across a Storage scan for any
-later recorded comparison. Keep unread scans out of Close finished.
+later recorded comparison. A completed Storage scan must have a retained
+snapshot at release. Skipped or unreadable entries and unavailable drive
+accounting affect the view only. Close finished can take released completed
+and canceled scans under the ordinary controls. Failures and refusals stay open.
 
 Plan's target space link requests a new task and sends the displayed target
 path through normal Storage admission. It checks the location currently at

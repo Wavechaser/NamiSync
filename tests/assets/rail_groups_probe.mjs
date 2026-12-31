@@ -56,7 +56,10 @@ const STATES = [
   ["scan waiting", live("inventory", "pending"), "waiting", "active"],
   ["storage waiting", live("storage", "pending"), "waiting", "active"],
   ["storage scan", live("storage", "running"), "planning", "active"],
-  ["storage unread", ended("storage", "completed", {integrity:"not-run"}, {scanUnread:true}), "degraded", "attention"],
+  ["storage gaps", ended("storage", "completed", {integrity:"not-run"}, {scanUnread:true}), "completed", "finished"],
+  ["storage canceled", ended("storage", "canceled", {headline:"canceled", canceled:true}), "canceled", "finished"],
+  ["storage refused", ended("storage", "refused", {headline:"refused"}), "error", "attention"],
+  ["storage failed", ended("storage", "failed", {headline:"failed"}), "error", "attention"],
   ["scanning", live("inventory", "running"), "planning", "active"],
   ["planning", live("sync-plan", "running"), "planning", "active"],
   ["committed, waiting", live("sync-execution", "pending"), "waiting", "active"],
@@ -174,7 +177,8 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   for (const [name, value, tone, group, view] of [...STATES,
     ...PAGE_FACTS.map(([name, value, tone, view]) => [name, value, tone, "attention", view])]) {
     const digest = taskStatusDigest(value, true, viewOf(view));
-    if (name === "storage unread") assert.match(digest.detail, /skipped or couldn’t be read/);
+    if (name === "storage gaps") assert.equal(digest.title, "Storage ready");
+    if (name === "storage canceled") assert.equal(digest.title, "Storage canceled");
     assert.deepEqual([cardTone(value, digest), taskGroup(value, viewOf(view))], [tone, group], name);
     rail.render([value], null, null, "task", null, new Map([[value.id, viewOf(view)]]));
     assert.equal(cardsOf(rail)[0].dataset.headlineStatus, tone, `${name}: the card shows the tone its group reads`);
@@ -220,8 +224,9 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     const owing = closeFinishedRule(ended(value.kind, value.state, value.result, { checkUnanswered: true }));
     assert.equal(owing.group, group, value.name);
     assert.notEqual(owing.withheld, null, value.name);
-    // A task with an unread scan is kept whatever its session's result; none is Finished.
-    assert.notEqual(taskGroup(ended(value.kind, value.state, value.result, { scanUnread: true })), "finished", value.name);
+    const unread = taskGroup(ended(value.kind, value.state, value.result, { scanUnread: true }));
+    if (value.kind === "storage") assert.equal(unread, group, value.name);
+    else assert.notEqual(unread, "finished", value.name);
     if (value.settled) {
       settled += 1;
       assert.equal(group, "finished", `the host calls it settled: ${value.name}`);

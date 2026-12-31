@@ -432,7 +432,7 @@ export const mismatchCleared = (task) => task?.snapshot.mismatchCleared === true
 export const checkUnanswered = (task) => task?.snapshot.checkUnanswered === true;
 // Whether a completed scan of the task left something unread that no later scan of
 // the whole location has read: the host's word, as of its last list or release reply.
-export const scanUnread = (task) => task?.snapshot.scanUnread === true;
+export const scanUnread = (task) => taskKind(task) !== "storage" && task?.snapshot.scanUnread === true;
 // Standalone checks with findings that still stand, newest first. One is answered
 // when its files are and only its lost History audit stands.
 export const endedChecks = (task) => task?.snapshot?.endedChecks ?? NO_CHECKS;

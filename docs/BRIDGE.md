@@ -83,13 +83,14 @@ still bring the older value. A row changes only at a release too, so while a che
 ended has not been released, its task's row still gives the older one. A row other than a sync task's is null, and so is the
 reply for a task that is closed already.
 
-`scan_unread` says that a completed scan of the task could not read something, and
+`scan_unread` says that a completed Inventory scan or comparison left something unread, and
 that no later scan has read the whole location ([rule](INTERFACES.md#closing-several-tasks)).
 It is about the task, not its current session: it stays while a later session runs,
 and a task list and the reply to a release give the same value. It is always present.
 False also means that no scan of the task has completed and been released yet, and a
 task without a kind is always false. Planning never sets it, as the Plan carries its
-own scan warnings. The reply for a task that is closed already gives false.
+own scan warnings. Storage keeps it false and reports coverage through
+`unread` in the view. The reply for a task that is closed already gives false.
 
 `check_unanswered` says that a standalone check of the task left a file that no later
 one has answered ([rule](INTERFACES.md#closing-several-tasks)). It follows

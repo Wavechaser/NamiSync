@@ -273,7 +273,8 @@ task after a file is added. It scans on demand, changes tabs and sends
 the fresh comparison to an editable Sync draft.
 The installed Storage journey checks both window sizes, forced colors,
 keyboard travel, double-click, sorting, handoff to Compare folder and
-snapshot replacement and logical size tooltips on isolated folders.
+snapshot replacement and logical size tooltips on isolated folders. A
+skipped junction keeps its marker and notice while the card says Storage ready.
 The task shell also opens the target in Storage after a space refusal.
 The Storage journey follows a four-level icicle
 branch, checks label fitting, linked highlights across row windows,
