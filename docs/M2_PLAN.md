@@ -24,7 +24,7 @@ The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
-[O31–O34](#memory-per-sync-and-inventory-row) are proposed for Segment O.
+[O31–O35](#memory-per-sync-and-inventory-row) are proposed for Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1205,7 +1205,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
-  the [sibling review](#m2-sibling-review). O31–O34 were proposed on 2026-12-31.
+  the [sibling review](#m2-sibling-review). O31–O35 were proposed on 2026-12-31.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1495,22 +1495,35 @@ passed 7,459 tests and all 13 import contracts held.
 
 #### Memory per Sync and Inventory row
 
-O31–O34 can ship independently on the current desktop and workflows.
-Start with O31. Compare each change separately on matched inputs from
-the [row study](PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
+O31–O35 can ship independently on the current desktop and workflows.
+The suggested order is O35, O32, O31, O33, O34, by what the
+[row review](PERFORMANCE.md#row-memory-review--2026-12-31) measured. Compare
+each change separately on matched inputs from the [row study](PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
+At 100,000 files, cover a first Sync, a repeat Sync with nearly every file
+unchanged, an executed Sync with automatic Verify, and Inventory with and
+without checksums.
 Require less retained memory for the affected population with equivalent
 results. Count shared objects once across owners. Report process private
 bytes, construction peak and elapsed time separately. Keep admission
 charges, stored formats, wire replies and review authority unchanged.
 Renew affected [scale checks](PRESENTATION.md#focused-scale-acceptance).
+Keep background Plan views and the current Plan row layout. Dropping a
+view means rebuilding it on return, and [sparse rows](PERFORMANCE.md#further-row-memory-trials--2026-12-31)
+saved little.
 
-- **M2-O31 Release live Sync results after capture** (proposed).
-  Once the desktop has installed the matching [retained execution review](PRESENTATION.md#retained-execution-review-and-evidence-classification),
-  release its live operation and automatic Verify result dictionaries.
-  Preserve membership, gap and revision facts. Keep live results through
-  pause, recovery and unsuccessful handoff. Compare completed windows and
-  details with and without automatic Verify, including failures, gaps,
-  repeated release and a later ordinary Verify. Missing results stay unknown.
+- **M2-O31 Share equal live results** (proposed).
+  Most files in a run end with the same compact result, but the desktop
+  keeps a separate copy for each. Keep one copy of each distinct result
+  for Sync operations, automatic Verify and ordinary Inventory checks,
+  both during the run and after release. Preserve membership, gap and
+  revision facts, and still refuse a second, different outcome for an item.
+  Compare windows and details with and without automatic Verify, through
+  pause, recovery, a failed start or handoff, failures, gaps, repeated
+  release and a later ordinary Verify. Missing results stay unknown.
+  Optionally, also release the live Sync results once the matching
+  [retained execution review](PRESENTATION.md#retained-execution-review-and-evidence-classification)
+  is installed. That saved only 41–65 more bytes per row, so drop it if
+  the ordering adds risk.
 - **M2-O32 Share equal Inventory evidence** (proposed).
   In ledger reads, share identical immutable observed and attested stats
   after validating both in full. Reuse repeated scalar values within a
@@ -1526,13 +1539,25 @@ Renew affected [scale checks](PRESENTATION.md#focused-scale-acceptance).
   including missing, acknowledged and unsupported rows, synthetic folders
   and notices. Measure repeated 256-row windows as well as cold construction.
 - **M2-O34 Share repeated facts in Sync plans** (proposed).
-  Reuse immutable stats from the same observation, equal path keys across
-  identity assignments and Plan projection, and identical single-parent
-  dependencies. Keep exact spellings, independent destination validation
-  and operation order. Compare plans, fingerprints, selections and review
-  windows for copies, updates, no-ops, moves, recasing, blocked groups,
-  nonidentity assignments and long Unicode paths. Check execution and
-  saved-plan round trips without changing the decoder's contract.
+  Commit and measure three changes separately. Reuse immutable stats from
+  the same observation, then equal path keys across identity assignments
+  and Plan projection, then identical single-parent dependencies. The last
+  saved nothing on a repeat Sync. Keep exact spellings, independent
+  destination validation and operation order. Compare plans, fingerprints,
+  selections and review windows for copies, updates, no-ops, moves,
+  recasing, blocked groups, nonidentity assignments and long Unicode
+  paths. Check execution and saved-plan round trips without changing the
+  decoder's contract.
+- **M2-O35 Release scan file records after planning** (proposed).
+  A published plan keeps both full scans. After planning, their file
+  records serve only to mark and count cloud-only files. Keep those facts,
+  the folders and the warnings, and release the rest. Planning still needs
+  both scans, so its peak stays the same. This changes what a
+  [published plan](WORKFLOWS.md#review-publication) retains, so acceptance
+  must cover that contract and its service consumers. Compare whole
+  projections and selection changes for copies, no-ops, filtered files,
+  extra target files, cloud-only and unsupported files, warnings and
+  earlier moves. Check execution, Plan again and reopened tasks.
 
 ### Segment S — Simplify The Desktop
 

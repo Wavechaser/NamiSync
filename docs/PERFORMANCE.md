@@ -438,6 +438,47 @@ under 100 new folders decoded to identical operations with 100 singleton
 dependency tuples instead of 10,000. Both readers rejected a malformed
 dependency block and invalid intended link count.
 
+### Row memory review — 2026-12-31
+
+Diagnostics at `e827e524`, same interpreter and host as the [row study](#sync-and-inventory-row-memory--2026-12-31),
+with databases and trees on C:. Drive the desktop task registry over the
+real service in one fresh process per input, without WebView2. Use 10-byte
+files, 100 per folder, with 31-character relative paths. Open the view and
+substitute one change at a time on the live objects. Collect garbage, sum
+reachable Python object sizes with shared objects counted once, then undo
+the change. Divide by displayed rows. Scratch producer SHA-256 prefix
+`77D74B87E867DF06`.
+
+| Open task | Files | Bytes per row | Change alone | Saves |
+| --- | ---: | ---: | --- | ---: |
+| First Sync, planned | 4,000 | 1,796 | Shared stats / keys / dependencies | 80 / 143 / 55 |
+| | | | All three | 278 |
+| | | | Scan file records released | 95 |
+| | | | Both | 373 |
+| Repeat Sync, 3,980 no-ops and 20 updates | 4,000 | 2,256 | Shared stats / keys / dependencies | 79 / 143 / 0 |
+| | | | All three | 222 |
+| | | | Scan file records released | 333 |
+| | | | Both | 555 |
+| Executed Sync with automatic Verify | 800 | 2,787 | Equal live results shared | 366 |
+| | | | Live results released | 430 |
+| Inventory without checksums | 1,500 | 1,566 | Shared evidence and scalars | 170 |
+| | | | Derived leaf rollups | 143 |
+| Inventory after Baseline | 1,500 | 3,015 | Shared evidence and scalars | 554 |
+| | | | Derived leaf rollups | 143 |
+| | | | Equal check results shared | 182 |
+
+An earlier version of the probe ran 20,000 files for both plans and 2,500
+for the rest. Totals were 1,856, 2,316, 2,682, 1,488 and 2,918 bytes per
+row. Savings agreed within one byte, except that releasing live results
+saved 407. That version shared path text more widely than O34 describes
+on the repeat Sync, so its combined figures there are left out.
+
+The scan and check savings closely match the [further trials](#further-row-memory-trials--2026-12-31).
+Removing the desktop's whole copy of a finished check bounds that saving at
+366 bytes per row, but the copy also holds the path checks. No product code
+implements these changes. Construction peak, latency, private bytes per
+change, moves and cloud-only files were not measured.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated
