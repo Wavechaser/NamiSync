@@ -537,6 +537,11 @@ body {
   margin-inline-end: auto;
 }
 
+.nami-history__header .nami-calendar__field {
+  min-inline-size: 13.75rem;
+  white-space: nowrap;
+}
+
 .nami-history__header .nami-filter-menu__popup {
   min-inline-size: 15rem;
   white-space: nowrap;

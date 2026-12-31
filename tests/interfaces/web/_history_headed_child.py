@@ -221,6 +221,14 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   const field = page().querySelector(".nami-calendar__field");
   const calendar = page().querySelector(".nami-calendar__popup");
   if (!inView(field) || text(field) !== "All dates") throw new Error("History date filter");
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  if (field.offsetWidth >= 15 * rem) throw new Error("History date field still full width");
+  const caption = field.firstElementChild;
+  const height = field.offsetHeight;
+  caption.textContent = "2026-12-28 – 2026-12-29";
+  if (!inView(field) || field.offsetHeight !== height || caption.scrollWidth > caption.clientWidth
+      || field.scrollWidth > field.clientWidth) throw new Error("History date range clipped");
+  caption.textContent = "All dates";
   const filters = page().querySelector(".nami-filter-menu__trigger");
   filters.click();
   const choice = (kind) => page().querySelector(`[data-filter="${kind}"]`);

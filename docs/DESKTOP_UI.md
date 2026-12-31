@@ -2143,7 +2143,8 @@ single-date field and range examples. Optional inclusive `min` and `max`
 dates default to 0001-01-01 and 9999-12-31. A month or year remains
 available when it contains any selectable day.
 
-History's **All dates** field opens one calendar for the current calendar
+History's **All dates** field starts at 13.75 rem and grows to fit a
+complete date range on one line. It opens one calendar for the current calendar
 year and the previous nine, fixed when the page first opens. **Range**
 previews the interval on hover and orders the two dates on the second
 click. Click the same day twice for one day. **From** includes that day and
