@@ -86,6 +86,7 @@ from namisync.core.scalars import (
 
 FILE_NAMED_STREAMS = 0x00040000
 FILE_SUPPORTS_HARD_LINKS = 0x00400000
+_ZERO_FILETIME_NS = -11_644_473_600_000_000_000
 
 
 class _ScanCollectors:
@@ -762,6 +763,16 @@ class WalkingScanner:
                         )
                     )
                     complete = False
+                    continue
+                # A FAT volume root can have no timestamps. The root is
+                # already admitted and has no stable file ID on these volumes.
+                if (
+                    trusted_mount_root is not None
+                    and volume.volume_id.fs_type.upper() in {"FAT", "FAT32", "EXFAT"}
+                    and root_stat.st_mtime_ns == _ZERO_FILETIME_NS
+                    and _created_ns(root_stat) == _ZERO_FILETIME_NS
+                ):
+                    pending.append((absolute_start, ""))
                     continue
                 root_snapshot = _to_stat_or_warning(
                     root_stat,

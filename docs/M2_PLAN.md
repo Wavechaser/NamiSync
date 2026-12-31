@@ -1031,10 +1031,9 @@ remain historical observations.
 
 After D14, [empty drive listings](BUGS.md#bug-0542) were fixed for
 Storage and Sync in `a3360029`. Separately, [BUG-0543](BUGS.md#bug-0543)
-is accepted for a scanner fix. Omit only the metadata row of an admitted
-FAT, FAT32 or exFAT volume root with both Windows times zero. Retain
-authority, classification, identity and listing checks. Test both sides,
-invalid times, descendants, listing failures and read-only O: planning.
+is fixed. [Untimed FAT-family volume roots](SCANNER.md#walking-rules)
+keep their children. Native exFAT planning passed on both sides without
+execution. Physical FAT32 remains unverified.
 
 #### Storage completion and accounting disclosure
 

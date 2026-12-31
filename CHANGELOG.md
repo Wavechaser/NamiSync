@@ -48,6 +48,11 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Scan FAT-family drives with missing root timestamps (2026-12-31)
+
+Sync can plan from or to [a volume with no root timestamps](docs/BUGS.md#bug-0543).
+The scanner omits only the untimed root row and checks every child as usual.
+
 #### Recognize empty drives in Storage and Sync (2026-12-31)
 
 Storage and Sync recognize [an empty drive](docs/BUGS.md#bug-0542)

@@ -81,7 +81,8 @@ before relying on that change. An ID alone does not establish current size.
 The native hard-link test in `tests/scanner/test_scanner.py` covers this case.
 
 `ScanScope` has three explicit shapes. `FULL` retains the location root plus
-every reachable directory. `PATHS` performs only named-path stats and never
+every reachable directory, subject to the [root metadata rule](#walking-rules).
+`PATHS` performs only named-path stats and never
 recurses. It records each path as the volume spells it; a short (8.3) name keeps the
 requested spelling. `SUBTREES` recursively walks canonical roots and may carry additional
 exact paths outside those roots. Mixed scopes minimize overlapping roots by
@@ -147,6 +148,11 @@ later recorder validation uses the shared nonconstructing exact-shape check.
    authorized folder-mount root is first classified without following and then
    metadata-statted through the mount so its root record and visited identity
    describe the mounted volume rather than the host reparse entry.
+   If the admitted root, reviewed anchor and observed volume mount agree
+   and a FAT, FAT32 or exFAT root reports zero Windows creation and
+   last-write times, omit only its directory record. Enumerate normally
+   on either side. The scan retains its root and volume evidence. No
+   descendant or ordinary folder used as a root shares this exception.
 3. Enumerate entries without following reparse points by default. On an
    empty drive-letter root, Windows can return `ERROR_FILE_NOT_FOUND` for
    the initial wildcard search. The native listing shared by location
@@ -388,7 +394,8 @@ size or timestamp cannot enter the signed-64 domain, such as a time before
 record of its observed kind with its advisory attributes and any
 representable size, so planner and inventory see it exists. A folder recorded
 this way is not listed, and either kind leaves the scan incomplete. The
-location root has no unsupported record shape, so an unrepresentable root
+location root has no unsupported record shape. Apart from the [untimed
+volume root](#walking-rules), an unrepresentable root
 leaves only its root-level warning and an incomplete scan with no records;
 nothing beneath it is listed. `unenumerated_directory_keys` reports that root
 as the unlisted key `""`, so plan review refuses changes into such a target

@@ -607,8 +607,8 @@ def unenumerated_directory_keys(scan: ScanResult) -> frozenset[str]:
 
     An enumeration error leaves that path's listing missing or partial (the
     root's key is ``""``). A scanned directory reported with a duplicate
-    identity may not have been descended at that path. A root whose own
-    metadata is unrepresentable is not listed at all; any other entry the
+    identity may not have been descended at that path. A root with a
+    scalar warning is not listed at all; any other entry the
     scanner cannot represent has an unsupported record instead.
     """
 

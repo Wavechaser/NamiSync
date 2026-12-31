@@ -2036,6 +2036,66 @@ def test_unenumerated_directory_keys_cover_an_unlisted_root() -> None:
     assert unenumerated_directory_keys(result) == frozenset({""})
 
 
+_ZERO_FILETIME_NS = -11_644_473_600_000_000_000
+
+
+def _untimed_drive(fs_type="EXFAT", path="X:\\", anchor="X:\\"):
+    observed = _fake_stat(ino=0, directory=True)
+    observed.st_birthtime_ns = observed.st_mtime_ns = _ZERO_FILETIME_NS
+    backend = TrustedMountBackend(
+        {}, root=path, device_anchor=anchor, root_lstat=observed, followed_root_stat=observed,
+    )
+    backend.profile = _profile(fs_type, identity=False, hardlinks=False)
+    return backend
+
+
+@pytest.mark.parametrize("fs_type", ["FAT", "FAT32", "exFAT"])
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_untimed_fat_volume_lists_children_without_a_root_row(fs_type, side):
+    backend = _untimed_drive(fs_type)
+    backend.entries[backend.root] = [
+        FakeEntry("file", backend.root + "file", False, _fake_stat(ino=0)),
+    ]
+    result = WalkingScanner(backend).scan(Root(backend.root, side), IgnoreSet(), _ctx())
+    assert result.complete and not result.warnings and not result.directories
+    assert [item.rel_path for item in result.files] == ["file"]
+    assert not unenumerated_directory_keys(result)
+
+
+@pytest.mark.parametrize("case", ["folder", "ntfs", "created", "modified", "other", "listing", "child"])
+def test_untimed_drive_exception_preserves_refusals(case):
+    backend = _untimed_drive("NTFS" if case == "ntfs" else "EXFAT",
+                             path=r"X:\folder" if case == "folder" else "X:\\")
+    if case == "folder":
+        backend.trusted_anchor = lambda path: "X:\\"
+    if case == "created":
+        backend.root_lstat.st_mtime_ns = 0
+    if case == "modified":
+        backend.root_lstat.st_birthtime_ns = 0
+    if case == "other":
+        backend.root_lstat.st_birthtime_ns = backend.root_lstat.st_mtime_ns = -1
+    if case == "listing":
+        def denied(path):
+            raise PermissionError(path)
+        backend.scandir = denied
+    if case == "child":
+        backend.entries[backend.root] = [
+            FakeEntry("child", backend.root + "child", True, backend.root_lstat),
+        ]
+    result = WalkingScanner(backend).scan(Root(backend.root, "target"), IgnoreSet(), _ctx())
+    assert not result.complete
+    warning, = result.warnings
+    if case == "listing":
+        assert warning.code is ScanWarningCode.ENUMERATION_ERROR
+    else:
+        assert warning.code is ScanWarningCode.SCALAR_UNREPRESENTABLE
+    if case == "child":
+        assert warning.rel_path == "child" and backend.scandir_calls == [backend.root]
+    else:
+        assert unenumerated_directory_keys(result) == {""}
+        assert not backend.scandir_calls
+
+
 @pytest.mark.parametrize("mtime_ns", [-1, MAX_SIGNED_64 + 1])
 def test_unenumerated_directory_keys_cover_a_root_with_unrepresentable_times(
     mtime_ns: int,
