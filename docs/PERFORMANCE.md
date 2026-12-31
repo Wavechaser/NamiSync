@@ -558,6 +558,35 @@ Elapsed ranges overlap on the shared host.
 | Peak commit MiB | 259.83 (259.66–260.64) | 259.17 (258.60–260.09) |
 | Elapsed s | 31.15 (30.48–57.63) | 31.52 (29.30–44.86) |
 
+### Live desktop results — 2027-01-01
+
+For O31 change only task drain from `6695deb0`. Each execution used
+a fresh empty target and fresh databases. Every [sample](../evidence/EV-0083/o31.json)
+retained 101,000 operation and 100,000 automatic Verify results or
+100,000 ordinary Baseline results after release. All projection digests
+matched within each workload. Execution fingerprints bind distinct
+target roots. The [300-file comparison](../evidence/EV-0083/live-checked.json)
+compared the compact fields by path before and after release with and
+without automatic Verify and for Baseline. Windows, sampled details,
+gaps and revisions agreed. Reuse the O35 registry method and the
+[task field inventory](../evidence/EV-0082/task-fields.json).
+
+| Medians (ranges) | Earlier | Shared |
+| --- | ---: | ---: |
+| Sync and Verify retained bytes | 268,702,843 | 231,719,283 |
+| Private MiB | 467.77 (466.77–477.01) | 422.18 (420.59–424.36) |
+| Peak commit MiB | 619.58 (618.63–621.34) | 581.16 (581.03–583.77) |
+| Elapsed s | 907.81 (879.75–1,113.32) | 907.27 (876.96–1,082.22) |
+| Baseline retained bytes | 294,201,739 | 275,802,067 |
+| Private MiB | 470.68 (470.15–475.45) | 445.85 (445.48–450.22) |
+| Peak commit MiB | 571.12 (570.54–571.95) | 547.31 (544.99–547.59) |
+| Elapsed s | 264.94 (260.63–370.52) | 260.19 (259.05–272.69) |
+
+[Retention](../evidence/EV-0083/live-validation.json) fell by 36,983,560
+and 18,399,672 bytes respectively in all three pairs. Times include
+planning or scanning, execution or checking, release and the first
+window. The ranges overlap.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

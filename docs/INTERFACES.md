@@ -1306,6 +1306,14 @@ fact for the same operation and axis is an observation conflict. Operation and
 automatic linked-verification maps are separate and each admits identities only
 from the projection's immutable operation mapping.
 
+Within each execution or ordinary Inventory check, equal compact results
+share one private value. Item identities and paths stay in their own maps.
+Replies copy each result. Reopening a pause seeds the same lookup used by
+subsequent events. Release discards the lookup and keeps the execution
+maps. Ordinary checks rebuild their shared values from the terminal items
+during reconciliation. A failed follow-up restores the prior delivery
+with its shared results intact.
+
 Terminal-session release captures the workflow review through the lifecycle
 owner, then the adapter reads and installs its item-free retained summary before
 publishing release locally. This step retains the terminal filesystem,

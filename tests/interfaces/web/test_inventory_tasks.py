@@ -1700,6 +1700,8 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
             assert registry._execution_summary_locked(registry._tasks[planned.task_id]) == original
             if state == "unchanged" and index == 0:
                 before_tasks = registry.list_tasks()
+                task = registry._tasks[planned.task_id]
+                original_operation = next(iter(task.execution_operation_results.values()))
                 plan_view = registry.open_plan_view(planned.task_id)
                 before_plan = registry.get_plan_window(planned.task_id,
                     expected_revision=plan_view["view_revision"], offset=0, limit=256)
@@ -1720,6 +1722,7 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
                 assert transition_summaries == [before_tasks]
                 failed_sinks[0](replace(_event(2), session_id="f" * 32))
                 assert registry.list_tasks() == before_tasks
+                assert next(iter(task.execution_operation_results.values())) is original_operation
                 assert registry._tasks[planned.task_id].presentation_state.session_id == started.session_id
                 assert registry.get_inventory_window(planned.task_id,
                     expected_revision=view["view_revision"], offset=0, limit=256)["integrity"] == overlay
@@ -2360,6 +2363,63 @@ def test_an_unfinished_refresh_keeps_the_earlier_rows_until_another_refresh(chec
         command_id=next(checks.ids), wire_intent=("refresh-again",))
     assert checks.end(again)["session_state"] == "completed"
     assert checks.registry.open_inventory_view(latest.task_id)["scan_request_id"] == again.request_id
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_equal_execution_and_check_results_share_storage_across_release(checks, automatic):
+    checks = checks("sync", verify_after_execute=automatic)
+    (checks.source / "c.txt").write_bytes(b"third")
+    execution = checks.execute(checks.plan())
+    registry, task_id = checks.registry, execution.task_id
+    task = registry._tasks[task_id]
+    snapshot = _wait_terminal_snapshot(registry, task_id, execution.session_id)
+    assert snapshot["session_state"] == "completed"
+    first, second = task.execution_operation_results
+
+    def plan_results():
+        view = registry.open_plan_view(task_id)
+        window = registry.get_plan_window(task_id, expected_revision=view["view_revision"], offset=0, limit=256)
+        return {row["operation_id"]: (row["execution"]["operation"], row["execution"]["automatic_verification"])
+                for row in window["rows"] if row["operation_id"] is not None}
+
+    live = plan_results()
+    assert live[first] == live[second]
+    assert live[first][0]["result"] == "succeeded"
+    assert (live[first][1] is not None) == automatic
+    for _ in range(2):
+        assert task.execution_operation_results[first] is task.execution_operation_results[second]
+        if automatic:
+            assert task.execution_integrity_results[first] is task.execution_integrity_results[second]
+        else:
+            assert not task.execution_integrity_results
+        registry.release_terminal_session(task_id, execution.session_id, snapshot["revision"])
+    assert not task.execution_facts
+    assert plan_results() == live
+    for operation_id in (first, second):
+        detail = registry.get_execution_detail(task_id, operation_id, expected_execution_revision=task.execution_revision)
+        assert detail["operation"].item_id == operation_id
+        if automatic:
+            assert detail["automatic_verification"].item_id == operation_id
+        else:
+            assert detail["automatic_verification"] is None
+
+    copied = checks.check(execution, "verify", "copied")
+    snapshot = _wait_terminal_snapshot(registry, task_id, copied.session_id)
+    left, right = task.ordinary_integrity.items.values()
+    assert left is right
+    registry.release_terminal_session(task_id, copied.session_id, snapshot["revision"])
+    left, right = task.ordinary_integrity.items.values()
+    assert left is right and not task.ordinary_integrity.facts
+    assert checks.results(copied) == ["verified", "verified"]
+    view = registry.open_inventory_view(task_id)
+    window = checks.window(task_id, view)
+    item, other = window["integrity"]["items"]
+    node_id = next(row["node_id"] for row in window["rows"] if row["row_id"] == item["row_id"])
+    item["result"] = "changed"
+    assert other["result"] == "verified"
+    detail = registry.get_inventory_detail(task_id, expected_revision=view["view_revision"], node_id=node_id)
+    assert detail["integrity"]["items"] == [{**item, "result": "verified"}]
+    assert plan_results() == live
 
 
 def test_a_canceled_automatic_verify_is_finished_by_verify_copied(checks):

@@ -1,0 +1,68 @@
+{
+ "executed": [
+  {
+   "paths": 303,
+   "automatic": 300,
+   "revision": 604,
+   "gap": [
+    null,
+    null
+   ],
+   "details": 0,
+   "sha256": "2757d9174f67801df570cac827d6b0a94a18328f4d03e4267dfc84e3dbb2ca1e"
+  },
+  {
+   "paths": 303,
+   "automatic": 300,
+   "revision": 605,
+   "gap": [
+    null,
+    null
+   ],
+   "details": 6,
+   "sha256": "2757d9174f67801df570cac827d6b0a94a18328f4d03e4267dfc84e3dbb2ca1e"
+  }
+ ],
+ "noauto": [
+  {
+   "paths": 303,
+   "automatic": 0,
+   "revision": 304,
+   "gap": [
+    null,
+    null
+   ],
+   "details": 0,
+   "sha256": "bc31f751d9e9e0f773e16a11b8566e94a55c67dc23f6eab69cd1670d2b37dc20"
+  },
+  {
+   "paths": 303,
+   "automatic": 0,
+   "revision": 305,
+   "gap": [
+    null,
+    null
+   ],
+   "details": 6,
+   "sha256": "bc31f751d9e9e0f773e16a11b8566e94a55c67dc23f6eab69cd1670d2b37dc20"
+  }
+ ],
+ "checked": [
+  {
+   "paths": 300,
+   "automatic": 0,
+   "revision": 300,
+   "gap": false,
+   "details": 6,
+   "sha256": "913c64a05873d46257a9c1378fc15faa6f26cbeb972769451139914e4bac4335"
+  },
+  {
+   "paths": 300,
+   "automatic": 0,
+   "revision": 601,
+   "gap": false,
+   "details": 6,
+   "sha256": "913c64a05873d46257a9c1378fc15faa6f26cbeb972769451139914e4bac4335"
+  }
+ ]
+}

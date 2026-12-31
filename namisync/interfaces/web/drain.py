@@ -215,6 +215,11 @@ def _raise_start_failure(failure_code: str) -> Never:
     raise failure_type(message) from None
 
 
+# Compact facts contain only scalars in a fixed field order. Keep the field
+# names in the key to distinguish operations from automatic verification.
+_ResultPool = dict[tuple[tuple[str, object], ...], dict[str, object]]
+
+
 @dataclass(slots=True)
 class _InventoryIntegrityState:
     """One ordinary integrity run's own account, named by its request and session.
@@ -235,6 +240,7 @@ class _InventoryIntegrityState:
     complete: bool = False
     gap: bool = False
     items: dict[str, dict[str, object]] = field(default_factory=dict)
+    facts: _ResultPool = field(default_factory=dict, init=False)
     copied_scope: CopiedSubjectScope | None = None
     # The path keys the run was to judge, and the ledger it ran on; read as it
     # is released.
@@ -292,7 +298,7 @@ class _InventoryIntegrityState:
             if self.copied_scope is not None and self.path_rows is not None:
                 self.path_rows[path] = row_id
             self.row_paths[row_id] = path
-            self.items[row_id] = fact
+            self.items[row_id] = self.facts.setdefault(tuple(fact.items()), fact)
             self.revision += 1
 
     def wire(self, rows: Iterable[tuple[str, str]] = ()) -> dict[str, object]:
@@ -332,6 +338,7 @@ class _TaskDeliverySnapshot:
     execution_summary: RetainedExecutionSummary | None
     execution_operation_results: dict[str, dict[str, object]]
     execution_integrity_results: dict[str, dict[str, object]]
+    execution_facts: _ResultPool
     execution_gap_minimum: int | None
     execution_gap_maximum: int | None
     execution_membership: Mapping[str, str] | None
@@ -392,6 +399,7 @@ class _TaskState:
     execution_integrity_results: dict[str, dict[str, object]] = field(
         default_factory=dict
     )
+    execution_facts: _ResultPool = field(default_factory=dict, init=False)
     execution_gap_minimum: int | None = None
     execution_gap_maximum: int | None = None
     execution_membership: Mapping[str, str] | None = None
@@ -613,7 +621,7 @@ class _TaskState:
                 )
             return
         next_revision = _next_execution_revision(self.execution_revision)
-        target[operation_id] = fact
+        target[operation_id] = self.execution_facts.setdefault(tuple(fact.items()), fact)
         self.execution_revision = next_revision
 
 
@@ -860,6 +868,7 @@ class TaskRegistry:
                     task.execution_membership = staged.execution_membership
                     task.execution_operation_results = staged.execution_operation_results
                     task.execution_integrity_results = staged.execution_integrity_results
+                    task.execution_facts = staged.execution_facts
                     task.execution_revision = staged.execution_revision
                 if progress is not None:
                     task.presentation_state = task.presentation_state.restore_progress(progress)
@@ -1910,11 +1919,7 @@ class TaskRegistry:
                 if self._closing or task.retiring or not task.transition:
                     raise TaskUnavailableError("inventory task is unavailable")
                 task.prior_session_id = task.session_id
-                task.prior_delivery = self._capture_delivery(
-                    task,
-                    execution_operation_results=dict(task.execution_operation_results),
-                    execution_integrity_results=dict(task.execution_integrity_results),
-                )
+                task.prior_delivery = self._capture_delivery(task)
                 task.generation += 1
                 task.session_id = None
                 task.terminal_record = None
@@ -2841,17 +2846,7 @@ class TaskRegistry:
                 )
                 # The reservation excludes view changes through publication.
                 next_revision(self._plan_views[task_id].view_revision)
-                task.prior_delivery = self._capture_delivery(
-                    task,
-                    execution_operation_results={
-                        key: dict(value)
-                        for key, value in task.execution_operation_results.items()
-                    },
-                    execution_integrity_results={
-                        key: dict(value)
-                        for key, value in task.execution_integrity_results.items()
-                    },
-                )
+                task.prior_delivery = self._capture_delivery(task)
                 task.prior_session_id = task.session_id
                 task.generation += 1
                 task.session_id = None
@@ -2862,8 +2857,9 @@ class TaskRegistry:
                 task.execution_revision = next_execution_revision
                 task.execution_session_id = None
                 task.execution_summary = None
-                task.execution_operation_results.clear()
-                task.execution_integrity_results.clear()
+                task.execution_operation_results = {}
+                task.execution_integrity_results = {}
+                task.execution_facts = {}
                 task.execution_gap_minimum = None
                 task.execution_gap_maximum = None
                 task.execution_membership = execution_membership
@@ -3075,11 +3071,9 @@ class TaskRegistry:
                 task.condition.notify_all()
 
     @staticmethod
-    def _capture_delivery(
-        task: _TaskState, *,
-        execution_operation_results: dict[str, dict[str, object]],
-        execution_integrity_results: dict[str, dict[str, object]],
-    ) -> _TaskDeliverySnapshot:
+    def _capture_delivery(task: _TaskState) -> _TaskDeliverySnapshot:
+        # A released delivery accepts no more facts. A new execution gets
+        # fresh maps, and an ordinary check never writes the execution maps.
         return _TaskDeliverySnapshot(
             terminal_record=task.terminal_record,
             terminal_event=task.terminal_event,
@@ -3088,8 +3082,9 @@ class TaskRegistry:
             execution_revision=task.execution_revision,
             execution_session_id=task.execution_session_id,
             execution_summary=task.execution_summary,
-            execution_operation_results=execution_operation_results,
-            execution_integrity_results=execution_integrity_results,
+            execution_operation_results=task.execution_operation_results,
+            execution_integrity_results=task.execution_integrity_results,
+            execution_facts=task.execution_facts,
             execution_gap_minimum=task.execution_gap_minimum,
             execution_gap_maximum=task.execution_gap_maximum,
             execution_membership=task.execution_membership,
@@ -3112,12 +3107,9 @@ class TaskRegistry:
             task.execution_revision = prior.execution_revision
             task.execution_session_id = prior.execution_session_id
             task.execution_summary = prior.execution_summary
-            task.execution_operation_results = {
-                key: dict(value) for key, value in prior.execution_operation_results.items()
-            }
-            task.execution_integrity_results = {
-                key: dict(value) for key, value in prior.execution_integrity_results.items()
-            }
+            task.execution_operation_results = prior.execution_operation_results
+            task.execution_integrity_results = prior.execution_integrity_results
+            task.execution_facts = prior.execution_facts
             task.execution_gap_minimum = prior.execution_gap_minimum
             task.execution_gap_maximum = prior.execution_gap_maximum
             task.execution_membership = prior.execution_membership
@@ -3622,6 +3614,7 @@ class TaskRegistry:
                     row_paths=dict(ordinary.row_paths))
                 for item in retained_ordinary.items:
                     replacement.add(asdict(item))
+                replacement.facts.clear()
                 replacement.complete = True
                 replacement.outcome = delivery.record.state
                 replacement.result = asdict(retained_ordinary.result)
@@ -3638,6 +3631,8 @@ class TaskRegistry:
                     task.scan_unread = False
             self._note_run_locked(task, delivery.record)
             run_facts = task.last_run_token, task.run_degraded, task.lost_inventory_audit
+            if execution_release:
+                task.execution_facts.clear()
             task.session_released = True
             task.closing = True
             if task.task_kind == "sync-plan" or task.restored_check:

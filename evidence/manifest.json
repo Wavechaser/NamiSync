@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 83,
+  "next_id": 84,
   "records": [
     {
       "id": "EV-0001",
@@ -3210,6 +3210,39 @@
           "path": "task-fields.json",
           "bytes": 38386,
           "sha256": "c6c5d6deb12aba4a9b9793efca033cb3894f5adad4c273be64d301b323f72d10"
+        }
+      ]
+    },
+    {
+      "id": "EV-0083",
+      "title": "Desktop results and reopened Sync checkpoints",
+      "date": "2027-01-01",
+      "origin": "Segment O, O31 and O37. Real live registries and synthetic saved execution, with matched release and History controls.",
+      "files": [
+        {
+          "path": "live-checked.json",
+          "bytes": 1280,
+          "sha256": "995ac1b5decd3970c821a5d02befb2fa8e61dc2c539d3af317d131bd3d0769fd"
+        },
+        {
+          "path": "live-validation.json",
+          "bytes": 1738,
+          "sha256": "ac4e8a748b54d16d5cee7be73b0c2b810cc3a281aeba6e9fefb095b7689a036e"
+        },
+        {
+          "path": "live_check.py",
+          "bytes": 2479,
+          "sha256": "42f58d634c7933cbb7b596d1936764f4d0a7a421a8fa05fc12aa94fb426671a1"
+        },
+        {
+          "path": "live_compare.py",
+          "bytes": 4337,
+          "sha256": "3b98d04f5e4d2b08693b3bd98ae851b9d493e6208ac6221cce6f8377491feec8"
+        },
+        {
+          "path": "o31.json",
+          "bytes": 8377,
+          "sha256": "2f18bf7dda4086fe3c28de7cb3256c64f6ff612b2bf166f4aa1c91d435c56791"
         }
       ]
     }
