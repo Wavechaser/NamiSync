@@ -5,29 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Storage D11–D14 — 2026-12-31, against `c8c12e45`
+## GUI polish G31–G34 — 2026-12-31, against `3c69d2ee`
 
-**Current state** — [Segment D](M2_PLAN.md#storage-follow-up) is complete.
-Storage verifies and lists each folder on one handle, includes Windows,
-and shows estimated allocation by name with separate drive accounting.
-No release or push.
+**Current state** — [G31–G34](M2_PLAN.md#storage-database-and-notifications)
+are complete on `milestone2`. Storage keeps parent context. Database
+shows current files and backup cards. Individual notifications include
+Setup folders. The extra Sync phase alert starts off. No push or release.
 
-**Verified** — Independent reviews passed. The serial suite passed 12,537
-tests with 18 skips. All 12 short-name cases passed on C:, leaving five
-symlink privilege skips and one unreachable exFAT admin share. All 13 import
-contracts and 35 installed private WebView2 journeys passed. The
-[integrated C: scan](PERFORMANCE.md#integrated-storage-scan--2026-12-31)
-took 105.8 seconds, above the exploratory 90 seconds.
+**Verified** — Independent diff and integrated reviews passed. The ordinary
+suite passed 12,557 tests after 12 short-name retries on C:. Five symlink
+privilege skips and one unreachable exFAT share remain. All 13 import
+contracts passed. Of 35 private desktop journeys, Compare missed the
+shell startup deadline once and passed unchanged on isolated retry.
+Both installed native feedback tests passed, including Windows acceptance
+of individual and grouped samples and removal of the test registration.
 
-**Next** — Release remains proposed. The user is considering task
-identification and separate notifications for linked Sync and Verify.
-Keep the single notification until a decision. The
+**Next** — Release remains proposed. The
 [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
 and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — FAT32, a live folder mount, drive removal, foreground
-native desktop and release. O: stayed exFAT and was read only. Cloud
-traversal remains excluded. The gallery toast and taskbar appearance
-still have no visual witness.
+**Not verified** — Banner visibility, clipping and release. The icicle
+uses button text and press opacity. The contrast check covers default
+resting colors. Custom accents and pressed labels can fall below 4.5:1.
