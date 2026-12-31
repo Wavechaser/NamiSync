@@ -70,7 +70,7 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
     narrow = report["minimum"]
     assert narrow["stalled"] and narrow["contrast"] and narrow["focus"] != "none", narrow
     assert report["default"]["columns"] >= 2 and report["intermediate"]["columns"] == narrow["columns"] == 1
-    assert report["sort_options"] == {"options": 8, "visible": True}
+    assert report["sort_options"] == {"options": 8, "visible": True, "fits": True, "width": 184}
     assert narrow["sorted"] == "Drive letter · Z to A" and narrow["letters"] == report["default"]["letters"][::-1]
     assert report["cleared"] == {"focus": "setup-a-path", "value": ""}
 

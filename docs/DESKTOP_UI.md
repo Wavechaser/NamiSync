@@ -1963,7 +1963,8 @@ A replaced task kept for audit or cleanup cannot start another scan.
   them show used space as a meter in the progress bar style. Use the
   warning color from 90% used. A moving bar means the read is pending.
   Sort by letter by default. The dropdown also offers volume name, free
-  bytes and percentage free. Each has both directions.
+  bytes and percentage free. Each has both directions. Keep each
+  selected label on one line in the 11.5 rem combobox.
 - Opening the page or choosing Refresh reads a new list. Only the visible
   Browse view polls for unfinished drives, including those marked Not
   responding. Switching drafts, leaving Browse or refreshing retires the

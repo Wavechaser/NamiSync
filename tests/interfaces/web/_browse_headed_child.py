@@ -50,10 +50,21 @@ _STEPS = (
       return {key: "ArrowDown"};
     """, None),
     ("sort_options", """
-      const popup = document.getElementById(document.activeElement.getAttribute("aria-controls"));
+      const trigger = document.activeElement;
+      const popup = document.getElementById(trigger.getAttribute("aria-controls"));
       const bounds = popup.getBoundingClientRect();
-      return {options: popup.querySelectorAll('[role="option"]').length,
-        visible: popup.checkVisibility() && bounds.top >= 0 && bounds.bottom <= innerHeight};
+      const options = [...popup.querySelectorAll('[role="option"]')];
+      const visible = popup.checkVisibility() && bounds.top >= 0 && bounds.bottom <= innerHeight;
+      const fits = options.every(option => {
+        option.click();
+        const whole = trigger.scrollWidth <= trigger.clientWidth && trigger.offsetHeight <= 33
+          && trigger.textContent === option.textContent;
+        trigger.click();
+        return whole;
+      });
+      options[0].click();
+      trigger.click();
+      return {options: options.length, visible, fits, width: Math.round(bounds.width)};
     """, None),
     ("descending", 'return {key: "ArrowDown"};', None),
     ("choose", 'return {key: "Enter"};', None),
