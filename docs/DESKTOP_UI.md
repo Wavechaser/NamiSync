@@ -2075,8 +2075,13 @@ can include released ready and canceled scans. Failed or refused scans stay open
   just this folder if the scan could list it. A timeout still allows
   **Compare folder** to fill in A.
 - At a volume root, show the [drive column](PRESENTATION.md#storage-icicle)
-  beside the folder chart. Report scanned, other used, free, used and
-  total space in text too. A dash marks an unknown value. Folder totals
+  beside the folder chart. Report known scanned, other used, free, used
+  and total space in text. If the split is unavailable, omit unknown
+  figures and explain why in the page status even with the chart hidden.
+  Distinguish missing file IDs from the hard-link tracking memory limit.
+  At the limit, remind the user that folder totals remain available.
+  Explain missing drive counters or an estimate above reported usage.
+  Folder totals
   count hard links once per name. The drive estimate accounts for repeated
   names. Other used space is a difference between observations. It
   cannot identify the contents of skipped folders or predict savings.

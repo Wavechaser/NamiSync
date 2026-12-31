@@ -227,6 +227,7 @@ class StorageReview:
             "view_revision": self.revision, "sort_column": self.column, "sort_direction": self.direction,
             "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
             "folders": folder.folders, **self._totals(self.focus), "changed": self.listing.changed,
+            "link_error": self.snapshot.link_error if self.focus == 0 else None,
             "limited": self.listing.limited, "listing_error": self.listing.error,
             "chart_root": self.chart_root, "chart": self.chart, "trash_node_id": self.trash_node_id,
         }

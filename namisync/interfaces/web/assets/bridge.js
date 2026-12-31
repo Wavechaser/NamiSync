@@ -1018,12 +1018,14 @@ function storageChart(view) {
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
     "folders", "size", "logical", "volume", "scanned", "used", "capacity", "changed", "listing_error", "limited",
-    "unread", "chart_root", "chart", "trash_node_id"])
+    "unread", "chart_root", "chart", "trash_node_id", "link_error"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
     && [value.changed, value.limited].every(v => typeof v === "boolean")
     && (value.listing_error === null || !value.changed && !value.limited
       && isOneOf(value.listing_error, ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"]))
     && storageTotals(value) && (!value.volume || !value.crumbs?.length)
+    && (value.link_error === null || value.volume && value.scanned === null
+      && isOneOf(value.link_error, ["missing-id", "id-limit"]))
     && storageSort(value.sort_column, value.sort_direction)
     && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
     && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])

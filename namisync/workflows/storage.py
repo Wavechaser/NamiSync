@@ -17,7 +17,7 @@ from namisync.core.scalars import MAX_SIGNED_64, ScalarDomainError, checked_add_
 from namisync.core.session import Disposition, FailureDetail, OperationResult, RunContext, SessionState
 from namisync.modules.scanner import (
     STORAGE_DIRECTORY_LIMIT, StorageDirectory as StorageFolder, StorageEntryError, StorageLimit, StorageRoot,
-    list_storage, storage_chain, walk_storage,
+    StorageLinkError, list_storage, storage_chain, walk_storage,
 )
 
 
@@ -85,6 +85,7 @@ class StorageSnapshot:
     used: int | None
     capacity: int | None = None
     repeated_bytes: int | None = None
+    link_error: StorageLinkError | None = None
 
     @property
     def unread(self) -> bool:
@@ -198,8 +199,12 @@ def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
         if info.total is not None and info.free is not None and 0 <= info.total - info.free <= MAX_SIGNED_64:
             used = info.total - info.free
             capacity = info.total
-    directories, repeated = walk_storage(root, check)
-    return StorageSnapshot(root, _fold(directories, check), used, capacity, repeated)
+    directories, correction = walk_storage(root, check)
+    return StorageSnapshot(
+        root, _fold(directories, check), used, capacity,
+        repeated_bytes=correction if isinstance(correction, int) else None,
+        link_error=correction if isinstance(correction, str) else None,
+    )
 
 
 class StorageInvocation:

@@ -677,7 +677,9 @@ Missing inputs or negative results leave that component unknown. Scale
 only a consistent partition to capacity. Fall back to used and free
 when scanned space is unknown or exceeds usage. With no usable capacity
 leave the column unscaled. At the drive root, keep known drive figures
-in the table header even when the chart is collapsed. Entering a folder
+in the table header and explain an unavailable split in the
+[page status](DESKTOP_UI.md#storage-review) even when the chart is collapsed.
+Entering a folder
 scopes that header to the folder.
 
 Tune `CHART_LEVELS` and `CHART_FOLDERS_PER_LEVEL` together in

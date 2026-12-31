@@ -1772,6 +1772,9 @@ def list_storage(root: StorageRoot, chain: list[StorageDirectory],
     check()
 
 
+StorageLinkError = Literal["missing-id", "id-limit"]
+
+
 class _DriveLinks:
     """Sum by name less the largest allocation for each ID on this one volume."""
 
@@ -1779,25 +1782,26 @@ class _DriveLinks:
         self.largest: dict[int, int] = {}
         self.repeated = 0
 
-    def add(self, identifier: int | None, allocated: int) -> bool:
+    def add(self, identifier: int | None, allocated: int) -> StorageLinkError | None:
         if not identifier:
-            return False
+            return "missing-id"
         previous = self.largest.get(identifier)
         if previous is None:
             if len(self.largest) >= STORAGE_FILE_ID_LIMIT:
-                return False
+                return "id-limit"
             self.largest[identifier] = allocated
         else:
             self.largest[identifier] = max(previous, allocated)
             self.repeated = checked_add_signed_64(self.repeated, min(previous, allocated), "repeated bytes")
-        return True
+        return None
 
 
-def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[StorageDirectory], int | None]:
+def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[StorageDirectory], int | StorageLinkError | None]:
     """Append folders in breadth-first order. Pending siblings share their parent path."""
     volume = _check_storage_root(root, check)
     hardlinks = bool(volume.filesystem_flags & FILE_SUPPORTS_HARD_LINKS)
     links = _DriveLinks() if root.volume and hardlinks else None
+    correction: int | StorageLinkError | None = 0 if root.volume and not hardlinks else None
     reader = _StorageReader(root, check, links is not None)
     path = root.authority.logical_root
     directories = [StorageDirectory(None, path, None, False, False, root.identity)]
@@ -1830,9 +1834,12 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[Sto
                         if allocation is None:
                             continue
                         allocated = checked_add_signed_64(allocated, allocation, "storage allocation")
-                        if links is not None and not links.add(identifier, allocation):
-                            links = None
-                            reader.file_ids = False
+                        if links is not None:
+                            error = links.add(identifier, allocation)
+                            if error is not None:
+                                correction = error
+                                links = None
+                                reader.file_ids = False
                         continue
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
@@ -1859,5 +1866,4 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[Sto
             files=count, size=size, allocated=allocated,
         )
     _check_storage_root(root, check)
-    repeated = 0 if root.volume and not hardlinks else None
-    return directories, links.repeated if links is not None else repeated
+    return directories, links.repeated if links is not None else correction

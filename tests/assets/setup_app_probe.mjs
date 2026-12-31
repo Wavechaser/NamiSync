@@ -425,6 +425,30 @@ cases.set("storage-view", async () => {
       {node_id:null, parent_id:null, name:null, depth:0, offset:"80", size:"20", logical:"12", unread:false}],
     size:"100", logical:"28", scanned:"90", files:12, folders:3, unread:true, volume:true, used:"150", capacity:"200", total:5};
   const pages = [], scans = [], moves = [];
+  for (const [patch, figures, reason] of [
+    [{scanned:null, link_error:"id-limit"}, /50 B free.*150 B used of 200 B/, /hard-link tracking.*memory limit.*Folder totals/i],
+    [{scanned:null, link_error:"missing-id"}, /50 B free.*150 B used of 200 B/, /file IDs.*unavailable/i],
+    [{used:"60"}, /90 B scanned.*140 B free.*60 B used of 200 B/, /exceeds.*used/i],
+    [{used:null, capacity:null}, /90 B scanned/, /drive.*unavailable/i],
+    [{scanned:null, used:null, capacity:null}, /100 B on disk/, /drive.*unavailable/i],
+  ]) {
+    const sample = createBrowsePanel({
+      ...h.callbacks, openStorageView:async () => ({...root, unread:false, total:0, ...patch}),
+      getStorageWindow:async () => ({view_revision:0, offset:0, total:0, rows:[]}),
+    }, {expanded:true}, "storage");
+    sample.render(h.task, h.railViews.get(TASK_A));
+    await turns();
+    const note = sample.element.querySelector(".nami-plan-review__status");
+    const totals = sample.element.querySelector(".nami-storage__totals").textContent;
+    assert.ok(sample.element.querySelector(".nami-icicle").hidden);
+    assert.match(totals, figures);
+    assert.doesNotMatch(totals, /—|other used/);
+    assert.equal(note.getAttribute("role"), "status");
+    assert.ok(!sample.element.querySelector(".nami-plan-review__summary").hidden);
+    assert.match(note.textContent, reason);
+    if (patch.link_error !== "id-limit") assert.doesNotMatch(note.textContent, /memory limit/);
+    sample.suspend();
+  }
   let current = root;
   const panel = createBrowsePanel({
     ...h.callbacks, openStorageView:async () => current, scanStorage:path => scans.push(path),

@@ -1450,6 +1450,9 @@ decimal strings, nullable for unavailable measurements. Chart blocks
 always carry both. Only a drive root may report `scanned`, the [corrected
 estimate](WORKFLOWS.md#disk-usage) bounded by `size`. It may be unknown
 even when `used` and `capacity` are available, or known without them.
+The summary's `link_error` is null unless the focused drive root has no
+`scanned` estimate because tracking stopped. Then it carries the scanner's
+`missing-id` or `id-limit`. It does not appear in `chart_root`.
 Used and capacity are null together outside a measured drive root. Capacity
 uses the volume overview's unsigned counter bound and covers used bytes. The
 summary's `listing_error` is null on success, otherwise `unavailable`,

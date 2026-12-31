@@ -201,8 +201,9 @@ unknown size, and its readable ancestors report partial sums. Publish only
 after the final cancellation check. Runtime releases the in-memory result
 on task retirement or close. This path uses no ledger, History or recents.
 
-A drive root retains repeated bytes when known, plus capacity and used
-space from the caller's total and free counters.
+A drive root retains repeated bytes when known, or the [scanner's reason](SCANNER.md#disk-usage-walk)
+for dropping hard-link tracking. Capacity and used space come separately
+from the caller's total and free counters.
 Subtract repeated bytes from the root's estimated allocation to get
 scanned space. A missing input or negative result leaves it unknown.
 This correction does not change any folder or focused file size.

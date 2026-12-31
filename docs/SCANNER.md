@@ -314,7 +314,9 @@ smaller of that maximum and the new estimate to repeated bytes and
 update the maximum. The result is the sum less the largest observation
 for each ID, independent of order. A missing or zero ID for a measured
 allocation or the [first excess ID](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
-discards the map and leaves repeated bytes unknown. Without hard-link
+discards the map and leaves repeated bytes unknown. Return the first
+cause as `missing-id` or `id-limit` respectively. A repeated ID at
+the ceiling still contributes to the correction. Without hard-link
 support the drive correction is zero. No IDs for files survive the walk.
 
 A [focused listing](WORKFLOWS.md#disk-usage) repeats root admission before

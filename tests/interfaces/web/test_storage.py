@@ -367,6 +367,36 @@ def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
         assert [row.task_id for row in store.read()] == [replacement.task_id]
 
 
+@pytest.mark.parametrize("identifier, reason", [(None, "missing-id"), (0, "missing-id"), (2, "id-limit"), (1, None)])
+def test_drive_accounting_reason_survives_release_and_focus(tmp_path, monkeypatch, identifier, reason):
+    root = tmp_path / "drive"
+    child = root / "folder"
+    child.mkdir(parents=True)
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
+    monkeypatch.setattr(scanner, "STORAGE_FILE_ID_LIMIT", 1)
+    monkeypatch.setattr(storage, "drive_info", lambda _: SimpleNamespace(total=100, free=25))
+    entries = scanner._StorageReader.entries
+
+    def listing(self, path, identity):
+        yield from entries(self, path, identity)
+        if path == str(child):
+            for name, key in (("a", 1), ("b", identifier)):
+                yield name, False, 10, 10, 1, False, False, key
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", listing)
+    with _recovery_desktop(tmp_path) as (_, registry, _):
+        run = _start(registry, root)
+        _finish(registry, run)
+        view = registry.read_storage(run.task_id, "summary")
+        assert view["link_error"] == reason and view["scanned"] == (None if reason else "10")
+        assert (view["used"], view["capacity"], view["size"], view["unread"]) == ("75", "100", "20", False)
+        focused = registry.read_storage(run.task_id, "update", expected_revision=0,
+                                        focus_node_id=view["chart"][0]["node_id"],
+                                        sort_column="filename", sort_direction="ascending")
+        assert focused["link_error"] is None and not focused["volume"]
+        assert registry.close_tasks(((run.task_id, run.session_id),)).tasks[0].disposition == "closed"
+
+
 @pytest.mark.parametrize("repeated, scanned", [(15, 60), (None, None), (76, None), (75, 0)])
 def test_drive_correction_keeps_by_name_chart_and_order(monkeypatch, repeated, scanned):
     gib = 1 << 30
@@ -381,6 +411,7 @@ def test_drive_correction_keeps_by_name_chart_and_order(monkeypatch, repeated, s
     view = StorageReview(snapshot)
     summary = view.update(expected_revision=0, sort_column="size", sort_direction="descending", focus_node_id=None)
     assert summary["scanned"] == (None if scanned is None else str(scanned*gib))
+    assert summary["link_error"] is None
     assert summary["size"] == str(75*gib) and summary["logical"] == str(95*gib)
     assert [block["name"] for block in summary["chart"]] == ["large", "small"]
     rows = view.window(expected_revision=1, offset=0, limit=2, anchor_node_id=None)["rows"]

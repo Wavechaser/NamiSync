@@ -261,7 +261,7 @@ def test_drive_correction_keeps_largest_per_full_id_after_fallback(tmp_path, mon
     assert repeated == 4096
 
 
-@pytest.mark.parametrize("last_id, expected", [(1, 10), (None, None), (0, None), (3, None)])
+@pytest.mark.parametrize("last_id, expected", [(1, 10), (None, "missing-id"), (0, "missing-id"), (3, "id-limit")])
 def test_drive_id_failure_abandons_only_the_correction(tmp_path, monkeypatch, last_id, expected):
     root = scanner.storage_root(str(tmp_path))
     monkeypatch.setattr(scanner.StorageRoot, "volume", True)
@@ -270,7 +270,7 @@ def test_drive_id_failure_abandons_only_the_correction(tmp_path, monkeypatch, la
     def entries(self, path, identity):
         for i, (identifier, allocated) in enumerate(((1, 6), (2, 1), (1, 4), (last_id, 0), (1, 9))):
             yield str(i), False, 9, allocated, 1, False, False, identifier
-        assert self.file_ids == (expected is not None)
+        assert self.file_ids == isinstance(expected, int)
 
     monkeypatch.setattr(scanner._StorageReader, "entries", entries)
     (folder,), repeated = scanner.walk_storage(root, lambda: None)
@@ -282,9 +282,9 @@ def test_drive_distinct_id_ceiling_includes_zero_byte_files():
     links = scanner._DriveLinks()
     assert scanner.STORAGE_FILE_ID_LIMIT == 1_250_000
     for identifier in range(1, 1_250_001):
-        assert links.add(identifier, 0)
-    assert links.add(1, 7) and links.add(1, 3) and links.repeated == 3
-    assert not links.add(1_250_001, 0)
+        assert links.add(identifier, 0) is None
+    assert links.add(1, 7) is None and links.add(1, 3) is None and links.repeated == 3
+    assert links.add(1_250_001, 0) == "id-limit"
     assert len(links.largest) == 1_250_000
 
 

@@ -223,6 +223,9 @@ mounts. Test setup now shares database snapshots and post-copy executors.
 it has a snapshot. The page identifies skipped and unreadable folders.
 Close finished tasks can include released ready and canceled scans.
 Failed and refused scans stay open.
+When the drive breakdown is unavailable, Storage shows the known figures
+and explains missing file IDs, the hard-link tracking limit or a gap in
+drive measurements, even with the chart hidden.
 
 #### Scan whole drives and estimate size on disk in Storage (2026-12-31)
 

@@ -72,12 +72,15 @@ function decorateRow(node, row) {
 
 const count = (n, unit) => n.toLocaleString() + " " + unit + (n === 1 ? "" : "s");
 const contents = row => count(row.files, "file") + ", " + count(row.folders, "folder");
-function storageTotals(view) {
+function storageTotals(view, drive) {
   const folder = [size(view.size) + " on disk (estimated)", contents(view)];
-  if (view.volume) {
-    const {capacity, used, scanned, other, free} = driveBreakdown(view);
-    folder.push("Drive: " + size(scanned) + " scanned", size(other) + " other used",
-      size(free) + " free", size(used) + " used of " + size(capacity));
+  if (drive) {
+    const {capacity, used, scanned, other, free} = drive;
+    const figures = [];
+    if (scanned !== null) figures.push(size(scanned) + " scanned");
+    if (other !== null) figures.push(size(other) + " other used");
+    if (free !== null) figures.push(size(free) + " free", size(used) + " used of " + size(capacity));
+    if (figures.length) folder.push("Drive: " + figures.join(" · "));
   }
   return folder.join(" · ");
 }
@@ -110,8 +113,20 @@ function storageRow(node, row, view) {
   }
 }
 
-function storageStatus(view) {
+function driveNotice(drive, reason) {
+  if (!drive || drive.other !== null) return null;
+  const notes = ["Can’t split used space into scanned and other space."];
+  if (reason === "id-limit") notes.push("Hard-link tracking reached its memory limit. Folder totals are still available.");
+  else if (reason === "missing-id") notes.push("Some file IDs were unavailable for hard-link tracking.");
+  else if (drive.scanned === null) notes.push("The scanned size is unavailable.");
+  else if (drive.used !== null) notes.push("The scanned estimate exceeds the drive’s reported used space.");
+  if (drive.used === null) notes.push("Drive space figures are unavailable.");
+  return notes.join(" ");
+}
+
+function storageStatus(view, drive) {
   return [
+    driveNotice(drive, view.link_error),
     {
       unavailable:view.size === null ? "This folder couldn’t be read during the scan." : "This folder is unavailable or has changed.",
       "unsupported-name":"Files are hidden because an entry has a name NamiSync doesn’t support.",
@@ -309,8 +324,9 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     blocker.hidden = !owner;
     if (owner) renderText(blocker, "Waiting for " + owner);
     const progress = currentSnapshot(task);
+    const drive = storage && view?.volume ? driveBreakdown(view) : null;
     const notices = [
-      view ? storage ? storageStatus(view) : differences(view.differences) + " · Metadata only"
+      view ? storage ? storageStatus(view, drive) : differences(view.differences) + " · Metadata only"
         : completed && !error ? storage ? "Opening storage…" : "Opening comparison…" : digest.detail,
       model.setup.record && progress?.terminal_result ? comparisonRecording(progress.terminal_result) : null,
       wording(info.keptNotice), wording(info.unclosedNotice),
@@ -328,7 +344,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       back.disabled = visit.busy || storage && !model.browse.back?.length;
       forward.disabled = visit.busy || !model.browse.forward?.length;
       if (storage) {
-        renderText(totals, storageTotals(view));
+        renderText(totals, storageTotals(view, drive));
         totals.title = logicalSize(view.logical);
       } else renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
     }
