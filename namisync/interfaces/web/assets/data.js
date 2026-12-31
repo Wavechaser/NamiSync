@@ -637,7 +637,6 @@ export function createDataPage(createCommands, confirmations) {
   const parts = new WeakMap();
 
   function decorateLocation(row, location, kept) {
-    row.dataset.shellId = location.shell_id;
     if (!kept) {
       const place = cell("nami-data__place-cell");
       const select = button("", "nami-button nami-history__open");
@@ -656,8 +655,17 @@ export function createDataPage(createCommands, confirmations) {
       select.addEventListener("click", () => commands.select(parts.get(row).id));
       parts.set(row, { id: location.location_id, select, shown, cells });
     }
-    const { select, shown, cells } = parts.get(row);
+    const entry = parts.get(row);
+    const { select, shown, cells, previous } = entry;
     const chosen = model.selected?.location_id === location.location_id;
+    // A count publishes a fresh wrapper for every row. A refresh can reuse
+    // the location id with a new shell target, even while counts are waiting.
+    if (kept && previous.shell_id === location.shell_id && previous.text === location.text
+        && previous.volume_label === location.volume_label && previous.volume_serial === location.volume_serial
+        && previous.last_recorded_at === location.last_recorded_at && previous.state === location.state
+        && previous.counts === location.counts && row.dataset.selected === String(chosen)) return;
+    entry.previous = location;
+    row.dataset.shellId = location.shell_id;
     const place = placeText(location);
     placeParts(place).forEach((part, index) => renderFilesystemText(shown[index], part));
     select.title = visibleFilesystemText(place);

@@ -2393,6 +2393,8 @@ there; the drive keeps its place, and the tooltip and accessible name hold the
 whole path. The list shows at once and each row's counts arrive
 one location at a time, the selected one first, because a large location's take
 part of a second; a count not yet read is "…", one that could not be read "-".
+Keep the row and its focus as counts arrive. Skip cell updates only while
+the displayed fields, count object, selection and shell target all match.
 Selecting a row shows all its counts on the right: Rows, Verified, Unverified, Modified,
 Mismatch, Missing, Acknowledged and Sync pairings, in Inventory's own states
 (Modified and Mismatch are the stale ones; there is no age rule). Last recorded is

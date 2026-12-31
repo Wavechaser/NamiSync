@@ -449,6 +449,28 @@ Retention fell in both cases. No elapsed-time claim follows from these
 shared-host runs. The separate [cold gate](../evidence/EV-0082/o32-cold/validation.json)
 passed with maxima of 1.592 s and 2.276 s for base and information-heavy.
 
+### Locations loading — 2026-12-31
+
+For O41, open 32 one-file locations from History on private Windows
+desktops with WebView2 159.0.4402.78. Change only `data.js` from
+`6695deb0`. In each fresh source host, wait 500 ms before navigation
+and allow 2,400 ms to settle after loading. Measure renderer CPU on
+the first opening. Return to History and instrument the second opening
+to count row decorations (selection writes) and compare visible states.
+The shared table still settles each update.
+
+| Per opening, median (range) | Earlier | Selective |
+| --- | ---: | ---: |
+| Row decorations | 2,080 (all runs) | 96 (all runs) |
+| Renderer CPU ms | 312.5 (312.5–421.875) | 125 (78.125–171.875) |
+| Load ms | 335.1 (331.6–345.2) | 177.2 (173.2–196.6) |
+| Renderer peak bytes | 109,801,472 | 65,347,584 |
+| Host peak bytes | 119,762,944 | 120,004,608 |
+
+[All six processes](../evidence/EV-0080/o41/validated.json) matched
+on one list read, 32 count reads and 33 visible states. Both row
+decorations and renderer CPU fell. The process peaks include startup.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

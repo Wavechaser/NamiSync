@@ -269,16 +269,31 @@ const cases = {
     assert.deepEqual(view.cells(), ["E:\\Folder 1", "Archive 5E36F328", "2026-12-01 10:00", "…", "…", "…"]);
     assert.equal(view.place(), "No location selected");
     assert.deepEqual(view.offered(), [false, false]);
+    const first = view.rows()[0];
+    const second = byClass(view.rows()[1], "nami-history__open");
+    first.dispatch("keydown", { target: byClass(first, "nami-history__open"), key: "ArrowDown" });
+    assertSameNode(document.activeElement, second);
+    const untouched = view.rows()[31].children[3];
+    const title = untouched.title;
+    let writes = 0;
+    Object.defineProperty(untouched, "title", { get: () => title, set: () => { writes += 1; } });
     await answer("counts", counted());
+    assertSameNode(document.activeElement, second, "count updates keep keyboard focus");
+    assert.equal(second.tabIndex, 0);
     assert.deepEqual(view.cells().slice(3), ["1,200", "4", "7"]);
     assert.deepEqual(sent(), [["counts", "2", INSTANCE]]);
     // The selected location is counted before the ones above it.
     view.select(20);
+    const chosen = byClass(view.rows()[20], "nami-history__open");
+    assert.equal(chosen.ariaPressed, "true");
     assert.equal(view.place(), "E:\\Folder 21");
     assert.equal(view.counts().Rows, "…");
     await answer("counts", counted());
     assert.deepEqual(sent(), [["counts", "21", INSTANCE]]);
     await answer("counts", counted({ mappings: 0 }));
+    assert.equal(writes, 0, "other counts and selection leave the waiting row untouched");
+    assert.equal(chosen.ariaPressed, "true");
+    assertSameNode(document.activeElement, second);
     assert.deepEqual(view.counts(), { Rows: "1,200", Verified: "1,000", Unverified: "150", Modified: "30", Mismatch: "20",
       Missing: "4", Acknowledged: "7", "Sync pairings": "0" });
     assert.equal(view.facts(), "Volume Archive 5E36F328 · Last recorded 2026-12-01 10:00");
@@ -429,6 +444,34 @@ const cases = {
     view.button("Refresh").click();
     await answer("list", listed([located(1, "Other")], null, fresh));
     assert.equal(view.model.selected, null, "a fresh list cannot inherit a selection by a reused id");
+    await answer("counts", counted());
+
+    // Refresh while counts are pending. The same row key and count state
+    // can belong to a different ledger with a new shell target.
+    view.button("Refresh").click();
+    await answer("list", listed([located(1), located(2, "Other", { shell_id: TOKEN }),
+      located(3, "Same", { shell_id: "e".repeat(32) })], null, fresh));
+    const stale = take("counts");
+    const row = view.rows()[1];
+    const button = byClass(row, "nami-history__open");
+    button.focus();
+    assert.equal(row.dataset.shellId, TOKEN);
+    view.button("Refresh").click();
+    const shell = "d".repeat(32);
+    await answer("list", listed([located(1), located(2, "Restored", { shell_id: shell, volume_label: "Photos" }),
+      located(3, "Same", { shell_id: "f".repeat(32) })]));
+    stale.resolve(counted());
+    await flush();
+    assertSameNode(view.rows()[1], row);
+    assertSameNode(document.activeElement, button);
+    assert.equal(row.dataset.shellId, shell);
+    assert.equal(view.rows()[2].dataset.shellId, "f".repeat(32), "only the shell target changed");
+    assert.equal(button.ariaLabel, "Restored, volume Photos 5E36F328");
+    assert.deepEqual(view.cells(1).slice(3), ["…", "…", "…"]);
+    await answer("counts", counted());
+    await fail("counts");
+    assert.deepEqual(view.cells(1).slice(3), ["-", "-", "-"]);
+    assert.equal(row.dataset.shellId, shell);
     await answer("counts", counted());
   },
 

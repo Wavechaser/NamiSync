@@ -2951,6 +2951,31 @@
           "sha256": "5e1a3bd0c142b617bbf57a38c8f119d74eb6dedf4717f4e1e7aa9d558951b313"
         },
         {
+          "path": "o41/measure.py",
+          "bytes": 9329,
+          "sha256": "fb09f6721d9721e6e0cb66254a4e0fb741a564fdb765595248fc7ed613b0b551"
+        },
+        {
+          "path": "o41/raw.json",
+          "bytes": 93325,
+          "sha256": "4a705b49452239753ef397b68767c9dd79076743df98c1950cfbcd4ef358b0ef"
+        },
+        {
+          "path": "o41/seed.py",
+          "bytes": 800,
+          "sha256": "997eaf81035beb4978a8086f1da7087569ebb4f6cf9698ee4bb0bad02a8bc111"
+        },
+        {
+          "path": "o41/validate.py",
+          "bytes": 3218,
+          "sha256": "87b3f9a8be85966ed97b07a7c637ccab01c352f0dbf1142b90940be3e42c2bb5"
+        },
+        {
+          "path": "o41/validated.json",
+          "bytes": 1740,
+          "sha256": "1df348d665a5268fd536d04620cc6afaf62738f9789785e9722909fbc2bc30fe"
+        },
+        {
           "path": "o42/check.py",
           "bytes": 3928,
           "sha256": "9027777fa929e6c96fa130f07fa2341d54f2dc79c9dbdd7893a0dabb2c5304b8"
