@@ -81,7 +81,9 @@ lists the folders the ledger tracks. Database checks, backs up and restores both
 databases. It shows each main file's modified time and size alongside the
 WAL size and backups. It can also delete one confirmed maintenance backup or
 abandoned temporary file at a time, and prune old file details from History
-while every run keeps its outcome and counts.
+while every run keeps its outcome and counts. In **Settings → Database**,
+set how long to keep details, enable automatic pruning or review a manual
+prune.
 The desktop and CLI use the same
 underlying workflows.
 

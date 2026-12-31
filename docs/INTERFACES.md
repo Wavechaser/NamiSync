@@ -365,9 +365,11 @@ purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
 deletion, a check, a backup and a History restore one at a time, so none of them
 makes another refuse as in use.
 
-Database reads and saves pruning days through the CLI's settings owner. Each save
-changes one field and returns both limits; a conflict leaves the saved limits in
-effect. They stay separate from Setup defaults. Prune review waits its turn.
+The Database card in Settings reads and saves pruning days through the
+CLI's settings owner. The Database page reads the same limits for manual
+pruning. Each save changes one field and returns both limits. A conflict
+leaves the saved limits in effect. They stay separate from Setup defaults.
+Prune review waits its turn.
 Commit waits for an automatic batch or a file listing and can refuse while other
 maintenance runs. Closing names the prune and waits through recording. Only a
 completed counted prune can enable automatic pruning; a compaction failure still
