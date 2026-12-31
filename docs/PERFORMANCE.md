@@ -479,6 +479,68 @@ Removing the desktop's whole copy of a finished check bounds that saving at
 implements these changes. Construction peak, latency, private bytes per
 change, moves and cloud-only files were not measured.
 
+### Row memory follow-up — 2026-12-31
+
+Diagnostics at `34cbac72` on the three [further trials](#further-row-memory-trials--2026-12-31)
+without a row. Same interpreter and host, synthetic files, scratch
+substitutions only. SHA-256 prefixes identify the scratch producers.
+
+**Selection** (`471987AEEAA7443F`). Send selection commands through the task
+registry over a real service and a first Sync plan, 100 folders. Reused rows
+equaled the product's projection after every command. At 100,000 files,
+medians of three in one process per variant on a shared host:
+
+| Command | Current, s | Reuse rows, s | Also share the index, s |
+| --- | ---: | ---: | ---: |
+| Deselect one file | 1.42 | 0.73 | 0.52 |
+| Select it again | 1.63 | 0.59 | 0.59 |
+| Clear all | 1.74 | 1.90 | 1.73 |
+| Select all | 1.91 | 1.93 | 1.39 |
+
+At 30,000 files opening the Plan peaked at 63.2 traced MiB. Deselecting one
+file then peaked at 73.9, or 62.6 with either variant. Clear all peaked at
+78.0, 74.9 and 72.6. The first command also left a second row index of
+38 bytes per row at 100,000 files, which sharing removed. Each command
+over the whole plan keeps its operation ids in a receipt until the plan
+retires, another 8 bytes per operation each time.
+
+**Inventory construction** (`02F2A13358045D9B`). Process peak commit in MiB
+on the [Inventory fixtures](#cold-inventory-projection-acceptance-method),
+one fresh process per value, including 68–69 and 84–86 MiB of inputs.
+Folder totals only is O33 without a counter list per file and with one
+empty rollup shared by notices. Every projection matched the product's
+after deriving the missing rollups.
+
+| Variant | 120,000 rows | 240,000 rows |
+| --- | ---: | ---: |
+| Current | 219.1 | 302.3 |
+| Early release | 184.2 | 247.2 |
+| Folder totals only | 188.2 | 254.2 |
+| Both | 170.1 | 216.3 |
+| Both, comparing indexes in place | 161.0 | 203.4 |
+
+Repeats at 120,000 rows stayed within 2 MiB. In a real task with 20,000
+synthetic files (`A45567235B48EA8C`), scanning peaked at 33.1 traced MiB,
+building the projection at 41.5 and the settled view held 31.8.
+
+**Saved Sync** (`6445F3E22213194A`). Pause an 8,001-copy run with 8,000
+settled, then open it from saved work. Bytes per operation:
+
+| State | Plan | Plan and resume state |
+| --- | ---: | ---: |
+| Paused, before closing | 822 | 1,735 |
+| Reopened | 1,252 | 2,587 |
+| Reopened, sharing within each record | 903 | 2,238 |
+| Reopened, also with a path index | 824 | 2,159 |
+
+O34 alone would take the first plan to 663. Outside the plan, reusing its
+ids saved 73, its paths and keys 158, and sharing other equal values 197.
+Those were measured without the plan variants. Together they account for
+the 852-byte gap. Decoded checkpoints and items matched. The
+substitutions ran as Python wrappers, so their decode times say nothing
+about an implementation. Unstarted and Verify pauses, private bytes
+and a completed resume were not measured.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated

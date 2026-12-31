@@ -24,7 +24,7 @@ The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
-[O31–O35](#memory-per-sync-and-inventory-row) are proposed for Segment O.
+[O31–O37](#memory-per-sync-and-inventory-row) are proposed for Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1205,7 +1205,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
-  the [sibling review](#m2-sibling-review). O31–O35 were proposed on 2026-12-31.
+  the [sibling review](#m2-sibling-review). O31–O37 were proposed on 2026-12-31.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1495,9 +1495,11 @@ passed 7,459 tests and all 13 import contracts held.
 
 #### Memory per Sync and Inventory row
 
-O31–O35 can ship independently on the current desktop and workflows.
-The suggested order is O35, O32, O31, O33, O34, by what the
-[row review](PERFORMANCE.md#row-memory-review--2026-12-31) measured. Compare
+Each row can ship on its own on the current desktop and workflows,
+except that O37 follows O31 and O34.
+The suggested order is O35, O36, O32, O31, O33, O34, O37, by what the
+[row review](PERFORMANCE.md#row-memory-review--2026-12-31) and its
+[follow-up](PERFORMANCE.md#row-memory-follow-up--2026-12-31) measured. Compare
 each change separately on matched inputs from the [row study](PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
 At 100,000 files, cover a first Sync, a repeat Sync with nearly every file
 unchanged, an executed Sync with automatic Verify, and Inventory with and
@@ -1538,6 +1540,11 @@ saved little.
   every count, size, overflow and partial flag across filters and sorts,
   including missing, acknowledged and unsupported rows, synthetic folders
   and notices. Measure repeated 256-row windows as well as cold construction.
+  Also lower the construction peak, the highest point of an Inventory task.
+  Keep running totals for folders only, adding each file straight to its
+  parent. Release the path set, totals, tree and row lookup once used, and
+  compare the final indexes in place instead of building second copies.
+  Keep every validation check.
 - **M2-O34 Share repeated facts in Sync plans** (proposed).
   Commit and measure three changes separately. Reuse immutable stats from
   the same observation, then equal path keys across identity assignments
@@ -1547,7 +1554,7 @@ saved little.
   selections and review windows for copies, updates, no-ops, moves,
   recasing, blocked groups, nonidentity assignments and long Unicode
   paths. Check execution and saved-plan round trips without changing the
-  decoder's contract.
+  decoder's contract. A reopened plan does not keep this saving until O37.
 - **M2-O35 Release scan file records after planning** (proposed).
   A published plan keeps both full scans. After planning, their file
   records serve only to mark and count cloud-only files. Keep those facts,
@@ -1558,6 +1565,25 @@ saved little.
   projections and selection changes for copies, no-ops, filtered files,
   extra target files, cloud-only and unsupported files, warnings and
   earlier moves. Check execution, Plan again and reopened tasks.
+- **M2-O36 Reuse unchanged Plan rows on selection** (proposed).
+  Every selection change copies all Plan rows, so one tick peaks above
+  opening the Plan. Keep each row whose selected count, state and
+  exclusion reason all match, and share the existing row index instead of
+  leaving a second copy in the view. Preserve the unknown and unavailable
+  operation checks, both revision guards and the published view on failure.
+  Compare whole projections, orders and windows for one file, a folder,
+  highlighted rows, dependencies, moves, filters, clear and select all.
+  Measure elapsed time and traced peak for the full command. Clear and
+  select all change every row, so expect little there.
+- **M2-O37 Share repeated facts when reopening a saved Sync** (proposed).
+  A reopened pause holds about half as much again as the same pause
+  before closing. After validating each record, reuse equal paths, keys, stats
+  and dependencies within the plan. Point settled results and evidence at
+  the plan's ids and paths, and share their other equal values. Follow the
+  sharing rules O31 and O34 settle, so do it after them. Keep the saved
+  frames, every decoder check and refusal, and result order. Compare
+  checkpoints, items and History for queued, executing and verifying
+  pauses, then resume to completion. Report open and resume time.
 
 ### Segment S — Simplify The Desktop
 

@@ -434,7 +434,7 @@ gap if History hasn't confirmed the write, even if it later catches up.
 Acknowledge and Restore now commit each action together and report
 uncertainty if confirmation is lost. Sync uses [compact run receipts](docs/RECORDER.md#idempotency)
 at start and resume. Older builds cannot resume newly tagged runs.
-[O31–O35](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) propose reducing
+[O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) propose reducing
 the memory held by open Sync and Inventory tasks.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
