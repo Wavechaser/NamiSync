@@ -71,7 +71,8 @@ The Windows taskbar shows progress across tabs, even when minimized.
 It flashes only for background failures, refused or partially failed runs,
 and checksum mismatches.
 Turn on **Settings → Completion notifications** to receive Windows
-banners for selected runs. This is off by default. Turn it off before
+banners for selected runs. Individual banners show folder paths. Grouped
+banners omit them. This setting starts off. Turn it off before
 removing the portable app to remove its per-user notification registration.
 Deleting the app while enabled leaves that entry behind.
 The desktop's History page and the CLI show retained runs, and Locations

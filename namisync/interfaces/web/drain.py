@@ -415,7 +415,7 @@ class _TaskState:
     inventory_view_dirty: bool = False
     feedback: DesktopFeedback | None = None
     restored_hold: bool = False
-    pending_finish: Callable[[], None] | None = None
+    pending_finish: Callable[[tuple[TaskSetupLocationView, ...]], None] | None = None
 
     def publish_feedback(self) -> None:
         """Only in-memory feedback calls are made under the task lock."""
@@ -426,7 +426,7 @@ class _TaskState:
         if self.pending_finish is not None:
             finish, self.pending_finish = self.pending_finish, None
             with suppress(Exception):
-                finish()
+                finish(self.setup_folders)
 
     def _resume_feedback(self, previous: TaskPresentationState) -> None:
         # Opening a saved pause restores totals, but only running it counts.
@@ -530,7 +530,7 @@ class _TaskState:
                         if self.session_id is None:
                             self.pending_finish = finish
                         else:
-                            finish()
+                            finish(self.setup_folders)
             elif update.body_type == "Terminal":
                 self.terminal_event = deepcopy(update)
             self.presentation_state = candidate

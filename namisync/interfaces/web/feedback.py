@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import time
 from contextlib import suppress
-from copy import copy
+from dataclasses import replace
 from ctypes import WinDLL, c_void_p
 from threading import Event, Lock, Thread
 from typing import Callable
 
+from namisync.interfaces.task_port import TaskSetupLocationView
 from namisync.workflows.views import SessionRecordView
 
 from .notifications import FinishGroups, Summary, show_banner
@@ -101,7 +102,9 @@ class DesktopFeedback:
             self._last_change = time.monotonic()
             self._wake.set()
 
-    def capture(self, record: SessionRecordView, *, provisional: bool = False) -> Callable[[], None]:
+    def capture(
+        self, record: SessionRecordView, *, provisional: bool = False,
+    ) -> Callable[[tuple[TaskSetupLocationView, ...]], None]:
         """Remember focus at finish even when the new task is still provisional."""
         with self._lock:
             epoch = self._epoch if self._background else None
@@ -110,7 +113,7 @@ class DesktopFeedback:
         summary = Summary.from_record(record)
         error = bool(summary.failed or summary.mismatched)
 
-        def publish() -> None:
+        def publish(folders: tuple[TaskSetupLocationView, ...] = ()) -> None:
             with self._lock:
                 self._wake.set()
                 if epoch != self._epoch or self._closed:
@@ -123,7 +126,9 @@ class DesktopFeedback:
                 if alerts is self._alerts:
                     # A provisional result becomes countable only now.
                     # Never backdate an already populated banner window.
-                    alerts.add(time.monotonic(), copy(summary))
+                    # Setup may supply the folders after an early finish.
+                    labels = tuple(folder.rail_label for folder in folders)
+                    alerts.add(time.monotonic(), replace(summary, folders=labels))
                     self._alert_wake.set()
 
         return publish

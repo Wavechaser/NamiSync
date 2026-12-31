@@ -396,7 +396,7 @@ letter requires a matching volume. History items keep only Copy.
 - **Failure Triage**. Failed operations will group by cause and common path prefix with a suggested action, instead of presenting a long flat list of individual failures.
 - **Cancel and Pause Safety Messaging**. The cancel and pause affordances will state what happens to the in-flight operation and what's kept, phrased from the session's current phase rather than one generic warning.
 - **Visible Pause Drain**. The task rail renders the `PAUSING` session state as pausing until the executor reaches an operation-safe boundary, distinct from `PAUSED`; repeated pause/resume controls remain unavailable during that drain while cancellation stays available.
-- **Completion notifications**. The [taskbar](DESKTOP_UI.md#taskbar) tracks active work across tabs. Optional Windows banners summarize selected background runs and call out checksum mismatches.
+- **Completion notifications**. The [taskbar](DESKTOP_UI.md#taskbar) tracks active work across tabs. Optional Windows banners identify a single background run by its Setup folders, omit paths for groups and call out checksum mismatches.
 - **Guided Empty States**. Views with no data yet will explain the next step in the application's own vocabulary (locations, mappings, baselines) rather than showing a bare empty list.
 - **Mapping List View**. Stored mappings will be browsable and manageable as named, recurring relationships, not just visible as the source and destination of individual task cards.
 

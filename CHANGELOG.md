@@ -427,14 +427,15 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
-#### Background task feedback (2026-12-30)
+#### Background task feedback (2026-12-30 – 2026-12-31)
 
 The Windows taskbar follows active runs across tabs, shows a pause or
 background error, and flashes only for failures, refusals, partial failures
 or checksum mismatches. Returning clears attention. Saved results stay silent.
 
 Settings can enable Windows banners for selected background runs.
-Checksum mismatches remain visible in grouped results. Notifications
+Individual banners identify the task by its Setup folders. Grouped results
+omit paths and keep checksum mismatches visible. Notifications
 start off. Turning off removes the per-user registration. Removing the
 portable app while enabled leaves that registration behind.
 

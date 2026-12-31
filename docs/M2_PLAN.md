@@ -25,7 +25,8 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
-and [G29–G30](#background-task-feedback) are complete. Release remains
+and [G29–G30](#background-task-feedback) are complete.
+[G31–G34](#storage-database-and-notifications) are active. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1145,8 +1146,40 @@ Keep Windows calls off the task and exit paths. The
   and requested integration as built. The synthetic two-run banner was
   accepted by Windows but was not visually witnessed. The [component
   gallery](TOOLS.md#editable-gui-launcher) now offers manual previews of that sample, taskbar
-  flash and progress. Task identification and separate linked-phase
-  notifications remain undecided.
+  flash and progress. See [G33 and G34](#storage-database-and-notifications)
+  for the subsequent notification decisions.
+
+#### Storage, Database and notifications
+
+Accepted 2026-12-31. One commit per row. Verify each through focused
+producer and consumer tests, independent diff review and a shared ordinary
+suite, installed WebView2 journeys and fresh integrated review. Keep
+existing scope and safety stops. No release or unrelated defect work.
+
+- **M2-G31 Storage context**. Storage review and the Browse chart, table,
+  styles and their tests own the split and focus. Remove row bars. Use
+  button-like accent opacity and retain up to two actual ancestors,
+  bounded by the scan root and existing drive column. Challenge tiny
+  folders, Back, selection, narrow layouts and forced colors. Preserve
+  D14 accounting, listing authority, row sorting and chart bounds.
+  Update PRESENTATION, DESKTOP_UI and any affected Browse bridge contract.
+- **M2-G32 Database cards**. Extend the existing leftovers listing from
+  database maintenance through workflows and the desktop bridge to the
+  Data page, validators and fixtures. Show each live main file's modified
+  time and size, WAL size and last check above individual backup cards.
+  Check missing and unavailable files and preserve confirmation, deletion,
+  restore and check lifetimes. No new database opens, writes or schema.
+  Update DATABASE, BRIDGE and DESKTOP_UI.
+- **M2-G33 Single-run identification**. Desktop drain supplies admitted
+  Setup folders to feedback and banner formatting. Test early finishes,
+  unusual paths, problems and grouped privacy. Keep opt-in, foreground
+  suppression and taskbar behavior. Update INTERFACES, DESKTOP_UI and README.
+- **M2-G34 Linked Sync transition** builds on G33. Add an off-by-default
+  notification choice through preferences, Settings and its bridge.
+  Only a live transition into automatic verification can trigger it.
+  Test grouping, rapid completion, replay, opt-out and final outcomes in
+  feedback, registry, preferences and Settings tests. Keep workflows,
+  terminal truth and taskbar unchanged. Update BRIDGE, INTERFACES and DESKTOP_UI.
 
 ### Segment O — Optimization
 

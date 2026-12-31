@@ -1783,7 +1783,9 @@ shows defaults for explicit repair and keeps turning off available. Refresh
 checks current state after an uncertain change.
 
 Only selected background finishes enter each two-second group. Banners
-name a single run type or give a run count. They omit paths, flag checksum
+name a single run type or give a run count. One run shows its Setup folders
+below the title, with an arrow from source to target or a two-way arrow for
+Compare. Long paths keep both ends. Grouped results omit paths. Banners flag checksum
 mismatches and can count overlapping problems, including cancellation and
 incomplete results. Returning, changing the selection, opting out or closing
 dismisses pending groups. The [taskbar](#taskbar) works independently.

@@ -1425,7 +1425,10 @@ uses `NamiSync.Desktop`, including custom data roots, and development uses
 `NamiSync.Development.Desktop`. The selected kinds persist separately in
 `notifications.json` under the data root. They never enter workflow settings.
 
-The desktop groups path-free counts from admitted live results. Automatic
+Only an individual banner uses the admitted task's Setup folder labels.
+Take them on publication, even if the run finished before its start
+receipt. The worker shortens long labels, makes layout controls visible
+and escapes XML. Merging results drops the labels. Automatic
 verification stays part of Sync execution. A late receipt becomes eligible
 on publication, without backdating an open banner group. The worker keeps one pending and
 one due summary, coalescing overdue counts if Windows stalls. Counters

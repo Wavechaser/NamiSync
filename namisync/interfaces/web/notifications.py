@@ -1,8 +1,9 @@
-"""Path-free completion groups and Windows banner delivery."""
+"""Single-run and grouped Windows banners."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Callable
 from xml.sax.saxutils import escape
 
@@ -16,6 +17,16 @@ _LABEL = {
 }
 _GROUP_SECONDS = 2.0
 _LIMIT = 1000
+_LAYOUT_CONTROL = re.compile(
+    "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e-\u200f"
+    "\u2028-\u202e\u2060-\u206f\ufeff\u27e6-\u27e7\ufffe\uffff]"
+)
+
+
+def _folder_label(path: str) -> str:
+    # Keep the drive and leaf visible even with two long Setup paths.
+    text = _LAYOUT_CONTROL.sub(lambda m: f"⟦U+{ord(m[0]):04X}⟧", path)
+    return text if len(text) <= 64 else text[:24] + "…" + text[-39:]
 
 
 @dataclass(slots=True)
@@ -26,6 +37,7 @@ class Summary:
     canceled: int = 0
     incomplete: int = 0
     mismatched: int = 0
+    folders: tuple[str, ...] = ()
 
     @classmethod
     def from_record(cls, record: SessionRecordView) -> Summary:
@@ -43,6 +55,7 @@ class Summary:
                    incomplete=int(incomplete), mismatched=int(mismatch))
 
     def merge(self, other: Summary) -> None:
+        self.folders = ()
         # Categories may overlap. A canceled or failed run can find a mismatch.
         self.total = min(_LIMIT, self.total + other.total)
         self.failed = min(_LIMIT, self.failed + other.failed)
@@ -64,7 +77,12 @@ class Summary:
                 (self.canceled, "canceled"), (self.incomplete, "incomplete"),
             ) if n
         ]
-        return title, " · ".join(details) or "Review the results in NamiSync."
+        body = " · ".join(details)
+        if self.total == 1 and self.folders:
+            separator = " ↔ " if self.kind == "comparison" else " → "
+            paths = separator.join(map(_folder_label, self.folders))
+            body = f"{body}\n{paths}" if body else paths
+        return title, body or "Review the results in NamiSync."
 
 
 class FinishGroups:

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from namisync.interfaces.task_port import TaskSetupLocationView
 from namisync.interfaces.web import feedback, host, notifications
 from tests.interfaces.web._drain_fixtures import _record as terminal_record
 
@@ -118,6 +119,29 @@ def test_selected_sync_and_verify_can_notify_without_flashing(monkeypatch):
     state.capture(_record("verify"))()
     assert state._alerts.take(2).total == 2
     assert state._attention.take(2) is None
+
+
+def test_single_finish_uses_setup_paths_but_group_discards_them(monkeypatch):
+    state, clock = _worker(monkeypatch)
+    state.select_notifications(frozenset({"sync-execution", "verify"}))
+    state._deactivate()
+    folders = tuple(map(TaskSetupLocationView, (r"D:\A & B", r"E:\Copy")))
+    state.capture(_record("sync-execution"))(folders)
+    assert state._alerts.take(2).text() == ("Sync finished", r"D:\A & B → E:\Copy")
+    clock.now = 3
+    state.capture(_record("sync-execution"))(folders)
+    state.capture(_record("verify", integrity="mismatch"))(folders[:1])
+    group = state._alerts.take(5)
+    assert group.folders == ()
+    assert group.text() == ("2 runs finished · Checksum mismatch", "1 with checksum mismatches")
+
+
+def test_folder_text_is_bounded_and_follows_problems():
+    summary = notifications.Summary("verify", failed=1, folders=("D:\\A\n\u202eB",))
+    assert summary.text()[1] == "1 failed\nD:\\A⟦U+000A⟧⟦U+202E⟧B"
+    summary = notifications.Summary("comparison", folders=("C:\\" + "a" * 500 + "\\Photos", "D:\\"))
+    body = summary.text()[1]
+    assert body.startswith("C:\\") and body.endswith("\\Photos ↔ D:\\") and len(body) == 70
 
 
 def test_filter_before_grouping_and_no_replay_on_new_preferences(monkeypatch):

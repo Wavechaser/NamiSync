@@ -23,7 +23,7 @@ class _Feedback:
 
     def capture(self, record, *, provisional):
         self.calls.append(("capture", record.kind))
-        return lambda: self.calls.append(("finish", record.session_id))
+        return lambda folders: self.calls.append(("finish", record.session_id, tuple(f.display for f in folders)))
 
 
 def test_feedback_uses_current_phase_and_clears_before_release():
@@ -42,7 +42,7 @@ def test_feedback_uses_current_phase_and_clears_before_release():
     service.sink(_record())
     _release_terminal(registry, plan.task_id, SESSION)
     assert _start(registry) == plan
-    assert feedback.calls == ["start", ("capture", "sync-plan"), ("finish", SESSION)]
+    assert feedback.calls == ["start", ("capture", "sync-plan"), ("finish", SESSION, ("source", "target"))]
 
 
 def test_early_execution_completion_waits_for_original_receipt():
@@ -73,7 +73,22 @@ def test_early_execution_completion_waits_for_original_receipt():
     assert service.early_progress == ()
     assert service.early_calls == [("capture", "sync-execution")]
     assert result == registry.replay_start("5" * 32, ("execute",)) == service.admitted
-    assert feedback.calls == [("capture", "sync-execution"), ("finish", result.session_id)]
+    assert feedback.calls == [("capture", "sync-execution"), ("finish", result.session_id, ("source", "target"))]
+
+
+def test_finish_before_setup_receipt_uses_published_folders():
+    class EarlyFinish(_Service):
+        def start_plan(self, *args, **kwargs):
+            plan = super().start_plan(*args, **kwargs)
+            self.sink(_record())
+            return plan
+
+    registry, _ = _registry(EarlyFinish())
+    feedback = _Feedback(registry)
+    _start(registry, source=r"D:\Photos", target=r"E:\Backup\Photos")
+    assert feedback.calls == [
+        ("capture", "sync-plan"), ("finish", SESSION, (r"D:\Photos", r"E:\Backup\Photos")),
+    ]
 
 
 def test_rolled_back_start_discards_early_finish():
@@ -146,7 +161,7 @@ def test_feedback_failure_cannot_interrupt_terminal_delivery(fault):
 
         def capture(self, record, *, provisional):
             self.fail("capture")
-            return lambda: self.fail("finish")
+            return lambda folders: self.fail("finish")
 
     registry, service = _registry()
     feedback = Broken(registry)
