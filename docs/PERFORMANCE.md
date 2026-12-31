@@ -640,6 +640,53 @@ process memory separately. These local comparisons carry no absolute target.
   together. This measures Python reply construction, excluding transport
   and rendering.
 
+#### Saved Sync reconstruction — 2027-01-01
+
+Across [twelve launches](../evidence/EV-0084/samples.jsonl) the saved
+plan and resume state retained 150,723,399 bytes each time, including
+66,302,730 for the plan alone. The [validator](../evidence/EV-0084/reopen-validation.json)
+confirmed lower elapsed medians. The Open ranges overlap. For both
+actions, median private bytes rose by less than 1 MiB and median
+peak commit fell by less than 1 MiB.
+
+| Median (range), three launches per side | Earlier | O43 |
+| --- | ---: | ---: |
+| Open through review installation s | 10.139 (10.132–10.593) | 9.772 (9.672–10.254) |
+| Private MiB | 298.68 (295.05–298.91) | 299.32 (297.62–299.77) |
+| Peak commit MiB | 305.88 (305.80–306.46) | 304.92 (304.59–304.95) |
+| Resume before dispatch s | 8.327 (8.326–8.487) | 7.914 (7.858–7.984) |
+| Private MiB | 212.56 (211.94–215.29) | 213.36 (213.09–215.24) |
+| Peak commit MiB | 224.44 (224.04–224.48) | 224.29 (223.67–224.68) |
+
+Every launch matched the original plan fingerprint, ordered pause
+payload and unfinished History counts. All [real restarts](../evidence/EV-0084/small.json)
+preserved checkpoint state, published identities and bytes, result
+order and final History. Those six-file cases test completion only.
+The independent O37 and O43 collections cannot establish the net
+change against the pre-O37 decoder.
+
+#### Inventory reply construction — 2027-01-01
+
+The [twelve launches](../evidence/EV-0084/windows.jsonl) produced matching
+ordered summaries and pages across both products for each fixture,
+including the 120,000 notices at the end of the larger tree.
+Both products [retained](../evidence/EV-0084/windows-validation.json)
+99,139,547 bytes on the smaller fixture and 159,984,554 on the larger.
+
+| Median (range), three launches per side | Earlier | O44 |
+| --- | ---: | ---: |
+| 120,000 rows, ms per first window | 2.129 (2.111–2.176) | 1.537 (1.523–1.546) |
+| Private MiB | 164.14 (164.05–165.16) | 163.17 (162.10–163.39) |
+| Peak commit MiB | 170.82 (170.77–172.81) | 171.20 (170.70–171.70) |
+| 240,000 rows, ms per first window | 2.185 (2.134–2.287) | 1.559 (1.554–1.561) |
+| Private MiB | 215.52 (215.51–215.55) | 215.01 (214.96–215.54) |
+| Peak commit MiB | 246.32 (245.47–247.05) | 247.45 (246.46–247.63) |
+
+Each process reports a mean over 200 reads. Peak commit includes
+setup and rose slightly at the median on both fixtures. These samples
+do not estimate UI latency or memory on other machines. See the
+[reproduction notes](../evidence/EV-0084/README.md).
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

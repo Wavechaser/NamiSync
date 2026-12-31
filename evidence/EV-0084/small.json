@@ -1,0 +1,69 @@
+{
+ "driver": "a32a97f23b2bd5be81b29029bc55304185b02dd44ac7055ec6435ec3a3de2498",
+ "summary": "8a7f40e1cdc6b271c5fc0b3301b32a99c4b8d9ec09b6d319d541ba17ad6c6c8e",
+ "products": {
+  "pre37": [
+   "54aa4f06301c3e34f499efbf70c73c9d6965eefe",
+   {}
+  ],
+  "o37": [
+   "54aa4f06301c3e34f499efbf70c73c9d6965eefe",
+   {
+    "namisync/workflows/queued.py": "baa16a285fcdc5c1f9237f4b744f3f11e1a050ddc9005757610c246062c102b2"
+   }
+  ]
+ },
+ "runtime": "Project venv -I -B, Windows x64, same interpreter and OS as fixture.json",
+ "method": "One paired completion per phase with six mixed-case and Unicode files. Only new History timestamps normalized. No speed inference.",
+ "cases": {
+  "queued": {
+   "seed": "2b4f169fa81f4cadec82d27048743d9f94ccd9ca0e8ebae28bb5cf889c82fd7d",
+   "report": "699a71a83701a111d30ba0c49963d2eae12b8453bc574e1a36b9975fb118a460",
+   "frames": 3,
+   "saved_items": 0,
+   "terminal_items": 13,
+   "publications": 0,
+   "pre37": {
+    "open_ms": 27.21,
+    "resume_to_terminal_ms": 102.69
+   },
+   "o37": {
+    "open_ms": 25.52,
+    "resume_to_terminal_ms": 100.41
+   }
+  },
+  "execute": {
+   "seed": "a1b9f7271ef721341994f1b72fe6c0d8da7da4ad665c1ee62dbd175815b825c1",
+   "report": "b2b5380c1933a736853253c45b03e6b113c574de05ccdd6d60705e4bf9af53dc",
+   "frames": 4,
+   "saved_items": 1,
+   "terminal_items": 12,
+   "publications": 1,
+   "pre37": {
+    "open_ms": 26.24,
+    "resume_to_terminal_ms": 87.48
+   },
+   "o37": {
+    "open_ms": 24.32,
+    "resume_to_terminal_ms": 80.5
+   }
+  },
+  "verify": {
+   "seed": "a11449f77cf9f81de4f252ffa9b325de79ad3befa727b635ca735989a7305691",
+   "report": "b3008b9400484c09e8e6925f6b0ba6a1663b8d2b56be1cf78831c81d8c51fc31",
+   "frames": 4,
+   "saved_items": 8,
+   "terminal_items": 13,
+   "publications": 6,
+   "pre37": {
+    "open_ms": 28.08,
+    "resume_to_terminal_ms": 40.82
+   },
+   "o37": {
+    "open_ms": 23.82,
+    "resume_to_terminal_ms": 41.06
+   }
+  }
+ },
+ "result": "pass"
+}

@@ -63,6 +63,11 @@ facts, reuse filename order and skip unchanged Locations cells. The
 [matched measurements](docs/PERFORMANCE.md#row-and-navigation-method)
 cover memory, navigation, opening and renderer CPU.
 
+[O43 and O44](docs/M2_PLAN.md#saved-sync-and-inventory-latency) cut
+reconstruction time for a saved Sync and serialization time for Inventory
+windows in [matched comparisons](docs/PERFORMANCE.md#saved-sync-and-inventory-latency).
+Retained memory, path checks and reply formats were unchanged.
+
 #### Investigate Browse and Locations performance (2026-12-31)
 
 Proposed [O38–O42](docs/M2_PLAN.md#browse-and-locations) after

@@ -1,0 +1,36 @@
+{
+ "state": {
+  "task_id": "task-f6706458523244a4901e89a473f5cfae",
+  "session_id": "c6514fcc6b1b4f78931836cc25a56368",
+  "run_id": "444d6324febe4be8b30f1ada31e610a3",
+  "plan_fingerprint": "315c07d0debf83236576388a24ef3b36dfef99b5b3eeb2511af56086a3257f88",
+  "operations": 100000,
+  "settled": 99999,
+  "evidence": 99999,
+  "items": 99999
+ },
+ "pause": "de61ca556dc6aca3d2fea19a8ce1a35d6e33ba866e4376c75a0b420bede1b6be",
+ "files": {
+  "history.db": "b35c8c3a65e95ca9603ea2692f673eae32d666a2901fc416c69658ea26bae77c",
+  "history.db-shm": "8a0fbc13b79cfd63980cfd17e1ce2cad060f107043ad7e369f371a4c7b3cea41",
+  "history.db-wal": "c1ecd744de683da4f788e2231855145a6c9939b7d5f6ffa800848706d327d405",
+  "history.db.claim": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "ledger.db": "ac8a110717aac89e5e010b96cf930844e6fe46b3f1bc46b815e5463af07b66bc",
+  "ledger.db-shm": "7858f79f4526933c610c16b5cfd9192fd3fabd877744d66147a9d1cf3e364ff4",
+  "ledger.db-wal": "fd39ff55058d7547194c1f3d59175fd265614c4f286872e0cecd329e5cc3ca4c",
+  "ledger.db.claim": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "recovery.db": "ef7b981da8879da19dceb52d1687592b155abd21e2075dcd2f48789a4e2369ae",
+  "recovery.db.claim": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ "product": [
+  "54aa4f06301c3e34f499efbf70c73c9d6965eefe",
+  {}
+ ],
+ "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+ "windows": "10.0.26300",
+ "sqlite": "3.53.4",
+ "interpreter": "15602729911d32e3ec40ba144bca6b720a12176436c867fface126a4d5dccb20",
+ "probe": "0fe67eaa2b0d7320b95888748a19a642d7824e895a8f41eb5aaa7024542087e9",
+ "producer": "290bc12ec305994dcc9697b780f3f4cac37c93e6dcbfb905a235a3bc63963c4e",
+ "measure": "02821dd68bed9ef253fc80fbc8eee96485a56e93166a0d0eaa92078517bde669"
+}

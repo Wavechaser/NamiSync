@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 84,
+  "next_id": 85,
   "records": [
     {
       "id": "EV-0001",
@@ -3308,6 +3308,94 @@
           "path": "small.json",
           "bytes": 2165,
           "sha256": "041cd8214491b6e8fc2ed8c7dcf66ba2ae20771ac7dac4466b2d815a391dc05b"
+        }
+      ]
+    },
+    {
+      "id": "EV-0084",
+      "title": "Saved Sync reconstruction and Inventory window latency",
+      "date": "2027-01-01",
+      "origin": "build/rows on Windows x64, 54aa4f06 with isolated overlays fbc87db7 and f11072d6",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 4298,
+          "sha256": "b7a348e2ea9bcf5b453afa68866cfe21467a0cdd15b6b8e0669493890dc0e3ce"
+        },
+        {
+          "path": "check_controls.py",
+          "bytes": 1715,
+          "sha256": "b923fa303a04af227f0ef6b03a6864c0286027dd89913f82a6d3b340bace41d5"
+        },
+        {
+          "path": "fixture.json",
+          "bytes": 1878,
+          "sha256": "80012473b5e3ba231b88fc55d2f350228df94412ee262e5daf183ef199f9337c"
+        },
+        {
+          "path": "integration.md",
+          "bytes": 2735,
+          "sha256": "f35a61118a173e0d528f478240d69394ff15aca1323d0dd691c4035e9a627984"
+        },
+        {
+          "path": "inventory-fields.json",
+          "bytes": 8925,
+          "sha256": "a11c551946251223cfe43f3e1ed9bb4b79a1a18e49d3944bc3ed26781825c94c"
+        },
+        {
+          "path": "inventory_fields.py",
+          "bytes": 450,
+          "sha256": "80e121d8ddc180eccc38494af50d4a546093c38792374e25095b6097621ba517"
+        },
+        {
+          "path": "reopen-validation.json",
+          "bytes": 2110,
+          "sha256": "07bd2b50d550ea387208a686f78285a912d61f2ec2d00e755509a5f48ac3ee7e"
+        },
+        {
+          "path": "reopen_check.py",
+          "bytes": 2684,
+          "sha256": "56685465326b5c158692d0b6895437ea55ea88e8e1b48715540d8c2d119818d5"
+        },
+        {
+          "path": "samples.jsonl",
+          "bytes": 14281,
+          "sha256": "9e4aa37ff5eb94f3c0e1b764425c2aa880d4d724c0d085311b87307a62f5e881"
+        },
+        {
+          "path": "saved-fields.json",
+          "bytes": 5782,
+          "sha256": "ed42b67cd5b70c4290d7531c3e741511f284afa1775420daef5aa6707a34f263"
+        },
+        {
+          "path": "small.json",
+          "bytes": 2007,
+          "sha256": "d9366504be389ce3a5b59d7e4414f21f52ec2b00d2a7d2d363ce61f21eb2f0b3"
+        },
+        {
+          "path": "small_report.py",
+          "bytes": 1978,
+          "sha256": "8a7f40e1cdc6b271c5fc0b3301b32a99c4b8d9ec09b6d319d541ba17ad6c6c8e"
+        },
+        {
+          "path": "windows-validation.json",
+          "bytes": 1634,
+          "sha256": "8626316d88917bb002d77a70797e6922f9e1b89ac689a15bf284aa8137c1f28c"
+        },
+        {
+          "path": "windows.jsonl",
+          "bytes": 12279,
+          "sha256": "ea2eb0979b88a6d3f7949d3b197f7e36860c6bdbb38957717dbbaa6e9e70b06f"
+        },
+        {
+          "path": "windows.py",
+          "bytes": 2969,
+          "sha256": "bdf74609ab0575d9cca4b03bebf24a5fcdfc8cd5a1ab0d50492532da53cd4bf6"
+        },
+        {
+          "path": "windows_check.py",
+          "bytes": 2553,
+          "sha256": "7265e87b0ed715d3f8c9d87b25127fa8bb532ed3d1deb0dc0e118992785f1522"
         }
       ]
     }

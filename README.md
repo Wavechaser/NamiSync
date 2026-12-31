@@ -438,6 +438,9 @@ at start and resume. Older builds cannot resume newly tagged runs.
 retain less memory, including after a saved Sync reopens. In the
 [large pause comparison](docs/PERFORMANCE.md#reopened-sync--2027-01-01),
 opening and resuming took longer to reconstruct the saved state.
+A [follow-up comparison](docs/PERFORMANCE.md#saved-sync-and-inventory-latency)
+found faster reconstruction and faster Inventory window reads with the
+same retained memory as the preceding build.
 [Browse and Locations](docs/M2_PLAN.md#browse-and-locations) use smaller
 Storage and comparison results, faster folder navigation and comparison
 opening, and fewer cell updates as location counts arrive.
