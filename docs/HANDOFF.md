@@ -5,28 +5,24 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Desktop controls and layout — 2027-01-01, against `07584c24`
+## Rail and Browse readability — 2027-01-01, against `fcd524b8`
 
-**Current state** — [G35–G39](M2_PLAN.md#desktop-controls-and-layout)
-are complete on `milestone2`. Browse, Storage, Database, Settings,
-History and the task rail changed. Prune still has one review and
-confirmation owner. No bridge or workflow changes.
+**Current state** — [G40–G44](M2_PLAN.md#rail-and-browse-readability)
+are complete on `milestone2`. The task rail, drive sorter, Compare
+and Storage changed. No workflow or bridge changes.
 
-**Verified** — 12,615 ordinary passes including 12 short-name retries,
+**Verified** — 12,616 ordinary passes including 12 short-name retries,
 six environment skips and 13 import contracts kept. All 35 installed
-WebView2 journeys passed across runs. Both shell sizes passed after the
-Settings card check was updated. The Storage rerun and screenshot
-confirmed [forced-color labels](BUGS.md#bug-0545). Independent diff
-and integrated reviews passed.
+WebView2 journeys and independent diff and integrated reviews passed.
 
 **Next** — No requested rows remain. [Release](M2_PLAN.md#checkpoint-register)
-remains proposed. The existing [toggle](BUGS.md#bug-0513) and
+remains proposed. [Saved Storage guidance](BUGS.md#bug-0546) appears
+in the Compare card. [Stacked rail overflow](BUGS.md#bug-0547) hides
+tasks at high WebView zoom in the smallest window. The existing [toggle](BUGS.md#bug-0513) and
 [rail text](BUGS.md#bug-0510) findings remain open.
 
 **In flight** — None.
 
 **Not verified** — Five tests needed Windows link privileges and one
-exFAT admin share was unreachable. Forced colors used WebView2 emulation.
-Drive sorting used keyboard input in the installed app and simulated
-pointer clicks in the component probe.
-No release build or input-desktop run.
+exFAT admin share was unreachable. The installed checks used a private
+desktop and emulated forced colors. No release build or input-desktop run.

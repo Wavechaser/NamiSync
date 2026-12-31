@@ -1821,6 +1821,18 @@ entries to fit a batch; use explicit record offsets/limits.
   remain retryable and saved blocked plans remain reviewable. Private-desktop
   witness: [EV-0031](../evidence/EV-0031/README.md).
 
+### Browse Setup
+
+<a id="bug-0546"></a>
+
+- MINOR - OPEN (2027-01-01). Saved Storage guidance misdirection.
+  Reopen a saved Storage task. “Select Scan to check storage again.”
+  appears inside Compare folders, one card above the Scan button.
+  `setup.js` attaches the shared Browse notice to Compare even when
+  the restored task gives instructions for Storage. The user must look
+  elsewhere for the named control. The correct folder and Scan remain
+  available. See `test_browse_reopen` and its `storage-reopened.png`.
+
 ### Setup batch recovery
 
 <a id="bug-0420"></a>
@@ -2788,6 +2800,18 @@ entries to fit a batch; use explicit record offsets/limits.
   the correction; the overall M1-7 delivery gate remains open in M1_PLAN.
 
 ### Desktop material composition
+
+<a id="bug-0547"></a>
+
+- MODERATE - OPEN (2027-01-01). Stacked task rail overflow. At the
+  1024×640 minimum with a hold notice, the installed rail header
+  journey shows no task cards at 150% and 200% WebView zoom. The
+  footer is cut off, starting at Settings at 150% and History at 200%.
+  In `app.css` the stacked layout gives the rail two fifths of the
+  remaining height. Its header and footer can consume that space,
+  leaving the scrollable list no height while the rail clips overflow.
+  See `rail-header-150.png` and `rail-header-200.png`. The header
+  menus still fit. Keyboard access to clipped controls is unverified.
 
 <a id="bug-0545"></a>
 

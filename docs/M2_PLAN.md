@@ -31,7 +31,7 @@ Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete.
 [G35–G39](#desktop-controls-and-layout) are complete.
-[G40–G44](#rail-and-browse-readability) are active. Release remains
+[G40–G44](#rail-and-browse-readability) are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1221,27 +1221,24 @@ reviews passed. No bridge or workflow changes or per-task commands.
 
 #### Rail and Browse readability
 
-Accepted 2027-01-01. One desktop commit per row, including focused
-tests and DESKTOP_UI. Verify the integrated result with the ordinary
-suite, installed WebView2 journeys and independent reviews. Keep the
-existing workflow, bridge, safety and scope boundaries. No new states,
-scan rules or per-task commands.
+- **M2-G40 Rail menus** (complete, 2027-01-01, `914ddd4d`).
+  Actions opens at the right of the header. Disabled reasons match
+  their labels in both the header and list menus.
+- **M2-G41 Rail wording** (complete, 2027-01-01, `3a6e8e66`).
+  Short status lines preserve recovery guidance, full tooltips and
+  accessible descriptions. Combined warnings and progress can wrap.
+- **M2-G42 Drive sorter** (complete, 2027-01-01, `ab01c0b5`).
+  [Browse](DESKTOP_UI.md#browse-setup) fits each of eight selected
+  labels in a narrower drive sorter.
+- **M2-G43 Compare columns** (complete, 2027-01-01, `2dbf43b0`).
+  [Compare](DESKTOP_UI.md#comparison-review) emphasizes status, uses
+  yellow for Type mismatch and dims metadata.
+- **M2-G44 Storage columns** (complete, 2027-01-01, `fcd524b8`).
+  [Storage](DESKTOP_UI.md#storage-review) keeps all four columns
+  reachable, gives Name spare width and shows times to the minute.
 
-- **M2-G40 Rail menus** (active). Rail and shared menu styles own
-  right-aligned header Actions and disabled text. Test both menu
-  openings, zoom and Filter placement.
-- **M2-G41 Rail wording** (active). Audit task status and rail card
-  presentation. Shorten long messages while preserving meaning,
-  full details and actions. Check state coverage and fit in task
-  probes and the installed rail.
-- **M2-G42 Drive sorter** (active). Reduce the Browse trigger width
-  by about 40 px. Check the longest choice and the installed layout.
-- **M2-G43 Compare columns** (active). Comparison rows and styles own
-  bold semantic status, Type mismatch and secondary metadata. Check
-  reachable statuses, folders, selection and contrast in Browse tests.
-- **M2-G44 Storage columns** (active). Keep all four columns scrollable,
-  give Name spare space and show minutes on Storage only. Exercise
-  narrow and wide layouts, sorting and resize in Storage tests.
+Focused and ordinary checks, installed WebView2 journeys and independent
+reviews passed. No workflow, bridge, scan or command changes.
 
 ### Segment O — Optimization
 

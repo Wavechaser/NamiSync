@@ -500,6 +500,15 @@ The current folder's [name and size](docs/BUGS.md#bug-0545) stay legible
 in forced colors.
 Right-clicking a task or empty list space offers New task and the four
 rail actions without opening or selecting a task.
+Actions opens from the right, and disabled reasons dim with their
+labels in both menus. Shorter task statuses keep full explanations on
+hover and in accessible descriptions.
+
+The drive sorter is 40 px narrower at default scale. Compare emphasizes
+status with text and color, labels file and folder conflicts **Type
+mismatch** and dims sizes and dates. Storage keeps all four columns
+reachable by scrolling, gives Name extra space and shows local times
+to the minute.
 
 #### Database and History controls (2027-01-01)
 
