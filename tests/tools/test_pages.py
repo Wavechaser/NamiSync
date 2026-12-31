@@ -30,6 +30,19 @@ def test_changelog_reads_dated_tasks_nested_bullets_and_phase_text(tmp_path: Pat
     ]
 
 
+def test_changelog_reads_outcomes_written_as_paragraphs(tmp_path: Path) -> None:
+    (tmp_path / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## M2\n\n### M2 Segment C\n\n"
+        "#### Save tasks (2026-12-25)\n\nTasks come back\nafter a restart.\n\nNothing starts.\n\n"
+        "- A point\n  continued.\n\nA closing line.\n",
+        encoding="utf-8",
+    )
+
+    task, = history.changelog(tmp_path)["tasks"]
+
+    assert task["b"] == ["Tasks come back after a restart.", "Nothing starts.", "A point continued.", "A closing line."]
+
+
 def test_changelog_without_dated_tasks_is_refused(tmp_path: Path) -> None:
     (tmp_path / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
 

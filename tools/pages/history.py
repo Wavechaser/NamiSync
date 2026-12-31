@@ -52,6 +52,7 @@ def changelog(root: Path) -> dict:
 
     tasks, ms_text, ph_text = [], {}, {}
     ms = ph = cur = pending = None
+    gap = False
     for line in (root / "CHANGELOG.md").read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
             ms, ph, cur, pending = line[3:].strip(), None, None, ("ms", line[3:].strip())
@@ -71,6 +72,9 @@ def changelog(root: Path) -> dict:
             continue
         if cur is None:
             continue
+        if not line.strip():
+            gap = True
+            continue
         if line.startswith("- "):
             cur["b"].append(line[2:].strip())
         elif line.startswith("  ") and cur["b"]:
@@ -79,6 +83,11 @@ def changelog(root: Path) -> dict:
                 cur["b"].append("· " + text[2:])
             else:
                 cur["b"][-1] += " " + text
+        elif gap or not cur["b"]:  # An outcome written as paragraphs reads as one point each.
+            cur["b"].append(line.strip())
+        else:
+            cur["b"][-1] += " " + line.strip()
+        gap = False
     if not tasks:
         raise PageError("CHANGELOG.md has no dated #### tasks")
     return {"tasks": tasks, "ms": ms_text, "ph": ph_text}
