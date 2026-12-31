@@ -25,7 +25,8 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 [O31–O37](#memory-per-sync-and-inventory-row) and
-[O38–O42](#browse-and-locations) complete Segment O.
+[O38–O42](#browse-and-locations) are complete.
+[O43 and O44](#saved-sync-and-inventory-latency) are active.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1209,6 +1210,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
   the [sibling review](#m2-sibling-review). O31–O42 closed on 2027-01-01 after
   the [row and navigation comparisons](#row-and-navigation-comparisons).
+  [O43 and O44](#saved-sync-and-inventory-latency) follow O37 and O33.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1567,6 +1569,34 @@ polling, WebView2 memory policy and the task rail stayed outside this work.
 - **M2-O42 Reuse the default comparison order** (complete, 2026-12-31, `a977d24f`).
   [Comparison review](PRESENTATION.md) uses tree order for ascending
   filenames. Opening 150,000 mixed rows fell from 273.7 to 201.6 ms.
+
+#### Saved Sync and Inventory latency
+
+Accepted 2027-01-01 against `54aa4f06`. Each row is independent and
+ships in its own commit. Require [matched comparisons](PERFORMANCE.md#saved-sync-and-inventory-latency)
+and independent review before delivery. Stop the affected row on a lost
+guarantee or failed comparison. Close together with serial tests, installed
+desktop checks, import contracts and integrated review. No new state,
+path validation cache, other optimization or release limit.
+
+- **M2-O43 Reduce the cost of reopening saved Sync** (active, accepted 2027-01-01).
+  After O37, in [queued.py](../namisync/workflows/queued.py) share exact immutable
+  strings and fields on private validated records within one decode.
+  Reuse equal source stats for intended only after independently
+  constructing and validating both.
+  Skip sharing empty dependencies. Preserve path checks and spelling,
+  frame and admission checks, fingerprints, selection, dependency order
+  and shared parents, recorded identities, publication evidence, ledger
+  validation and recovery. Challenge equality with malformed and unequal
+  records in `test_plan_review_limits.py`. Compare Open and Resume,
+  including real completions from all three phases. Update [WORKFLOWS](WORKFLOWS.md#opening-a-paused-execution).
+- **M2-O44 Reduce Inventory window serialization cost** (active, accepted 2027-01-01).
+  After O33, in [inventory_review.py](../namisync/interfaces/web/inventory_review.py)
+  project the existing scalar rollup into a fresh dictionary for summary
+  and window reads. Keep derived leaves. In `test_inventory_review.py`
+  compare ordered keys and exact types with the prior conversion, including
+  wide and absent sizes, flags and independent replies. Check both fixture
+  populations and update [PRESENTATION](PRESENTATION.md).
 
 ### Segment S — Simplify The Desktop
 

@@ -619,6 +619,27 @@ All three preserved the original checkpoint and encoded frames, ordered
 items, published identities, final History and target contents. See
 [reproduction and review](../evidence/EV-0083/README.md).
 
+### Saved Sync and Inventory latency
+
+Use the [row comparison method](#row-and-navigation-method) for O43 and
+O44, three fresh processes per side and action in ABBAAB order. Compare
+`54aa4f06` with only the named change. Require a lower median elapsed time
+and identical retained bytes for each measured unit. Record ranges and
+process memory separately. These local comparisons carry no absolute target.
+
+- O43 reuses the [O37 procedure](../evidence/EV-0083/README.md#reopening-a-saved-sync)
+  with one newly saved 100,000-copy input and 99,999 synthetic settlements.
+  Time Open through review installation and Resume reconstruction before
+  dispatch. Compare plan, pause frames, History and retained plan plus
+  resume state. Separately compare six real copies through completion
+  from queued, executing and verifying saves.
+- O44 uses the [cold Inventory fixtures](#cold-inventory-projection-acceptance-method)
+  after projection and review construction. Time 200 reads of the first
+  256 rows after one warm-up. Compare ordered summary and all windows on
+  both fixtures outside timing. Count the review, summary and one window
+  together. This measures Python reply construction, excluding transport
+  and rendering.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,
