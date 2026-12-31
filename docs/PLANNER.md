@@ -222,6 +222,10 @@ fields drawn from the same observation. A recase takes its intended
 state from the observed target. Source and target observations stay
 separate even when all their fields match.
 
+Within one plan, operations with the same nearest created parent share
+its single dependency tuple. The lookup lasts only for planning. Cleanup
+dependencies still follow the independently ordered removal graph.
+
 Plan and operation hashes use explicit complete field projections rather than
 generic dataclass traversal. `plan_fingerprint()` omits only the plan's own
 fingerprint; the canonical encoding of `plan_projection()` includes it. Non-null file indices use

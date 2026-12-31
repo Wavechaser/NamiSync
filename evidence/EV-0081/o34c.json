@@ -1,0 +1,279 @@
+{
+ "row": "o34c",
+ "products": {
+  "pre34c": [
+   "1e2eb088453e8fed72b9d1a5321b65042e17301b",
+   {}
+  ],
+  "o34c": [
+   "1e2eb088453e8fed72b9d1a5321b65042e17301b",
+   {
+    "namisync/modules/planner.py": "45f4c3cf1591b140cccf05118ebb0b0edd4782f2f76cd34991c60a9949b161a3"
+   }
+  ]
+ },
+ "instruments": {
+  "seed.py": "3764e38ec15ce60a011c67d9109dd4805262d22723fb6fe50d695204eadf8ca7",
+  "run.py": "b49ecd8d2c745d16235bbabe4762e27fa6e2dbc9ff527f769e6362421ff05e92",
+  "measure.py": "02821dd68bed9ef253fc80fbc8eee96485a56e93166a0d0eaa92078517bde669",
+  "assemble.py": "af6128a92a537e561a085cf6cf36fe79a073685217acde7d4c0efe066baa96f1"
+ },
+ "samples": {
+  "first": [
+   {
+    "mode": "first",
+    "tag": "s34c-first-A1",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 25.612139200093225,
+    "private": 220872704,
+    "empty": 44400640,
+    "peak": 237387776,
+    "pid": 60520,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 143204596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   },
+   {
+    "mode": "first",
+    "tag": "s34c-first-B2",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 39.58543980005197,
+    "private": 216088576,
+    "empty": 44445696,
+    "peak": 232292352,
+    "pid": 38200,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 137660596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   },
+   {
+    "mode": "first",
+    "tag": "s34c-first-B3",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 28.655997999943793,
+    "private": 213434368,
+    "empty": 44470272,
+    "peak": 231067648,
+    "pid": 8012,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 137660596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   },
+   {
+    "mode": "first",
+    "tag": "s34c-first-A4",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 21.20516450004652,
+    "private": 221855744,
+    "empty": 44429312,
+    "peak": 238305280,
+    "pid": 41616,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 143204596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   },
+   {
+    "mode": "first",
+    "tag": "s34c-first-A5",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 20.497842699987814,
+    "private": 218259456,
+    "empty": 45367296,
+    "peak": 236822528,
+    "pid": 26496,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 143204596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   },
+   {
+    "mode": "first",
+    "tag": "s34c-first-B6",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 20.219094099942595,
+    "private": 214568960,
+    "empty": 44228608,
+    "peak": 231374848,
+    "pid": 41504,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 137660596,
+    "digest": "25f2f7cf934005ae4a2d643ae17c7c036656df0c710f6415d7a59d076c451709",
+    "ops": {
+     "mkdir": 1000,
+     "copy": 100000
+    },
+    "fingerprint": "bd78cb2ed9e71ef25c408408a0afcaecb4fa324671adf74912e07f18d989c785"
+   }
+  ],
+  "repeat": [
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-A1",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 57.62908629979938,
+    "private": 247185408,
+    "empty": 44367872,
+    "peak": 272269312,
+    "pid": 16352,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   },
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-B2",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 44.85841039987281,
+    "private": 247410688,
+    "empty": 44732416,
+    "peak": 272719872,
+    "pid": 59844,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   },
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-B3",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 31.518480700207874,
+    "private": 247042048,
+    "empty": 45133824,
+    "peak": 271761408,
+    "pid": 51752,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   },
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-A4",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 30.483230999903753,
+    "private": 247865344,
+    "empty": 45232128,
+    "peak": 273301504,
+    "pid": 7512,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   },
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-A5",
+    "source": "pre34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 31.14534050016664,
+    "private": 247308288,
+    "empty": 44244992,
+    "peak": 272453632,
+    "pid": 10132,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   },
+   {
+    "mode": "repeat",
+    "tag": "s34c-repeat-B6",
+    "source": "o34c",
+    "files": 100000,
+    "rows": 101000,
+    "seconds": 29.299288700101897,
+    "private": 248102912,
+    "empty": 44388352,
+    "peak": 271159296,
+    "pid": 6316,
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "windows": "10.0.26300",
+    "bytes": 165725846,
+    "digest": "93244ce81e3544ef06f94b4ba76663e6029768ab646e22583bab735fe6649cbc",
+    "ops": {
+     "update": 500,
+     "noop": 99500
+    },
+    "fingerprint": "15d496e8f7812af0a5ab8303c3554587c718c172e9a77a7ebffcf0b9b8130b1c"
+   }
+  ]
+ }
+}

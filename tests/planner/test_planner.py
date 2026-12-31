@@ -183,13 +183,14 @@ def test_file_depends_on_nearest_explicit_parent_directory() -> None:
     source = _scan(
         "source",
         SOURCE_VOLUME,
-        files=(_file(r"a\b\file.bin"),),
+        files=(_file(r"a\b\file.bin"), _file(r"a\other.bin")),
         directories=(_dir("a"), _dir(r"a\b")),
     )
     result = _plan(source, _scan("target", TARGET_VOLUME))
     operations = {operation.target_rel_path: operation for operation in result.operations}
     assert operations[r"a\b\file.bin"].dependencies == (operations[r"a\b"].op_id,)
     assert operations[r"a\b"].dependencies == (operations["a"].op_id,)
+    assert operations[r"a\other.bin"].dependencies is operations[r"a\b"].dependencies
     for record in (*source.directories[1:], *source.files):
         operation = operations[record.rel_path]
         assert operation.source_expected == record.stat

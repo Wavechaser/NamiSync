@@ -42,6 +42,7 @@ from namisync.core.planning import (
     MappingSnapshot,
     OperationKind,
     OperationReason,
+    OpId,
     Plan,
     PlanFingerprint,
     PlanOperation,
@@ -723,6 +724,10 @@ def _plan(
         if admission is None
         else _OperationAdmission(admission)
     )
+    @cache
+    def parent_dependency(op_id: OpId) -> tuple[OpId]:
+        return (op_id,)
+
     mkdir_operations: list[PlanOperation] = _OperationList(operation_admission)
     created_directories: dict[str, PlanOperation] = {}
     for directory_path in cancelable(sorted(required_directory_paths, key=lambda value: (relative_path_depth(value), normalize_relative_path(value), value)), checkpoint):
@@ -734,7 +739,7 @@ def _plan(
         source_candidates = source_dirs_by_key.get(directory_key, [])
         source_directory = source_candidates[0] if len(source_candidates) == 1 and isinstance(source_candidates[0], DirRecord) else None
         parent_operation = _nearest_created_parent(directory_path, created_directories)
-        dependencies = (parent_operation.op_id,) if parent_operation is not None else ()
+        dependencies = parent_dependency(parent_operation.op_id) if parent_operation is not None else ()
         if len(source_candidates) > 1 or existing_files or source_directory is None:
             operation = _blocked_operation(
                 kind=OperationKind.MKDIR,
@@ -801,7 +806,7 @@ def _plan(
             target_values = [normalization_target]
         target_directory_values = target_dirs_by_key.get(item.target_rel_path_key, [])
         parent_operation = _nearest_created_parent(item.target_rel_path, created_directories)
-        dependencies = (parent_operation.op_id,) if parent_operation is not None else ()
+        dependencies = parent_dependency(parent_operation.op_id) if parent_operation is not None else ()
         inherited_block = parent_operation is not None and parent_operation.blocked
         assignment_collision = len(assigned_target_groups[item.target_rel_path_key]) > 1 or item.conflict is not None
         if len(source_values) > 1 or len(target_values) > 1 or assignment_collision:

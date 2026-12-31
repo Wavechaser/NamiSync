@@ -541,6 +541,23 @@ mixed comparison above, including independent destination refusals.
 | Peak commit MiB | 264.44 (263.94–264.95) | 258.75 (258.14–259.84) |
 | Elapsed s | 27.07 (26.73–51.37) | 26.95 (26.74–50.19) |
 
+For [single-parent dependencies](../evidence/EV-0081/o34c-checked.json)
+change only the planner from `1e2eb088`. Sharing 100,000 copy dependencies
+across 1,000 created parents saved 5,544,000 bytes. The repeat had no
+created parent and no saving. The mixed comparison matched again.
+Elapsed ranges overlap on the shared host.
+
+| Medians (ranges) | Earlier | Shared dependencies |
+| --- | ---: | ---: |
+| First retained MiB | 136.57 | 131.28 |
+| Private MiB | 210.64 (208.15–211.58) | 204.63 (203.55–206.08) |
+| Peak commit MiB | 226.39 (225.85–227.27) | 220.66 (220.36–221.53) |
+| Elapsed s | 21.21 (20.50–25.61) | 28.66 (20.22–39.59) |
+| Repeat retained MiB | 158.05 | 158.05 |
+| Private MiB | 235.85 (235.73–236.38) | 235.95 (235.60–236.61) |
+| Peak commit MiB | 259.83 (259.66–260.64) | 259.17 (258.60–260.09) |
+| Elapsed s | 31.15 (30.48–57.63) | 31.52 (29.30–44.86) |
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,
