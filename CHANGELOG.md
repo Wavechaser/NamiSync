@@ -490,6 +490,26 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Browse, Storage and task controls (2027-01-01)
+
+Browse puts comparison actions together and uses the shared drive sort
+combobox. Wider drive cards stack sooner. Storage keeps notices in the
+path card, aligns coverage labels and emphasizes the active branch with
+stronger opacity steps and two-line folder names where space allows.
+The current folder's [name and size](docs/BUGS.md#bug-0545) stay legible
+in forced colors.
+Right-clicking a task or empty list space offers New task and the four
+rail actions without opening or selecting a task.
+
+#### Database and History controls (2027-01-01)
+
+Database moves actions into the title row and check results and file
+details into each live card. Settings holds retention and automatic
+pruning. Both pages offer the same reviewed Prune action. If you leave
+Settings while enabling automatic pruning, a [failed save](docs/BUGS.md#bug-0544)
+appears with the removal counts when you return. History's narrower
+date button still fits a full range.
+
 #### Storage navigation and sizing (2026-12-31)
 
 The Storage table gives more room to names and the chart by dropping

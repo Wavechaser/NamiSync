@@ -30,7 +30,7 @@ The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixe
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete.
-[G35–G39](#desktop-controls-and-layout) are active. Release remains
+[G35–G39](#desktop-controls-and-layout) are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1195,35 +1195,28 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
 
 #### Desktop controls and layout
 
-One desktop commit per row, with matching DESKTOP_UI and focused browser
-or installed tests. Shared gate for this round includes the ordinary
-suite, installed WebView2 journeys, independent diff and fresh integrated
-review. Keep bridge and workflow behavior, existing safety and scope stops.
-No release, per-task actions or unrelated open styling fixes.
+- **M2-G35 Browse controls** (complete, 2027-01-01, `4aa2c00d`).
+  [Browse](DESKTOP_UI.md#browse-setup) groups the comparison actions,
+  uses the shared drive sorter and stacks drive cards sooner.
+- **M2-G36 Storage readability** (complete, 2027-01-01, `eee1d1a8`, `ad18fd46`).
+  [Storage](DESKTOP_UI.md#storage-review) keeps advisories in the path
+  card, aligns coverage hints and uses stronger opacity steps, branch
+  emphasis and two-line directory names.
+- **M2-G37 Database and retention** (complete, 2027-01-01, `1d1d6db3`, `07584c24`).
+  [Database](DESKTOP_UI.md#locations-and-database) groups actions in
+  the title row and findings and details in each live card. Settings
+  owns retention editing and automatic pruning. Both pages share one
+  reviewed manual action. See [enablement feedback](BUGS.md#bug-0544).
+- **M2-G38 History date field** (complete, 2027-01-01, `3468ea1d`).
+  [History](DESKTOP_UI.md#history-page) keeps the full date range on
+  one line in a narrower field.
+- **M2-G39 Rail actions** (complete, 2027-01-01, `0bcaa649`).
+  The task list context menu reuses New task and all four global
+  actions without changing selection. The header keeps Filter at
+  the left and the Actions chevron beside New task at the right.
 
-- **M2-G35 Browse controls** (active, accepted 2027-01-01). Setup and
-  volumes own action order, the shared combobox and card width. Check
-  keyboard sorting, polling and narrow layout in Setup and Browse tests.
-- **M2-G36 Storage readability** (active, accepted 2027-01-01). Browse
-  review, chart and styles own column spacing, coverage hints, in-card
-  advisories, wrapping and stepped accent emphasis. Challenge deep
-  branches, contrast, clipping and forced colors in Storage and token
-  probes. Keep navigation, allocation and listing semantics.
-- **M2-G37 Database and retention** (active, accepted 2027-01-01). Data
-  page, commands, Settings and shell own title actions, live card details,
-  check feedback and shared pruning. Move retention editing and automatic
-  pruning to Settings. Keep one manual action on each page. Test draft
-  saves, navigation, stale review, confirmation, restore and failures
-  through Data probes and the installed journey. Preserve one action
-  owner and the existing review and consent rules.
-- **M2-G38 History date field** (active, accepted 2027-01-01). Size the
-  History trigger for the full date range with padding. Check installed
-  History layout without changing the calendar or gallery.
-- **M2-G39 Rail actions** (active, accepted 2027-01-01). Rail, menu and
-  styles share New and four existing bulk actions with the list context
-  menu. Keep availability, keyboard operation, selection and control
-  semantics. Exercise right-click on tasks, blank space and excluded
-  controls in rail and installed shell tests.
+Focused and ordinary checks, installed WebView2 journeys and independent
+reviews passed. No bridge or workflow changes or per-task commands.
 
 ### Segment O — Optimization
 
