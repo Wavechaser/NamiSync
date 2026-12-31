@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
 
@@ -13,7 +13,7 @@ from namisync.core.scalars import MAX_SIGNED_64
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
 from namisync.interfaces.web.inventory_review import InventoryReviewState
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
-from namisync.workflows import PlanSortColumn, SortDirection, build_inventory_projection
+from namisync.workflows import InventoryRollup, PlanSortColumn, SortDirection, build_inventory_projection
 from _db_fixtures import NOW, attestation, file_stat
 
 
@@ -415,6 +415,25 @@ def test_complete_view_of_incomplete_scan_keeps_warnings_ack_hiding_and_rollups(
     _update(view, filters=frozenset({"acknowledged"}))
     assert [row["row_id"] for row in view.window(expected_revision=1, offset=0, limit=256)["rows"]] == ["3"]
     assert view.summary()["rollup"] == rollup
+
+
+@pytest.mark.parametrize("size,overflow,partial", (
+    (0, False, False), (MAX_SIGNED_64, False, True), (None, True, False), (None, True, True),
+))
+def test_inventory_rollup_wire_preserves_order_types_and_independent_replies(size, overflow, partial):
+    rollup = InventoryRollup(
+        domain_count=40, file_count=30, present=21, unverified=12, verified=8, modified=4,
+        reappeared=3, unsupported=5, missing=7, mismatched=2, acknowledged=1,
+        size=size, size_overflow=overflow, size_partial=partial,
+    )
+    expected = asdict(rollup)
+    expected["size"] = None if size is None else str(size)
+    reply = review_module.inventory_rollup_wire(rollup)
+    assert list(reply.items()) == list(expected.items())
+    assert all(type(reply[key]) is type(value) for key, value in expected.items())
+    other = review_module.inventory_rollup_wire(rollup)
+    reply.clear()
+    assert other == expected
 
 
 def test_inventory_window_rollups_keep_all_counts_across_sorts_and_filters():

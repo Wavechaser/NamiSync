@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 from namisync.workflows import (
     RecallSummary, InventoryDetails, InventoryProjection, InventoryProjectionNode, InventoryProjectionOrder, InventoryRollup,
@@ -39,9 +39,22 @@ def inventory_scan_scope(details: InventoryDetails) -> tuple[str, str | None]:
 
 
 def inventory_rollup_wire(rollup: InventoryRollup) -> dict[str, object]:
-    value = asdict(rollup)
-    value["size"] = None if rollup.size is None else str(rollup.size)
-    return value
+    return {
+        "domain_count": rollup.domain_count,
+        "file_count": rollup.file_count,
+        "present": rollup.present,
+        "unverified": rollup.unverified,
+        "verified": rollup.verified,
+        "modified": rollup.modified,
+        "reappeared": rollup.reappeared,
+        "unsupported": rollup.unsupported,
+        "missing": rollup.missing,
+        "mismatched": rollup.mismatched,
+        "acknowledged": rollup.acknowledged,
+        "size": None if rollup.size is None else str(rollup.size),
+        "size_overflow": rollup.size_overflow,
+        "size_partial": rollup.size_partial,
+    }
 
 
 def _acknowledged_missing(node: InventoryProjectionNode) -> bool:

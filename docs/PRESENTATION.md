@@ -735,6 +735,9 @@ using the same counts, byte sum, overflow and partial rules as the folders.
 It reads no other row or location for that calculation. Notices share one
 empty rollup. Callers read `InventoryProjectionNode.rollup` as before.
 Its constructor field is now `stored_rollup`, with `None` for a derived leaf.
+For summaries and window rows, `inventory_rollup_wire` copies the scalar
+fields directly into a fresh dictionary in declaration order. Only the byte
+sum changes representation, to a decimal string when present.
 
 Sort is process-live view state, never durable preference; it preserves tree identity, selection, recursive action scope, execution order, rollups, and domain truth. A rebuild derives the retained chosen sort from the new immutable projection and publishes its permutation, indexes, and revisions atomically; a failed rebuild preserves the previous complete view, and window reads perform no I/O to discover sort keys. Inventory projection sorting and its desktop read consumer are implemented. Inventory raw own-object sort keys remain distinct from complete folder byte rollups. Synthetic ancestors have no own size or mtime; real directories use only their observed values. Warnings retain an attachment-order tail and never affect domain rollups or scope.
 
