@@ -1811,9 +1811,14 @@ mismatches and can count overlapping problems, including cancellation and
 incomplete results. Returning, changing the selection, opting out or closing
 dismisses pending groups. The [taskbar](#taskbar) works independently.
 
-Theme uses the appearance contract above. About shows version/nickname, License and
-Open source acknowledgements, no resting underline; shared neutral hover/press with
-unchanged accent text and keyboard focus/system link colors. Each opens read-only
+Theme uses the appearance contract above. The About version and nickname
+stay plain text on hover and press. Seven clicks at most one second apart
+briefly rain decorative emoji over the window. Clicks pass through to
+the underlying controls. Skip the effect when the user prefers reduced motion.
+
+About's License and Open source acknowledgements use no resting underline.
+They share neutral hover and press states, unchanged accent text and
+keyboard focus/system link colors. Each opens a read-only
 native modal with shared material/motion, selectable scrolling text and fixed Close.
 GPL bytes remain LF-pinned and exact; notices cover current packaged dependencies
 and derived assets. URLs are inert; no remote load/navigation. Close/Escape restore

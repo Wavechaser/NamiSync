@@ -476,8 +476,23 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
     document.querySelectorAll("#settings-view > .nami-card").length === 5 &&
     document.querySelector('#database-settings [data-action="auto-prune"]')?.getAttribute("role") === "switch" &&
     document.querySelector("#notifications-enabled")?.getAttribute("role") === "switch" &&
-    document.querySelector("#settings-view").textContent.includes('0.1.0 "Gertrud"') &&
+    document.querySelector("#about-version").textContent.includes('0.1.0 "Gertrud"') &&
     rows().length === 127 && settingsButton.getAttribute("aria-current") === "page";
+  const version = document.querySelector("#about-version");
+  if (getComputedStyle(version).cursor === "pointer" || getComputedStyle(version).userSelect !== "none") {
+    throw new Error("Version should look like ordinary card text");
+  }
+  const drops = () => [...document.querySelectorAll(".nami-emoji")];
+  for (let i = 0; i < 6; i++) version.click();
+  if (drops().length) throw new Error("Version surprise started early");
+  version.click();
+  const rain = drops();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? rain.length !== 0 :
+      new Set(rain.map(drop => drop.textContent)).size < 2 ||
+      rain.some(drop => getComputedStyle(drop).pointerEvents !== "none" || drop.ariaHidden !== "true")) {
+    throw new Error("Unexpected version surprise");
+  }
+  await until(() => !drops().length, "version surprise cleanup");
   clickSelect("Task 127");
   await until(() => workTitle() === "Task 127", "return from Settings");
   const settingsDraftRetained = document.querySelector("#setup-source-path") === retainedSource &&

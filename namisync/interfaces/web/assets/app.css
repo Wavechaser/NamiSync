@@ -3675,6 +3675,19 @@ body {
   }
 }
 
+#about-version {
+  -webkit-tap-highlight-color: var(--color-semantic-transparent);
+}
+
+.nami-emoji {
+  position: fixed;
+  top: -2rem;
+  z-index: 20;
+  font: 1.5rem/2rem "Segoe UI Emoji";
+  pointer-events: none;
+  user-select: none;
+}
+
 .nami-about-dialog {
   background: var(--color-neutral-surface);
   box-sizing: border-box;

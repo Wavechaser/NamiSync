@@ -1,8 +1,37 @@
 import { NAMI_LICENSE, OPEN_SOURCE_ACKNOWLEDGEMENTS } from "./legal_content.js";
 import { renderText } from "./render.js";
 
+const RAIN = ["🌊", "🫧", "🐟", "✨"];
+
+function rainEmoji() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.querySelector(".nami-emoji")) return;
+  for (let i = 0; i < 20; i++) {
+    const drop = document.createElement("span");
+    drop.className = "nami-emoji";
+    drop.ariaHidden = "true";
+    renderText(drop, RAIN[i % RAIN.length]);
+    drop.style.left = (i + Math.random()) * 5 + "vw";
+    document.body.append(drop);
+    const fall = drop.animate([
+      { transform: "translateY(0)" },
+      { transform: `translateY(calc(100vh + 2rem)) rotate(${Math.random() * 240 - 120}deg)` },
+    ], { delay: Math.random() * 600, duration: 1200 + Math.random() * 600, easing: "ease-in" });
+    fall.addEventListener("finish", () => drop.remove());
+    fall.addEventListener("cancel", () => drop.remove());
+  }
+}
+
 export function installAboutNotices(root, backgroundRoots) {
   const notices = createAboutNotices(backgroundRoots);
+  let clicks = 0, lastClick = 0;
+  root.querySelector("#about-version").addEventListener("click", ({ timeStamp }) => {
+    clicks = timeStamp - lastClick > 1000 ? 1 : clicks + 1;
+    lastClick = timeStamp;
+    if (clicks === 7) {
+      clicks = 0;
+      rainEmoji();
+    }
+  });
   root.querySelector("#about-license").addEventListener("click", (event) => {
     notices.showLicense(event.currentTarget);
   });
