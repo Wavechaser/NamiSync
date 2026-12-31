@@ -68,7 +68,9 @@ domain-blind dispatcher, `SessionObserver`, the exact six-kind registration
 table, sync plan/review/commit sequencing, history access, controls, and
 primitive workflow views. Runtime plan storage is the process-local dictionary
 behind `save_plan`/`get_plan`/`drop_plan`; it is not a `PlanStore` and does not
-survive process exit.
+survive process exit. For a fresh plan, `get_plan` exposes the
+[published review facts](WORKFLOWS.md#review-publication) for each side.
+Full file and unsupported scan records are unavailable after planning.
 
 The public service surface is the public methods of `NamiSyncService`, which
 owns their signatures.

@@ -897,7 +897,7 @@ Ledger projection completeness never stands in for scan completion.
 The scan-time `recall` aggregate is null with absent scan provenance; otherwise
 it contains `file_count`, decimal-string `size` (null on `size_overflow`), and
 `size_partial` for counted known files without size evidence. Plan summaries
-carry separate source/target aggregates from the complete retained scans after
+carry separate source/target aggregates from all scan records after
 scan ignores, independent of selection, operation coverage and view gestures.
 These are logical file bytes, not predicted download bytes. Inventory
 `recall_item_count` and Plan `filter_counts.recall` count matching observed

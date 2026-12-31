@@ -20,7 +20,7 @@ from namisync.core.scalars import MAX_SIGNED_64
 from .models import PlanArtifact
 from .shell_paths import ShellPath
 from .queued import CommittedPlan
-from .recall import RecallSummary, recall_paths, scan_recall_summary
+from .recall import RecallSummary
 from .node_tree import (
     NodeTree,
     NodeTreeKind,
@@ -428,8 +428,8 @@ def build_plan_projection(
         position = target_paths.get(directory.rel_path_key)
         if position is not None and drafts[position].row_kind in ("folder", "operation-group"):
             drafts[position].source_path = directory.rel_path
-    source_recall_paths = recall_paths(artifact.source_scan)
-    target_recall_paths = recall_paths(artifact.target_scan)
+    source_recall_paths = artifact.source_scan.recall_keys
+    target_recall_paths = artifact.target_scan.recall_keys
     for draft in drafts:
         operation = operations.get(draft.operation_id)
         if operation is None and draft.row_kind in {"folder", "operation-group"}:
@@ -476,8 +476,8 @@ def build_plan_projection(
         drafts,
         selected,
         operation_draft_by_id, roots=roots,
-        source_recall=scan_recall_summary(artifact.source_scan),
-        target_recall=scan_recall_summary(artifact.target_scan),
+        source_recall=artifact.source_scan.recall,
+        target_recall=artifact.target_scan.recall,
         preflight_ready=artifact.verdict.ok,
         preflight_refusal_count=len(artifact.verdict.refusals),
         insufficient_space=any(

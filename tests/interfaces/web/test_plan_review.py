@@ -82,7 +82,7 @@ def _projection() -> PlanProjection:
 def _file_fact_state(operations, *, complete=True) -> PlanReviewState:
     value = replace(plan(tuple(operations)), source_complete=complete)
     request = PlanRequest("b" * 32, value.source_root.path, value.target_root.path)
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request, SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()), SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         value, Verdict(True, (), SimpleNamespace()),
     )
@@ -104,7 +104,7 @@ def test_recall_filter_overlaps_actions_retains_directory_and_excludes_prior_cou
     value = plan((moved,))
     request = PlanRequest("b" * 32, value.source_root.path, value.target_root.path)
     source_folder = DirRecord("NEW", normalize_relative_path("NEW"), 1, MetadataSnapshot(0, None), None)
-    artifact = PlanArtifact(request,
+    artifact = PlanArtifact.from_scans(request,
         SimpleNamespace(files=(), directories=(source_folder,), unsupported=(), warnings=()),
         SimpleNamespace(files=(FileRecord(r"Old\nested\leaf", normalize_relative_path(r"Old\nested\leaf"), 7, 1, None, 1, marked),),
                         directories=directories, unsupported=(), warnings=()), value, Verdict(True, (), SimpleNamespace()))
@@ -195,7 +195,7 @@ def test_window_scan_notice_keeps_side_code_and_complete_detail():
                           "ancestor\\" + "😀" * 1000, "\x01" * 1024)
     value = plan(())
     request = PlanRequest("b" * 32, value.source_root.path, value.target_root.path)
-    artifact = PlanArtifact(request, SimpleNamespace(warnings=(warning,), directories=(), files=(), unsupported=()),
+    artifact = PlanArtifact.from_scans(request, SimpleNamespace(warnings=(warning,), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()), value, Verdict(True, (), SimpleNamespace()))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32,
         build_plan_projection(request.request_id, artifact), 0, "source", "target")

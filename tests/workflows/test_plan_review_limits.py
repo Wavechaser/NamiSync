@@ -1330,11 +1330,11 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
     assert plan_adoption_calls == [raw["plan"]]
     assert adoption_calls[0] is raw["source"]
     assert adoption_calls[1] is raw["target"]
-    assert artifact.source_scan is raw["source"]
-    assert artifact.target_scan is raw["target"]
-    assert [record.rel_path for record in artifact.source_scan.files] == [
-        "source.bin"
-    ]
+    for scan, original in ((artifact.source_scan, raw["source"]), (artifact.target_scan, raw["target"])):
+        assert scan.directories is original.directories
+        assert scan.warnings is original.warnings
+        assert not hasattr(scan, "files") and not hasattr(scan, "unsupported")
+        assert scan.recall.file_count == 0 and not scan.recall_keys
     assert len(artifact.plan.operations) == 1
     assert artifact.verdict.observed.roots
     assert artifact.plan is raw["plan"]
@@ -1510,10 +1510,9 @@ def test_workflow_accepts_exact_final_retention_and_refuses_first_extra(
         baseline.preflight = refusing_preflight
     assert _run(baseline).status is SessionState.COMPLETED
     artifact = baseline_saved[0]
-    scan_domain_slots = sum(
-        len(scan.files) + len(scan.directories) + len(scan.unsupported)
-        for scan in (artifact.source_scan, artifact.target_scan)
-    )
+    # The scanner supplies one source file and an empty target. Charge
+    # both full scans before releasing the file at publication.
+    scan_domain_slots = 1 + len(artifact.source_scan.directories) + len(artifact.target_scan.directories)
     plan_slots = (
         sum(1 + len(op.dependencies) for op in artifact.plan.operations)
         + len(artifact.plan.assignment.items)

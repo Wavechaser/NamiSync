@@ -101,7 +101,7 @@ def recall_gallery_fixture() -> dict[str, object]:
     request = PlanRequest("8" * 32, value.source_root.path, value.target_root.path)
     source = SimpleNamespace(files=records, directories=(), unsupported=(), warnings=())
     empty = SimpleNamespace(files=(), directories=(), unsupported=(), warnings=())
-    artifact = PlanArtifact(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
+    artifact = PlanArtifact.from_scans(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
     plan_view = PlanReviewState("task-" + "8" * 32, request.request_id,
         build_plan_projection(request.request_id, artifact), 0, "source", "target")
     rows = tuple(InventorySnapshot(str(index), 1, path, normalize_relative_path(path), EntryKind.FILE,

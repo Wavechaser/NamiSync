@@ -92,7 +92,7 @@ def _artifact(plan_value):
 
 
 def _projection_artifact(plan_value) -> PlanArtifact:
-    return PlanArtifact(
+    return PlanArtifact.from_scans(
         PlanRequest(
             REQUEST_ID,
             plan_value.source_root.path,

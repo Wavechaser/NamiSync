@@ -1066,7 +1066,7 @@ def test_review_and_commit_bind_the_same_safe_selection(tmp_path: Path) -> None:
     world = SimpleNamespace(
         paths={}, free_space=1_000, reclaimable_temp_bytes=0
     )
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request,
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
@@ -1107,7 +1107,7 @@ def test_review_and_commit_bind_the_same_safe_selection(tmp_path: Path) -> None:
 def test_commit_rejects_selection_authority_from_an_equal_plan(tmp_path: Path) -> None:
     plan = _plan_with((_operation(1, OperationKind.NOOP, "same.bin"),))
     request = PlanRequest("request", plan.source_root.path, plan.target_root.path)
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request,
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
@@ -1142,7 +1142,7 @@ def _saved_token_plan(
         plan.target_root.path,
         ledger_instance_id=_PLANNED_LEDGER,
     )
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request,
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
@@ -1768,7 +1768,7 @@ def test_commit_reuses_exact_selection_without_deriving_again(
     second = _operation(2, OperationKind.NOOP, "second.bin")
     plan = _plan_with((first, second))
     request = PlanRequest("request", plan.source_root.path, plan.target_root.path)
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request,
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
@@ -1826,7 +1826,7 @@ def test_commit_rejects_selection_authority_from_equal_distinct_user_intent(
     second = _operation(2, OperationKind.NOOP, "second.bin")
     plan = _plan_with((first, second))
     request = PlanRequest("request", plan.source_root.path, plan.target_root.path)
-    artifact = PlanArtifact(
+    artifact = PlanArtifact.from_scans(
         request,
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),

@@ -165,7 +165,7 @@ def _build_review(kind: NodeTreeKind) -> PlanReviewState | InventoryReviewState:
         value = plan(operations)
         request = PlanRequest(request_id, value.source_root.path, value.target_root.path)
         scan = SimpleNamespace(files=(), directories=(), unsupported=(), warnings=())
-        artifact = PlanArtifact(
+        artifact = PlanArtifact.from_scans(
             request, scan, scan, value, Verdict(True, (), SimpleNamespace()),
         )
         return PlanReviewState(

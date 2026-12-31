@@ -558,7 +558,7 @@ def _run_plan(
             run_id,
         )
         admit_retained_plan_verdict(verdict, retained_admission)
-        artifact = PlanArtifact(
+        artifact = PlanArtifact.from_scans(
             retained_request,
             source_scan,
             target_scan,

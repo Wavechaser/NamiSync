@@ -71,8 +71,9 @@ precedence, fact/error type, and user outcome. Source gates test each independen
 raw population before its first excess. `ScanResult` construction owns complete
 graph validation. Workflow adoption retains exact result/tuple transfer checks
 and independent raw domain and informational population admission, then retains
-that immutable object and passes the same identity to first-party read-only
-consumers. Producer gates remain non-accumulating; the
+that immutable object through planning and passes the same identity to
+first-party read-only consumers. Reducing scans at [publication](WORKFLOWS.md#review-publication)
+does not refund their admission charge. Producer gates remain non-accumulating; the
 retained ledger charges only final shallow slots. Workflow catches only the
 private exact plan signal carrying the active token, reconstructs an exact PLAN
 fact, retires the raw signal graph, and retains neither the signal nor admission

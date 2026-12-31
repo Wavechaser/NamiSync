@@ -34,7 +34,7 @@ def _plan_views() -> dict[str, object]:
     request = PlanRequest("2" * 32, value.source_root.path, value.target_root.path)
     source = SimpleNamespace(files=(record,), directories=(), unsupported=(), warnings=())
     empty = SimpleNamespace(files=(), directories=(), unsupported=(), warnings=())
-    artifact = PlanArtifact(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
+    artifact = PlanArtifact.from_scans(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
     view = PlanReviewState("task-" + "1" * 32, request.request_id,
         build_plan_projection(request.request_id, artifact), 0, r"C:\root", r"D:\target")
     views = {"default": {"summary": {**view.summary(), "selection_state": "reviewing"},

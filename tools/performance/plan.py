@@ -164,7 +164,7 @@ def build_plan_fixture(*, information_heavy: bool) -> PlanArtifact:
         {}, {}, frozenset(), {}, 0, 0, None,
         datetime(2026, 9, 14, tzinfo=timezone.utc),
     )
-    return PlanArtifact(request, source_scan, target_scan, plan, Verdict(True, (), observed))
+    return PlanArtifact.from_scans(request, source_scan, target_scan, plan, Verdict(True, (), observed))
 
 
 def build_diagnostic_plan_fixture() -> PlanArtifact:
@@ -203,7 +203,7 @@ def build_diagnostic_plan_fixture() -> PlanArtifact:
         {}, {}, frozenset(), {}, 0, 0, None,
         datetime(2026, 9, 14, tzinfo=timezone.utc),
     )
-    return PlanArtifact(request, source_scan, target_scan, plan, Verdict(True, (), observed))
+    return PlanArtifact.from_scans(request, source_scan, target_scan, plan, Verdict(True, (), observed))
 
 
 def fixture_manifest(
@@ -1671,8 +1671,6 @@ def _rebind_fixture(fixed: PlanArtifact, actual: PlanArtifact) -> PlanArtifact:
     return replace(
         fixed,
         request=actual.request,
-        source_scan=replace(fixed.source_scan, root=actual.source_scan.root),
-        target_scan=replace(fixed.target_scan, root=actual.target_scan.root),
         plan=plan,
     )
 

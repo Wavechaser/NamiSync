@@ -151,7 +151,15 @@ tree-builder policy.
 `run_plan` saves one admitted `PlanArtifact` through `SyncDependencies.save_plan`
 after scan, planning and review-preflight admission. That save publishes the plan:
 a plan session canceled before it saves nothing, and one canceled during or after
-it completes. The inventory workflow
+it completes. Both full scans reach planning, and their original populations
+remain charged through preflight. Before saving, keep a `PlanScan` per side
+with the admitted directory and warning tuples, the recall summary and all
+positive recall keys. Count files even when the plan has no operation for
+them. The published artifact releases the file and unsupported records.
+Directory spelling and prior move ancestry remain available to review.
+Saved executions still reopen from their own committed input.
+
+The inventory workflow
 retains `InventoryDetails` after scan and recording. Its `unread` is judged on the
 whole scan result, as the retained warnings omit the absence of a file that was
 already recorded missing, and on whether the binding's root is that of its volume,
@@ -393,8 +401,8 @@ receives the observer's world identity, and the artifact retains the preflight
 callback's verdict identity. Unsupported reflective mutation of these slotted
 contracts is not treated as a supported collaborator result.
 
-Only unavoidable shallow slots that coexist in the final scans, plan, observed
-world, and verdict commit to the retained ledger, with the final operation and
+Charge the shallow slots that coexist in the full scans, plan, observed
+world and verdict before reducing the scans, with the final operation and
 informational rows; construction builders, indexes, selection derivation and
 other temporaries are not retained owners. Each preflight cycle creates one
 frozen `ExecutionReview`: plan review gives it empty status, while
@@ -448,8 +456,8 @@ errors. The session uses the options captured in that request.
    parameter and independent raw source-population gates; validate and adopt
    each exact immutable `ScanResult` once under a separate producer gate, with
    requested root and scope checks, then share
-   those identities with correspondence, planner, and the retained plan
-   artifact.
+   those identities with correspondence and the planner. Keep only the
+   [review facts](#review-publication) after planning.
 4. Read immutable prior correspondence through the ledger query keyed only by
    the admitted scans, and capture it exactly once before the planner. A plan
    prepared with no ledger instance (a fresh pair) reads no ledger and plans

@@ -81,12 +81,16 @@ def test_recall_projection_uses_scan_evidence_and_survives_selection():
     copied = operation(OperationKind.COPY, source_path="cloud", target_path="cloud", source=file_stat(size=7))
     blocked = replace(operation(OperationKind.NOOP, source_path="blocked", target_path="blocked"),
                       blocked_reason=BlockedReason.UNSUPPORTED)
-    artifact = _artifact(copied, blocked)
-    artifact.source_scan.files = (FileRecord("cloud", "CLOUD", 7, 1, None, 1, marked),)
-    artifact.target_scan.unsupported = (UnsupportedRecord("blocked", "BLOCKED", UnsupportedReason.PLACEHOLDER,
-                                                         EntryKind.FILE, 0x400000, 13),)
+    artifact = _artifact(
+        copied, blocked,
+        source_files=(FileRecord("cloud", "CLOUD", 7, 1, None, 1, marked),
+                      FileRecord("filtered", "FILTERED", 11, 1, None, 1, marked)),
+        target_unsupported=(UnsupportedRecord("blocked", "BLOCKED", UnsupportedReason.PLACEHOLDER,
+                                              EntryKind.FILE, 0x400000, 13),),
+    )
     projection = build_plan_projection(REQUEST_ID, artifact)
-    assert projection.source_recall.size == 7
+    assert projection.source_recall.size == 18
+    assert projection.source_recall.file_count == 2
     assert projection.target_recall.size == 13
     assert all(projection.node_for_id(projection.operation_node_id_by_id[str(op.op_id)]).recall for op in (copied, blocked))
     changed = apply_plan_projection_selection(projection, selected_operation_ids=frozenset(), exclusion_reasons={})
@@ -109,8 +113,9 @@ def test_space_shortfall_uses_review_verdict_and_survives_selection():
 def test_recall_directory_flag_requires_its_own_observation():
     from namisync.core.models import MetadataSnapshot
     copied = operation(OperationKind.COPY, source_path=r"parent\cloud\leaf", target_path=r"parent\cloud\leaf", source=file_stat())
-    artifact = _artifact(copied)
-    artifact.source_scan.directories = (replace(_directory(r"parent\cloud"), metadata=MetadataSnapshot(0x400000, None)),)
+    artifact = _artifact(copied, source_directories=(
+        replace(_directory(r"parent\cloud"), metadata=MetadataSnapshot(0x400000, None)),
+    ))
     projection = build_plan_projection(REQUEST_ID, artifact)
     flags = {node.rel_path_key: node.recall for node in projection.nodes}
     assert flags["PARENT\\CLOUD"] is True
@@ -126,17 +131,18 @@ def _ordered_nodes(order):
     return tuple(order.projection.nodes[position] for position in order.ordered_source_positions)
 
 
-def _artifact(*operations, warnings=(), refusals=(), target_directories=()) -> PlanArtifact:
+def _artifact(*operations, warnings=(), refusals=(), target_directories=(),
+              source_directories=(), source_files=(), target_unsupported=()) -> PlanArtifact:
     plan_value = plan(tuple(operations))
     request = PlanRequest(
         REQUEST_ID,
         plan_value.source_root.path,
         plan_value.target_root.path,
     )
-    return PlanArtifact(
+    return PlanArtifact.from_scans(
         request,
-        SimpleNamespace(warnings=tuple(warnings), directories=(), files=(), unsupported=()),
-        SimpleNamespace(warnings=(), directories=target_directories, files=(), unsupported=()),
+        SimpleNamespace(warnings=tuple(warnings), directories=source_directories, files=source_files, unsupported=()),
+        SimpleNamespace(warnings=(), directories=target_directories, files=(), unsupported=target_unsupported),
         plan_value,
         Verdict(not refusals, tuple(refusals), SimpleNamespace()),
     )
@@ -169,7 +175,7 @@ def test_projection_keeps_original_spelling_and_notice_path_origin() -> None:
     source_warning = ScanWarning(ScanWarningCode.ACCESS_DENIED, r"Source\Case.txt", "source warning")
     target_warning = ScanWarning(ScanWarningCode.DISAPPEARED, r"Target\Case.txt", "target warning")
     artifact = _artifact(moved, warnings=(source_warning,))
-    artifact = replace(artifact, target_scan=SimpleNamespace(warnings=(target_warning,), directories=(), files=(), unsupported=()))
+    artifact = replace(artifact, target_scan=replace(artifact.target_scan, warnings=(target_warning,)))
     projection = build_plan_projection(REQUEST_ID, artifact)
     canonical = projection.node_for_id(projection.operation_node_id_by_id[str(moved.op_id)])
     assert (canonical.path, canonical.path_origin) == (r"Destination\Mixed.txt", "target")
@@ -189,9 +195,7 @@ def test_projection_keeps_original_spelling_and_notice_path_origin() -> None:
         (node.path, node.path_origin) for node in projection.nodes
     ]
     context = build_plan_projection(REQUEST_ID, replace(
-        artifact, target_scan=SimpleNamespace(
-            warnings=(), directories=(_directory(r"Surviving\Old"),), files=(), unsupported=(),
-        ),
+        artifact, target_scan=replace(artifact.target_scan, warnings=(), directories=(_directory(r"Surviving\Old"),)),
     ))
     inferred = next(node for node in context.nodes if node.rel_path_key == "SURVIVING")
     assert inferred.path == "Surviving"
@@ -212,7 +216,7 @@ def test_real_planner_source_paths_require_observed_source_and_keep_spelling() -
         unsupported=(UnsupportedRecord("cloud.bin", "CLOUD.BIN", UnsupportedReason.PLACEHOLDER, EntryKind.FILE),))
     reviewed = build_plan(source, target, MappingSnapshot.empty(source.volume_id, target.volume_id),
                           SyncOptions())
-    artifact = PlanArtifact(PlanRequest(REQUEST_ID, source.root.path, target.root.path),
+    artifact = PlanArtifact.from_scans(PlanRequest(REQUEST_ID, source.root.path, target.root.path),
                             source, target, reviewed, Verdict(True, (), SimpleNamespace()))
     projection = build_plan_projection(REQUEST_ID, artifact)
     state = PlanReviewState("task-" + "2" * 32, REQUEST_ID, projection, 0,

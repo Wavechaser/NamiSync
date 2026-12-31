@@ -22,11 +22,12 @@ from namisync.core.integrity import (
     PostCopySelectionAuthority,
     snapshot_post_copy_selection_authority,
 )
-from namisync.core.models import ScanResult, VolumeId
+from namisync.core.models import DirRecord, ScanResult, ScanWarning, VolumeId
 from namisync.core.planning import COPY_LIKE_KINDS, FilterSet, Plan, SyncOptions
 from namisync.core.preflight import RefusalCode, Verdict
 from namisync.core.scalars import bounded_utf8_text, require_safe_int
 from namisync.core.session import OperationResult, PhaseResult, PhaseStatus, SessionState
+from namisync.workflows.recall import RecallSummary, recall_paths, scan_recall_summary
 from namisync.workflows.selection import ExclusionReason
 from namisync.workflows.views import (
     IntegrityOutcomeView,
@@ -1264,9 +1265,30 @@ class RunScope:
 
 
 @dataclass(frozen=True, slots=True)
+class PlanScan:
+    """Scan facts still needed for review after planning and admission."""
+
+    directories: tuple[DirRecord, ...]
+    warnings: tuple[ScanWarning, ...]
+    recall: RecallSummary
+    recall_keys: frozenset[str]
+
+    @classmethod
+    def from_scan(cls, scan: ScanResult) -> PlanScan:
+        return cls(scan.directories, scan.warnings, scan_recall_summary(scan), recall_paths(scan))
+
+
+@dataclass(frozen=True, slots=True)
 class PlanArtifact:
     request: PlanRequest
-    source_scan: ScanResult
-    target_scan: ScanResult
+    source_scan: PlanScan
+    target_scan: PlanScan
     plan: Plan
     verdict: Verdict
+
+    @classmethod
+    def from_scans(
+        cls, request: PlanRequest, source: ScanResult, target: ScanResult,
+        plan: Plan, verdict: Verdict,
+    ) -> PlanArtifact:
+        return cls(request, PlanScan.from_scan(source), PlanScan.from_scan(target), plan, verdict)

@@ -325,6 +325,36 @@ The snapshot and root review retained 173.66 MiB in both first
 samples with a busy listing. Only navigation time gates this local
 comparison. Live timings overlap. Excludes rendering and dispatch.
 
+### Published Sync scans — 2026-12-31
+
+O35 compares `6695deb0` with only the publication change. Each side
+used the same F: source and empty or populated target, with fresh
+databases. The [samples](../evidence/EV-0081/o35.json) cover planning
+through the first 256-row window. The [check](../evidence/EV-0081/o35-checked.json)
+matched every fingerprint and projected row signature. A separate
+[mixed plan](../evidence/EV-0081/projection.py) with prior moves, warnings,
+cloud and unsupported entries and scan records without operations matched
+on full projections, summaries and default windows at four selections.
+
+| Median of three each | First | Repeat, 500 updates |
+| --- | ---: | ---: |
+| Retained bytes | 173,084,420 → 163,484,596 | 217,325,718 → 185,925,846 |
+| Private MiB | 240.7 → 227.1 | 285.8 → 254.8 |
+| Peak commit MiB | 256.8 → 247.3 | 300.8 → 273.1 |
+| Elapsed s | 37.21 → 21.72 | 50.25 → 35.63 |
+
+Retained bytes were constant within each variant. Timings include shared
+host load and are diagnostic. Planning still uses both full scans.
+
+For these registry comparisons count application records and ordinary
+containers through the registry, service, workflow and view. The
+[field inventory](../evidence/EV-0081/plan-fields.json) uses the same
+shapes on 300 files. A trailing `?` marks absent values and `[]` marks
+empty collections. Dynamic keys are grouped by type. The observer
+excludes runtime objects, array storage, concrete Windows paths and
+ordered receipt dictionaries including start responses and close receipts.
+The totals describe this population only.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

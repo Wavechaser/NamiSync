@@ -1061,7 +1061,7 @@ def test_supported_long_paths_remain_readable_through_production_plan_window(cas
 
     class Service(_Service):
         def get_plan_projection(self, request_id):
-            artifact = PlanArtifact(
+            artifact = PlanArtifact.from_scans(
                 PlanRequest(request_id, value.source_root.path, value.target_root.path),
                 SimpleNamespace(warnings=warnings, directories=(), files=(), unsupported=()), SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
                 value, Verdict(True, (), SimpleNamespace()),
@@ -1159,7 +1159,7 @@ def test_new_plan_view_collapses_move_groups_and_reopen_preserves_expansion() ->
     class Service(_Service):
         def get_plan_projection(self, request_id):
             self.projection_calls += 1
-            artifact = PlanArtifact(
+            artifact = PlanArtifact.from_scans(
                 PlanRequest(request_id, value.source_root.path, value.target_root.path),
                 SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()), SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
                 value, Verdict(True, (), SimpleNamespace()),
