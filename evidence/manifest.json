@@ -2886,6 +2886,31 @@
       "origin": "build/o38 through build/o42, from 0aca9a97 and the intervening row commits",
       "files": [
         {
+          "path": "o38/README.md",
+          "bytes": 2148,
+          "sha256": "bb080951daed9a7be0cbd99efbf1fdb9f6e6110337000bc56fad4dddec47a53c"
+        },
+        {
+          "path": "o38/check.py",
+          "bytes": 3307,
+          "sha256": "c4f2674ade4431d76fff3c87ff966d1ea5fc3b63a51c11c3575f1922172178b8"
+        },
+        {
+          "path": "o38/checked.json",
+          "bytes": 945,
+          "sha256": "d38d91df0409eadb024717833acc8588c01960ee5abb69f0add46f48a0bee75e"
+        },
+        {
+          "path": "o38/measure.py",
+          "bytes": 9310,
+          "sha256": "4c2ba84487c55a1c1dfa1e530020c03b7f4777c2881f37a70753d55f821df214"
+        },
+        {
+          "path": "o38/samples.jsonl",
+          "bytes": 14804,
+          "sha256": "9004f5b59ad879441dd5803db630e72b39d9870399ed83ac6f6fca56db1209cf"
+        },
+        {
           "path": "o40/check.py",
           "bytes": 3493,
           "sha256": "2a501aa145d32f22d8647886d1f76b6465b4e303512192c24dc7a6f230b02799"

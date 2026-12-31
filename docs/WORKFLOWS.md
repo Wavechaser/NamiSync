@@ -208,6 +208,11 @@ Subtract repeated bytes from the root's estimated allocation to get
 scanned space. A missing input or negative result leaves it unknown.
 This correction does not change any folder or focused file size.
 
+For focused listings and the [icicle](PRESENTATION.md#storage-icicle),
+`StorageSnapshot.child_range` finds both ends of the sibling group by
+binary search on the parent index, excluding the root. Both searches
+use the frozen queue directly, without another index.
+
 Focusing a folder keeps the snapshot child directories and reads only
 direct file rows again, without volume custody. Compare direct file counts,
 both byte sums and the set of child names to indicate drift. The comparison

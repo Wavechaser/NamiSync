@@ -688,7 +688,8 @@ At each level, consider children of the folders drawn at the previous
 level, starting with the chart root. Keep the largest eligible folders across
 that whole level. Each must reach 2% of the chart root. Break ties by folded
 name, original name and parent position. At most 50 disjoint subtrees
-can qualify at once, so each level needs only a pass over the census.
+can qualify at once. Visit only the [child ranges](WORKFLOWS.md#disk-usage)
+of the drawn parents, including unread children below the threshold.
 
 Each parent with drawn children gets one neutral **Other** block for any
 bytes left after those children, including direct files and omitted folders.

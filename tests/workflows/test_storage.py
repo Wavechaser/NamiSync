@@ -66,6 +66,19 @@ def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
         runtime.get_storage("read")
 
 
+def test_storage_child_ranges_follow_scanner_order(runtime, tmp_path):
+    for path in ("a/one/deep", "a/two", "empty", "z/three", "z/four"):
+        (tmp_path / path).mkdir(parents=True)
+    snapshot = _scan(runtime, tmp_path)
+    parents = [folder.parent for folder in snapshot.folders]
+    assert parents[0] is None and parents[1:] == sorted(parents[1:])
+    for index in range(len(parents)):
+        expected = tuple(i for i, parent in enumerate(parents) if parent == index)
+        assert tuple(snapshot.child_range(index)) == expected
+        assert snapshot.listing(index).children == expected
+        assert snapshot.failed_listing(index, "busy").children == expected
+
+
 @pytest.mark.parametrize("replacement", ("vanished", "file", "folder", "junction", "root", "same"))
 def test_focused_read_requires_original_child_and_root(runtime, tmp_path, replacement, monkeypatch):
     root = tmp_path / "root"

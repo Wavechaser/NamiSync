@@ -303,6 +303,28 @@ and adoption use separate tests.
 Only retained bytes on matching pairs decide this comparison. Process
 and elapsed diagnostics cover input construction through the final sort.
 
+### Storage navigation — 2026-12-31
+
+For [O38](M2_PLAN.md#browse-and-locations), compare `0aca9a97` with
+only the [child lookup](WORKFLOWS.md#disk-usage) change. The
+[matched runs](../evidence/EV-0080/o38/README.md) timed child tuples and
+complete layouts for 13 folders. Check the same outputs across
+16 more positions with ties, skipped and partial folders, deep and
+empty branches, remainders and zoom. Separately time live listings
+of the root, the folder at depth 24 with 2,048 children and its last
+child on one fixed F: tree. All comparisons matched.
+
+| Median (range), three fresh processes each | Earlier | Child ranges |
+| --- | ---: | ---: |
+| Navigation ms | 1,082 (1,071–1,296) | 8.02 (4.95–10.64) |
+| Live listings ms | 19.70 (19.04–25.52) | 20.06 (19.53–23.65) |
+| Private MiB after navigation | 227.9 (225.6–231.2) | 225.5 (225.4–228.9) |
+| Peak commit MiB through navigation | 234.2 (231.6–237.6) | 231.5 (231.4–235.3) |
+
+The snapshot and root review retained 173.66 MiB in both first
+samples with a busy listing. Only navigation time gates this local
+comparison. Live timings overlap. Excludes rendering and dispatch.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

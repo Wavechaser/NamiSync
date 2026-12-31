@@ -51,7 +51,8 @@ def _number(value):
     return None if value is None else str(value)
 
 
-def _chart(folders, root):
+def _chart(snapshot, root):
+    folders = snapshot.folders
     total = folders[root].allocated
     if not total:
         return []
@@ -63,11 +64,12 @@ def _chart(folders, root):
         candidates = []
         # Attribute gaps to the remainder only if they are outside a drawn child.
         unread = {p: int(folders[p].incomplete) for p in parents}
-        for i, d in enumerate(folders):
-            if d.parent in parents:
-                unread[d.parent] += d.unread
+        for p, start in parents.items():
+            for i in snapshot.child_range(p):
+                d = folders[i]
+                unread[p] += d.unread
                 if d.allocated and d.allocated * 50 >= total:
-                    candidates.append((-d.allocated, checked_path_key(d.name), d.name, parents[d.parent], i))
+                    candidates.append((-d.allocated, checked_path_key(d.name), d.name, start, i))
         children = {p: [] for p in parents}
         for *_, i in sorted(candidates)[:CHART_FOLDERS_PER_LEVEL]:
             d = folders[i]
@@ -183,12 +185,12 @@ class StorageReview:
         parent = folders[focus].parent
         if parent is not None and folders[focus].allocated:
             root = folders[parent].parent if parent else 0
-            chart = _chart(folders, root)
+            chart = _chart(self.snapshot, root)
             # Zoom in only if the level limits would hide the open folder.
             node_id = _id(focus)
             if any(block["node_id"] == node_id for block in chart):
                 return self._totals(root), chart
-        return None, _chart(folders, focus)
+        return None, _chart(self.snapshot, focus)
 
     def _totals(self, index):
         folder = self.snapshot.folders[index]

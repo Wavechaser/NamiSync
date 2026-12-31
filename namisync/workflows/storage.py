@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import heapq
 import os
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from operator import attrgetter
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -105,11 +107,14 @@ class StorageSnapshot:
     def path(self, index: int) -> str:
         return os.path.join(*(folder.name for folder in storage_chain(self.folders, index)))
 
-    def _children(self, index: int) -> tuple[int, ...]:
-        return tuple(i for i, folder in enumerate(self.folders) if folder.parent == index)
+    def child_range(self, index: int) -> range:
+        """walk_storage orders siblings by parent index. Only the root has no parent."""
+        parent = attrgetter("parent")
+        start = bisect_left(self.folders, index, lo=1, key=parent)
+        return range(start, bisect_right(self.folders, index, lo=start, key=parent))
 
     def failed_listing(self, index: int, error: _ListingError) -> StorageListing:
-        return StorageListing(self._children(index), error=error)
+        return StorageListing(tuple(self.child_range(index)), error=error)
 
     def listing(self, index: int) -> StorageListing:
         deadline = monotonic() + _LISTING_SECONDS
@@ -120,7 +125,7 @@ class StorageSnapshot:
 
         chain = storage_chain(self.folders, index)
         folder = chain[-1]
-        children = self._children(index)
+        children = tuple(self.child_range(index))
         missing = {self.folders[i].name for i in children}
         files: list[StorageFile] = []
         count = size = allocated = unknown_size = unknown_allocation = 0

@@ -254,9 +254,12 @@ the filesystem supports it. The same exact mount exception as a full scan
 applies at the anchor alone. Drive and folder walks include Windows,
 hidden, system and application folders under the caller's permissions.
 
-The directory queue doubles as the parent-indexed census. Pending siblings
-share their parent path. Only a focused read or path lookup reconstructs
-the selected path from the census. Charge each
+The directory queue doubles as the parent-indexed census. The root
+alone has no parent. Append each parent's children together in ascending
+parent index order, including skipped entries and children queued before
+a listing fails. Pending siblings share their parent path.
+Only a focused read or path lookup reconstructs the selected path
+from the census. Charge each
 directory before appending it, including the root and unreadable or redirected
 folders. Refuse the first excess over the [folder limit](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
 without returning a tree.

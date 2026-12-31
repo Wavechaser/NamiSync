@@ -1797,7 +1797,7 @@ class _DriveLinks:
 
 
 def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[StorageDirectory], int | StorageLinkError | None]:
-    """Append folders in breadth-first order. Pending siblings share their parent path."""
+    """After the root, append contiguous sibling groups in ascending parent index order."""
     volume = _check_storage_root(root, check)
     hardlinks = bool(volume.filesystem_flags & FILE_SUPPORTS_HARD_LINKS)
     links = _DriveLinks() if root.volume and hardlinks else None
