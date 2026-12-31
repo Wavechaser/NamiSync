@@ -5,24 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Rail and Browse readability — 2027-01-01, against `fcd524b8`
+## GUI polish and About Easter egg — 2027-01-01, against `319359a9`
 
 **Current state** — [G40–G44](M2_PLAN.md#rail-and-browse-readability)
-are complete on `milestone2`. The task rail, drive sorter, Compare
-and Storage changed. No workflow or bridge changes.
+and the About Easter egg are complete on `milestone2`. The version
+and nickname remain plain text. Seven rapid clicks trigger the effect.
 
 **Verified** — 12,616 ordinary passes including 12 short-name retries,
-six environment skips and 13 import contracts kept. All 35 installed
-WebView2 journeys and independent diff and integrated reviews passed.
+six environment skips. All 35 installed WebView2 journeys passed before
+the Easter egg. Both installed task shell sizes passed again after it.
+Independent diff and integrated reviews passed.
 
-**Next** — No requested rows remain. [Release](M2_PLAN.md#checkpoint-register)
-remains proposed. [Saved Storage guidance](BUGS.md#bug-0546) appears
-in the Compare card. [Stacked rail overflow](BUGS.md#bug-0547) hides
-tasks at high WebView zoom in the smallest window. The existing [toggle](BUGS.md#bug-0513) and
-[rail text](BUGS.md#bug-0510) findings remain open.
+**Next** — The user will choose the `RAIN` emoji in `about.js` at release.
+No requested polish remains. [Release](M2_PLAN.md#checkpoint-register)
+remains proposed. [Saved Storage guidance](BUGS.md#bug-0546),
+[stacked rail overflow](BUGS.md#bug-0547), [toggle](BUGS.md#bug-0513)
+and [rail text](BUGS.md#bug-0510) remain open.
 
 **In flight** — None.
 
-**Not verified** — Five tests needed Windows link privileges and one
-exFAT admin share was unreachable. The installed checks used a private
-desktop and emulated forced colors. No release build or input-desktop run.
+**Not verified** — Five tests needed link privileges and one exFAT
+admin share was unreachable. The private desktop used scripted clicks
+without testing physical hover or the slow-click reset. The installed
+report does not identify which reduced-motion branch ran. No release build.

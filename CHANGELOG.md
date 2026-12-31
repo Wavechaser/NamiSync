@@ -490,6 +490,10 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Settings (2027-01-01)
+
+Added a small Easter egg that respects reduced motion.
+
 #### Browse, Storage and task controls (2027-01-01)
 
 Browse puts comparison actions together and uses the shared drive sort

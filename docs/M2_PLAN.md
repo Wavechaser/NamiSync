@@ -1240,6 +1240,9 @@ reviews passed. No bridge or workflow changes or per-task commands.
 Focused and ordinary checks, installed WebView2 journeys and independent
 reviews passed. No workflow, bridge, scan or command changes.
 
+The round ended with a small About Easter egg (`319359a9`). The user
+will choose the final emoji at release. The list lives in `about.js`.
+
 ### Segment O — Optimization
 
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
