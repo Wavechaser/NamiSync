@@ -6133,6 +6133,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Drive enumeration
 
+<a id="bug-0543"></a>
+
+- MODERATE - OPEN (2026-12-31). Missing drive timestamp misclassification.
+  On the exFAT drive O: the root's creation and last-write times were
+  both zero Windows ticks. Sync passed location admission but refused
+  a top-level copy with `incomplete_target_scan` before listing the drive.
+  Cause: the full scanner requires a directory record for the root and
+  rejects its pre-1970 times. The root itself is never a planned item or
+  an inventory observation. This affects populated drives too, independently
+  of [the first listing](#bug-0542). FAT32 remains unverified.
+
 <a id="bug-0542"></a>
 
 - MODERATE - FIXED (2026-12-31). Empty drive listing misclassification.

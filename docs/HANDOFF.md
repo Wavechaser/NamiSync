@@ -5,27 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## GUI polish G31–G34 — 2026-12-31, against `3c69d2ee`
+## Empty drive listings — 2026-12-31, against `a3360029`
 
-**Current state** — [G31–G34](M2_PLAN.md#storage-database-and-notifications)
-are complete on `milestone2`. Storage keeps parent context. Database
-shows current files and backup cards. Individual notifications include
-Setup folders. The extra Sync phase alert starts off. No push or release.
+**Current state** — [BUG-0542](BUGS.md#bug-0542) is fixed on `milestone2`.
+Storage and Sync recognize the first empty search on a verified drive
+root. No push or release.
 
-**Verified** — Independent diff and integrated reviews passed. The ordinary
-suite passed 12,557 tests after 12 short-name retries on C:. Five symlink
-privilege skips and one unreachable exFAT share remain. All 13 import
-contracts passed. Of 35 private desktop journeys, Compare missed the
-shell startup deadline once and passed unchanged on isolated retry.
-Both installed native feedback tests passed, including Windows acceptance
-of individual and grouped samples and removal of the test registration.
+**Verified** — Independent review, 14 focused tests and all 13 import
+contracts passed. The ordinary suite passed 12,571 tests after 12 short-name
+retries on C:. Five symlink privilege skips and one unreachable exFAT share
+remain. With an injected first-read error, Storage returned an empty census
+and focus on exFAT O:. The CLI reached one runnable copy on NTFS D:.
+Execution was disabled and neither drive was changed by these probes.
 
-**Next** — Release remains proposed. The
-[browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
+**Next** — Await a scope decision on [BUG-0543](BUGS.md#bug-0543).
+Sync now admits O: but refuses a copy before enumeration because its root
+reports zero Windows times. The proposed exception would omit just that
+root metadata row on FAT-family drives while retaining all entry checks.
+Release remains proposed. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
 and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — Banner visibility, clipping and release. The icicle
-uses button text and press opacity. The contrast check covers default
-resting colors. Custom accents and pressed labels can fall below 4.5:1.
+**Not verified** — A physically empty drive, FAT32, live drive removal,
+headed desktop and release. O: contained files and stayed exFAT.

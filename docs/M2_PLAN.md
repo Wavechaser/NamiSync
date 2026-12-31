@@ -1029,6 +1029,10 @@ remain historical observations.
   passed 12,549 tests with six skips, all 13 import contracts held and
   all 35 installed private journeys passed, including Browse and Plan.
 
+After D14, [empty drive listings](BUGS.md#bug-0542) were fixed for
+Storage and Sync in `a3360029`. [Missing exFAT root timestamps](BUGS.md#bug-0543)
+can still block Sync before enumeration.
+
 ### Segment G — GUI Polish
 
 Made existing desktop work easier to find and inspect.
