@@ -16,8 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-31).** Segment D is closed again after the
-[D11–D14 Storage work](#storage-follow-up). Segment S is closed. S1–S53 are complete,
+**Work order (2026-12-31).** [D15](#storage-completion-and-accounting-disclosure)
+is active. D1–D14 remain closed. Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O8, O27 and O28](#segment-o--optimization) are complete.
 The first [bugfix pass](#first-bugfix-pass) is complete.
@@ -1030,8 +1030,25 @@ remain historical observations.
   all 35 installed private journeys passed, including Browse and Plan.
 
 After D14, [empty drive listings](BUGS.md#bug-0542) were fixed for
-Storage and Sync in `a3360029`. [Missing exFAT root timestamps](BUGS.md#bug-0543)
-can still block Sync before enumeration.
+Storage and Sync in `a3360029`. Separately, [BUG-0543](BUGS.md#bug-0543)
+is accepted for a scanner fix. Omit only the metadata row of an admitted
+FAT, FAT32 or exFAT volume root with both Windows times zero. Retain
+authority, classification, identity and listing checks. Test both sides,
+invalid times, descendants, listing failures and read-only O: planning.
+
+#### Storage completion and accounting disclosure
+
+- **M2-D15 Storage completion and accounting disclosure** (active, accepted 2026-12-31).
+  Deliver two changes separately. A usable Storage snapshot is ready
+  despite coverage gaps. Keep local markers and explain gaps on the page.
+  Test release, rail and Close finished tasks for ready, canceled and
+  failed scans. Preserve other task protections. For drive accounting,
+  carry the scanner's reason through the workflow and bridge. Show known
+  figures and explain an unavailable split even with the chart hidden.
+  Check the exact ID ceiling, first excess, missing IDs, inconsistent and
+  missing counters, and normal split. Keep by-name estimates, deduplication,
+  chart fallback and limits. No scanner redesign. Verify the integrated
+  desktop, ordinary suite, import contracts and independent reviews.
 
 ### Segment G — GUI Polish
 
