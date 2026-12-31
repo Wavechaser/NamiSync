@@ -147,7 +147,13 @@ later recorder validation uses the shared nonconstructing exact-shape check.
    authorized folder-mount root is first classified without following and then
    metadata-statted through the mount so its root record and visited identity
    describe the mounted volume rather than the host reparse entry.
-3. Enumerate entries without following reparse points by default.
+3. Enumerate entries without following reparse points by default. On an
+   empty drive-letter root, Windows can return `ERROR_FILE_NOT_FOUND` for
+   the initial wildcard search. The native listing shared by location
+   probes, scans and the prior-run temp sweep accepts that result only
+   after a fresh no-follow check confirms an ordinary root directory.
+   A missing path, a child directory failure or a later read error still
+   fails the listing.
 4. Apply location ignores before descending into an ignored subtree.
 5. Check `ctx.checkpoint()` between entries/directories. One blocked Windows
    call, such as a sleeping disk's spin-up, cannot be interrupted, so a stop waits
@@ -272,6 +278,11 @@ reparse, offline and recall folders. Never revisit a stable directory
 identity. An inaccessible or replaced child, enumeration gap or unknown
 size leaves incomplete coverage. Continue with siblings without
 rechecking the root.
+
+For both census and focus, a verified drive-root handle can return
+`ERROR_FILE_NOT_FOUND` on its first directory query for an empty drive.
+After any successful page, even one containing only dot entries, only
+`ERROR_NO_MORE_FILES` ends the listing normally.
 
 Use non-following directory-entry metadata alone for files in both the
 walk and the focused listing. Mixing in per-file `lstat` only on focus

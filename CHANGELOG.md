@@ -48,6 +48,12 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Recognize empty drives in Storage and Sync (2026-12-31)
+
+Storage and Sync recognize [an empty drive](docs/BUGS.md#bug-0542)
+when Windows reports no matching entries on the first read. Missing
+drives and interrupted listings still fail their checks.
+
 #### Measure system drive coverage and native directory listings (2026-12-31)
 
 The [Storage study](docs/PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)

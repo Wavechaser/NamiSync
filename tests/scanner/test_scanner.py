@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import ctypes
 import os
 import stat as stat_module
 import subprocess
@@ -45,6 +46,36 @@ from namisync.modules.scanner import (
 
 def _ctx(checkpoint=lambda: None) -> RunContext:
     return RunContext(lambda event: None, checkpoint)
+
+
+@pytest.mark.parametrize("case", ["empty", "child", "missing", "denied", "continued"])
+def test_native_scan_empty_drive_at_open_only(tmp_path, monkeypatch, case):
+    path = str(tmp_path) if case == "child" else tmp_path.anchor
+    calls = []
+
+    @contextmanager
+    def continued():
+        def entries():
+            raise ctypes.WinError(2)
+            yield
+        yield entries()
+
+    def listing(native):
+        calls.append(native)
+        if case == "continued":
+            return continued()
+        raise ctypes.WinError({"missing": 3, "denied": 5}.get(case, 2))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", listing)
+        result = WalkingScanner().scan(Root(path, "target"), IgnoreSet(), _ctx())
+    assert calls == [to_extended_length_path(path)]
+    assert result.files == ()
+    assert [item.rel_path for item in result.directories] == [""]
+    assert result.complete == (case == "empty")
+    assert [item.code for item in result.warnings] == (
+        [] if case == "empty" else [ScanWarningCode.ENUMERATION_ERROR]
+    )
 
 
 def test_scanner_entry_points_expose_one_population_admission_keyword() -> None:

@@ -131,6 +131,7 @@ on every start/resume; executor imports no preflight sibling. A refusal permits
 no temp cleanup or other mutation. After a successful verdict, workflow passes
 preflight's touched-target-parent scope to the executor filesystem for one exact
 prior-run temp sweep, then processes dependency-ready operations in plan order.
+A [confirmed empty drive](SCANNER.md#walking-rules) has no temps to remove.
 A sweep failure stops before any planned operation is admitted.
 
 The core generic session runner emits the single terminal event. Executor emits

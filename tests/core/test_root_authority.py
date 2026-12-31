@@ -561,6 +561,32 @@ def test_existing_relative_chain_rejects_unsafe_relative_spelling(
         )
 
 
+@pytest.mark.parametrize("state", ["removed", "redirected", "file"])
+def test_empty_drive_listing_requires_fresh_directory_evidence(monkeypatch, state):
+    drive = "X:\\"
+    native = to_extended_length_path(drive)
+    probes = []
+
+    def no_match(path):
+        assert path == native
+        raise ctypes.WinError(2)
+
+    def probe(path):
+        probes.append(path)
+        if state == "removed":
+            raise ctypes.WinError(3)
+        return _stat(directory=state != "file", attributes=(
+            FILE_ATTRIBUTE_REPARSE_POINT if state == "redirected" else 0
+        ))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", no_match)
+        patch.setattr(root_authority, "_native_lstat", probe)
+        with pytest.raises(OSError):
+            root_authority.scandir_native(native)
+    assert probes == [drive]
+
+
 def test_shared_stat_classifiers_cover_windows_attribute_evidence() -> None:
     directory = _stat(attributes=FILE_ATTRIBUTE_DIRECTORY)
     reparse = _stat(attributes=FILE_ATTRIBUTE_REPARSE_POINT)

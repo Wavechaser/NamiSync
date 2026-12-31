@@ -6131,6 +6131,20 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## SCANNER AND PREFLIGHT
 
+### Drive enumeration
+
+<a id="bug-0542"></a>
+
+- MODERATE - FIXED (2026-12-31). Empty drive listing misclassification.
+  Storage reported an unavailable drive and Sync advised changing a valid
+  pair of folders when the target drive contained no entries. Cause: the
+  native readers treated Windows' first-query `ERROR_FILE_NOT_FOUND` as
+  a missing directory. Storage now accepts it on a verified drive-root
+  handle. Location admission, scanning and the prior-run temp sweep
+  recheck the drive root without following redirects before accepting an
+  empty search. Later page failures still propagate. Preflight already
+  credits zero reclaimable bytes for an unsuccessful listing.
+
 ### Scan evidence for plan review
 
 <a id="bug-0358"></a>

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import gc
 import os
 import stat as stat_module
@@ -82,6 +83,7 @@ from namisync.db.connections import connect_ledger_reader
 from namisync.db.repositories import InventoryPresence, LedgerRepository
 from namisync.modules.scanner import (
     FILE_ATTRIBUTE_REPARSE_POINT,
+    NativeScannerBackend,
     VolumeSnapshot,
 )
 from namisync.workflows import queued
@@ -491,6 +493,26 @@ def test_literal_choice_keeps_its_volume_relative_path_when_the_mount_changes(tm
         admit(tmp_path)
     assert changed.value.candidate == chosen
     assert admit(mount).state is LocationCandidateState.RESOLVED
+
+
+def test_literal_empty_drive_passes_sync_location_probe(tmp_path, monkeypatch):
+    drive = tmp_path.anchor
+    calls = []
+
+    def listing(path):
+        calls.append(path)
+        raise ctypes.WinError(2)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inventory_workflow, "logical_drive_roots", lambda: (drive,))
+        patch.setattr(os, "scandir", listing)
+        result = admit_location_candidate(
+            LocationCandidate.literal(drive), ledger_path=tmp_path / "ledger.db",
+            backend=NativeScannerBackend(), resolver=NativeMountedVolumeResolver(),
+        )
+    assert calls == [to_extended_length_path(drive)]
+    assert result.state is LocationCandidateState.RESOLVED
+    assert result.root_path == drive
 
 
 def test_location_candidate_accepts_a_long_logical_directory(tmp_path: Path) -> None:

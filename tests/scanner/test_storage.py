@@ -376,6 +376,45 @@ def test_no_identity_requires_known_absence_of_reparse_support(tmp_path, monkeyp
     assert entry.name == "hello" and entry.size == 3
 
 
+@pytest.mark.parametrize("case", ["empty", "continued", "child", "missing"])
+def test_storage_empty_drive_requires_first_page_of_verified_root(tmp_path, monkeypatch, case):
+    root = scanner.storage_root(str(tmp_path) if case == "child" else tmp_path.anchor)
+    init = scanner._StorageReader.__init__
+    pages = []
+
+    def inject(self, *args):
+        init(self, *args)
+        query = self.query
+
+        def read(handle, kind, buffer, size):
+            if kind != self.info_class:
+                return query(handle, kind, buffer, size)
+            pages.append(kind)
+            if case == "continued" and len(pages) == 1:
+                # A successful page containing only "." still counts as a page.
+                struct.pack_into("<I", buffer, 60, 2)
+                buffer[88 if root.identity else 68] = b"."
+                return True
+            ctypes.set_last_error(3 if case == "missing" else 2)
+            return False
+
+        self.query = read
+
+    monkeypatch.setattr(scanner._StorageReader, "__init__", inject)
+    if case == "empty":
+        walk, repeated = scanner.walk_storage(root, lambda: None)
+        folder, = walk
+        assert folder.listed and not folder.incomplete
+        assert folder.files == folder.size == folder.allocated == repeated == 0
+        assert list(scanner.list_storage(root, walk, lambda: None)) == []
+        assert len(pages) == 2
+    else:
+        with pytest.raises(OSError) as failure:
+            scanner.walk_storage(root, lambda: None)
+        assert failure.value.winerror == (3 if case == "missing" else 2)
+        assert len(pages) == (2 if case == "continued" else 1)
+
+
 @pytest.mark.parametrize("failure", ["cancel", "limit", "identity", "volume", "page", "end", "focus"])
 def test_reader_closes_one_handle_without_weaker_retry(tmp_path, monkeypatch, failure):
     (tmp_path / "folder").mkdir()

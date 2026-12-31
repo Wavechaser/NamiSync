@@ -50,6 +50,7 @@ from namisync.core.root_authority import (
     admit_root,
     admit_root_chain,
     hold_root,
+    scandir_native,
 )
 from namisync.core.scalars import require_utf16_path
 
@@ -860,7 +861,7 @@ class NativeFileSystem:
                 self._reject_reparse(parent)
             if self._volume_serial(parent) != target_volume:
                 continue
-            with os.scandir(_win32_path(parent)) as entries:
+            with scandir_native(_win32_path(parent)) as entries:
                 for entry in entries:
                     owner = owned_temp_run_id(entry.name)
                     if (

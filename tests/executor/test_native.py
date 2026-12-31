@@ -3127,6 +3127,21 @@ def test_exact_temp_recovery_preserves_user_lookalike(tmp_path: Path) -> None:
     assert lookalike.read_bytes() == b"user"
 
 
+def test_orphan_temp_sweep_accepts_empty_target_drive(tmp_path, monkeypatch):
+    fs = NativeFileSystem()
+    calls = []
+
+    def listing(path):
+        calls.append(path)
+        raise ctypes.WinError(2)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", listing)
+        patch.setattr(fs, "remove_owned_temp", lambda path: pytest.fail("unexpected removal"))
+        fs.remove_orphaned_temps(Path(tmp_path.anchor), frozenset({""}), RUN_ID)
+    assert calls == [to_extended_length_path(tmp_path.anchor)]
+
+
 def test_orphan_temp_sweep_is_exact_scoped_and_preserves_current_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -7,7 +7,7 @@ import stat as stat_module
 import ctypes
 import re
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from ctypes import wintypes
 from dataclasses import dataclass
 from enum import StrEnum
@@ -235,6 +235,23 @@ def is_placeholder_stat(observed: os.stat_result) -> bool:
             | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
         )
     )
+
+
+def is_drive_no_match(logical_path: str, winerror: int | None) -> bool:
+    """Windows can report ERROR_FILE_NOT_FOUND on an empty drive's first listing."""
+    return winerror == 2 and re.fullmatch(r"[A-Za-z]:\\", logical_path) is not None
+
+
+def scandir_native(native_path: str) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
+    """Normalize only an opening wildcard miss on a still-present drive root."""
+    try:
+        return os.scandir(native_path)
+    except FileNotFoundError as error:
+        logical = from_extended_length_path(native_path)
+        if not is_drive_no_match(logical, getattr(error, "winerror", None)):
+            raise
+        _require_ordinary_directory(logical, _native_lstat(logical))
+        return nullcontext(iter(()))
 
 
 def current_volume_anchor(path: str | os.PathLike[str]) -> str:

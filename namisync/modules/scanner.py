@@ -68,9 +68,11 @@ from namisync.core.root_authority import (
     admit_root_chain,
     current_volume_anchor,
     is_directory_stat,
+    is_drive_no_match,
     is_placeholder_stat,
     is_reparse_stat,
     observe_native_volume,
+    scandir_native,
 )
 from namisync.core.review import ScanPopulationAdmission
 from namisync.core.session import RunContext
@@ -262,7 +264,7 @@ class NativeScannerBackend:
         return os.stat(to_extended_length_path(path), follow_symlinks=True)
 
     def scandir(self, path: str) -> AbstractContextManager[Iterator[DirectoryEntry]]:
-        return os.scandir(to_extended_length_path(path))  # type: ignore[return-value]
+        return scandir_native(to_extended_length_path(path))  # type: ignore[return-value]
 
     def stored_name(self, path: str) -> str:
         """The final component's name as its directory stores it, case included."""
@@ -1697,15 +1699,17 @@ class _StorageReader:
         handle = self._open(path)
         try:
             self._verify(handle, identity)
+            first_page = True
             while True:
                 self.check()
                 # GetFileInformationByHandleEx reports success, not a byte count.
                 ctypes.memset(self.buffer, 0, len(self.buffer))
                 if not self.query(handle, self.info_class, self.buffer, len(self.buffer)):
                     error = ctypes.get_last_error()
-                    if error == 18:  # ERROR_NO_MORE_FILES
+                    if error == 18 or (first_page and is_drive_no_match(path, error)):
                         return
                     raise ctypes.WinError(error)
+                first_page = False
                 for name, attributes, size, allocated, modified, identifier in _storage_page(
                     self.buffer, self.info_class == _FILE_ID_EXTD_DIRECTORY_INFO, self.file_ids
                 ):
