@@ -352,19 +352,6 @@ def _settlements(execution):
         yield key, outcome.value, None if reason is None else reason.value, published
 
 
-def _share_equal(record, **fields):
-    # Only on fresh, validated decoder records, before publication or indexing.
-    # Rebuilding these frozen records would repeat path and scalar validation.
-    for name, value in fields.items():
-        original = getattr(record, name)
-        if original is value:
-            continue
-        if type(original) is not type(value) or original != value:
-            raise ValueError("saved field changed during sharing")
-        object.__setattr__(record, name, value)
-    return record
-
-
 class _SavedValues:
     """Share exact immutable values for one Sync decode, after validation."""
 
@@ -377,28 +364,34 @@ class _SavedValues:
     def text(self, value):
         return self.texts.setdefault(value, value) if type(value) is str else value
 
+    # Only change fresh decoder records before indexing or publication.
+    # Each lookup uses the validated field itself as both key and default.
+    def share_text(self, record, names):
+        for name in names:
+            value = getattr(record, name)
+            shared = self.text(value)
+            if shared is not value:
+                object.__setattr__(record, name, shared)
+
     def assignment(self, item):
-        return _share_equal(item, source_rel_path=self.text(item.source_rel_path),
-                            source_rel_path_key=self.text(item.source_rel_path_key),
-                            target_rel_path=self.text(item.target_rel_path),
-                            target_rel_path_key=self.text(item.target_rel_path_key))
+        self.share_text(item, ("source_rel_path", "source_rel_path_key", "target_rel_path", "target_rel_path_key"))
+        return item
 
     def stat(self, stat):
         file = stat.file_identity
         if file is not None:
-            _share_equal(file, volume_serial=self.text(file.volume_serial))
-        return _share_equal(stat, size=self.sizes.setdefault(stat.size, stat.size),
-                            metadata=self.metadata.setdefault(stat.metadata, stat.metadata))
+            self.share_text(file, ("volume_serial",))
+        object.__setattr__(stat, "size", self.sizes.setdefault(stat.size, stat.size))
+        object.__setattr__(stat, "metadata", self.metadata.setdefault(stat.metadata, stat.metadata))
+        return stat
 
     def item(self, item):
-        key, path = self.text(item.item_id), self.text(item.path)
         if isinstance(item, IntegrityOutcome):
-            return _share_equal(item, item_id=key, path=path, phase=self.text(item.phase),
-                                row_id=self.text(item.row_id), location_id=self.text(item.location_id),
-                                detail=self.text(item.detail))
-        return _share_equal(item, item_id=key, path=path, reason=self.text(item.reason),
-                            recording_detail=self.text(item.recording_detail),
-                            detail=self.details.setdefault(item.detail, item.detail))
+            self.share_text(item, ("item_id", "path", "phase", "row_id", "location_id", "detail"))
+        else:
+            self.share_text(item, ("item_id", "path", "reason", "recording_detail"))
+            object.__setattr__(item, "detail", self.details.setdefault(item.detail, item.detail))
+        return item
 
 
 def _resume(frames, execution, saved, decision, grouped, values):
@@ -434,10 +427,7 @@ def _resume(frames, execution, saved, decision, grouped, values):
             digest = bytes.fromhex(digest)
             subject = values.stat(subject)
             if recorded is not None:
-                _share_equal(recorded, row_id=values.text(recorded.row_id),
-                             location_id=values.text(recorded.location_id),
-                             scope_token=values.text(recorded.scope_token),
-                             rel_path_key=values.text(recorded.rel_path_key))
+                values.share_text(recorded, ("row_id", "location_id", "scope_token", "rel_path_key"))
             content = ContentEvidence("xxh3_128", digest, subject.size,
                                       Provenance.COPY_ATTESTED, datetime.fromisoformat(observed))
             evidence[key] = PublishedCopyEvidence(Attestation(content, subject), recorded)
@@ -539,6 +529,9 @@ def _operations(frames, count, excluded, admission, values):
         for key in ("source_expected", "target_expected", "prior_target_expected", "intended"):
             stat = _stat(row[key])
             if stat is not None:
+                if key == "intended" and stat == row["source_expected"]:
+                    row[key] = row["source_expected"]
+                    continue
                 shared = stats.get(stat)
                 if shared is None:
                     shared = values.stat(stat)
@@ -560,16 +553,14 @@ def _operations(frames, count, excluded, admission, values):
         if row.pop("excluded"):
             excluded.add(row["op_id"])
         operation = PlanOperation(**row)
-        ids = tuple(values.text(key) for key in operation.dependencies)
-        if len(ids) == 1:
-            ids = parents.setdefault(ids[0], ids)
-        _share_equal(
-            operation, op_id=values.text(operation.op_id), dependencies=ids,
-            source_rel_path=values.text(operation.source_rel_path),
-            target_rel_path=values.text(operation.target_rel_path),
-            prior_target_rel_path=values.text(operation.prior_target_rel_path),
-            content_bytes=values.sizes.setdefault(operation.content_bytes, operation.content_bytes),
-        )
+        if operation.dependencies:
+            ids = tuple(values.text(key) for key in operation.dependencies)
+            if len(ids) == 1:
+                ids = parents.setdefault(ids[0], ids)
+            object.__setattr__(operation, "dependencies", ids)
+        values.share_text(operation, ("op_id", "source_rel_path", "target_rel_path", "prior_target_rel_path"))
+        size = operation.content_bytes
+        object.__setattr__(operation, "content_bytes", values.sizes.setdefault(size, size))
         yield operation
 
 

@@ -210,21 +210,33 @@ def test_saved_dependencies_and_stats_share_only_exact_validated_values():
     child = replace(second, dependencies=(first.op_id,), prior_target_rel_path="B.txt",
                     prior_target_expected=replace(second.intended, mtime_ns=77))
     other = replace(child, op_id="c" * 32, target_rel_path="B.txt")
+    joined = replace(second, op_id="d" * 32, dependencies=(other.op_id, child.op_id),
+                     intended=child.prior_target_expected)
     frames = []
-    for op in (first, child, other):
+    for op in (first, child, other, joined):
         row = queued.operation_projection(op) | {"dependencies": len(op.dependencies), "excluded": False}
         frames.append(queued.canonical_json_bytes(row))
         if op.dependencies:
-            frames.append(first.op_id.encode())
-    restored = tuple(queued._operations(iter(frames), 3, set(), PlanReviewAdmission(), queued._SavedValues()))
-    assert restored == (first, child, other)
-    parent, left, right = restored
+            frames.append("".join(op.dependencies).encode())
+
+    def restore():
+        return tuple(queued._operations(iter(frames), 4, set(), PlanReviewAdmission(), queued._SavedValues()))
+
+    restored = restore()
+    assert restored == (first, child, other, joined)
+    parent, left, right, last = restored
     assert left.dependencies is right.dependencies
     assert left.dependencies[0] is parent.op_id
+    assert last.dependencies[0] is right.op_id and last.dependencies[1] is left.op_id
     assert left.source_expected is right.intended
     assert left.metadata is left.intended.metadata
     assert left.prior_target_rel_path is right.target_rel_path
     assert left.prior_target_expected != left.intended
+    assert last.intended is left.prior_target_expected and last.intended != last.source_expected
+
+    frames[-1] = frames[-1][:-1]
+    with pytest.raises(ValueError, match="invalid dependency block"):
+        restore()
 
 
 @pytest.mark.parametrize("phase", ["queued", "execute", "verify"])

@@ -550,10 +550,12 @@ and validates a new checkpoint from the saved input.
 
 When opening queued or paused Sync work, validate each record before
 sharing equal immutable values. The decoder shares paths, keys, stats and
-single-parent dependencies within the plan. Settlements and ordered results
-reuse plan IDs and paths only on exact matches, including spelling. Keep
-each recorded row identity and post-copy stat as observed. The lookups
-last only for this decode.
+single-parent dependencies within the plan. Construct and validate the
+intended stat independently before reusing an equal source stat. Read and
+charge dependencies in order, skipping sharing for empty tuples.
+Settlements and ordered results reuse plan IDs and paths only on exact
+matches, including spelling. Keep each recorded row identity and post-copy
+stat as observed. The lookups last only for this decode.
 
 A saved Sync pause needs the same unfinished ledger run and ledger
 instance, including the instance first bound at recording. A pause
