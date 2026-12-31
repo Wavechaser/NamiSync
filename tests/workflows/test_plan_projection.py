@@ -209,10 +209,11 @@ def test_real_planner_source_paths_require_observed_source_and_keep_spelling() -
     from namisync.interfaces.web.plan_review import PlanReviewState
     from namisync.modules.planner import plan as build_plan
 
-    source = _scan(None, (_file("KEEP.txt", 1),))
+    source = _scan(None, (_file("KEEP.txt", 1), _file("café.txt", 4)))
     base = plan(())
     target = replace(source, root=base.target_root, volume_id=base.target_volume_id,
-        volume_evidence=base.target_volume_evidence, files=(_file("keep.txt", 2), _file("old.bin", 3)),
+        volume_evidence=base.target_volume_evidence,
+        files=(_file("keep.txt", 2), _file("old.bin", 3), _file("cafe\u0301.txt", 5)),
         unsupported=(UnsupportedRecord("cloud.bin", "CLOUD.BIN", UnsupportedReason.PLACEHOLDER, EntryKind.FILE),))
     reviewed = build_plan(source, target, MappingSnapshot.empty(source.volume_id, target.volume_id),
                           SyncOptions())
@@ -221,7 +222,12 @@ def test_real_planner_source_paths_require_observed_source_and_keep_spelling() -
     projection = build_plan_projection(REQUEST_ID, artifact)
     state = PlanReviewState("task-" + "2" * 32, REQUEST_ID, projection, 0,
                             source.root.path, target.root.path)
-    expected = {"keep.txt": "KEEP.txt", "old.bin": None, "cloud.bin": None}
+    expected = {"keep.txt": "KEEP.txt", "old.bin": None, "cloud.bin": None, "cafe\u0301.txt": "café.txt"}
+    assigned = {item.source_rel_path: item.target_rel_path_key for item in reviewed.assignment.items}
+    keys = {node.path: node.rel_path_key for node in projection.nodes if node.operation_id}
+    assert keys == {path: normalize_relative_path(path) for path in expected}
+    assert keys["keep.txt"] is assigned["KEEP.txt"]
+    assert keys["cafe\u0301.txt"] != assigned["café.txt"]
     for operation in reviewed.operations:
         node_id = projection.operation_node_id_by_id[str(operation.op_id)]
         detail = state.detail(expected_revision=0, node_id=node_id)["detail"]
@@ -234,6 +240,8 @@ def test_real_planner_source_paths_require_observed_source_and_keep_spelling() -
 
 
 def test_plan_projection_preserves_groups_selection_and_move_old_path_ancestry() -> None:
+    from namisync.core.planning import Assignment, DestinationAssignment, plan_fingerprint
+
     copied = operation(
         OperationKind.COPY,
         source_path=r"source\one.txt",
@@ -253,11 +261,27 @@ def test_plan_projection_preserves_groups_selection_and_move_old_path_ancestry()
         prior_target_path=r"old\deep\name.txt",
         target=file_stat(size=19, mtime_ns=51, identity_index=3),
     )
-    projection = build_plan_projection(
+    artifact = _artifact(copied, updated, moved)
+    baseline = build_plan_projection(
         REQUEST_ID,
-        _artifact(copied, updated, moved),
+        artifact,
         user_deselected=frozenset({updated.op_id}),
     )
+    items = tuple(
+        DestinationAssignment(
+            op.source_rel_path, normalize_relative_path(op.source_rel_path),
+            op.target_rel_path, normalize_relative_path(op.target_rel_path),
+        )
+        for op in (copied, updated, moved)
+    )
+    reviewed = replace(artifact.plan, assignment=Assignment("remap", "1", items))
+    reviewed = replace(reviewed, fingerprint=plan_fingerprint(reviewed))
+    projection = build_plan_projection(
+        REQUEST_ID,
+        replace(artifact, plan=reviewed),
+        user_deselected=frozenset({updated.op_id}),
+    )
+    assert projection == baseline
 
     group = next(node for node in projection.nodes if node.row_kind == "operation-group")
     assert group.is_container is True
@@ -270,11 +294,15 @@ def test_plan_projection_preserves_groups_selection_and_move_old_path_ancestry()
     assert len(members) == 2
     assert {node.display for node in members} == {"copy", "update"}
     assert all(node.filename_key is group.filename_key for node in members)
+    assert all(node.rel_path_key is group.rel_path_key for node in members)
+    assert any(group.rel_path_key is item.target_rel_path_key for item in items[:2])
     moved_node = projection.node_for_id(
         projection.operation_node_id_by_id[str(moved.op_id)]
     )
     assert moved_node.move_peer_id is not None
+    assert moved_node.rel_path_key is items[2].target_rel_path_key
     prior = projection.node_for_id(moved_node.move_peer_id)
+    assert prior.rel_path_key == normalize_relative_path(moved.prior_target_rel_path)
     assert prior.row_kind == "prior-operation"
     assert prior.selection == "disabled"
     assert prior.move_peer_id == moved_node.node_id

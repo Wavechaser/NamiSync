@@ -1082,6 +1082,22 @@ def test_filter_and_assignment_contracts_reject_aliasable_shapes() -> None:
         )
 
 
+def test_identity_assignment_shares_keys_and_revalidates_the_destination() -> None:
+    scan = _valid_scan_result()
+    path = "目录\\" * 100 + "Straße.txt"
+    record = replace(scan.files[0], rel_path=path, rel_path_key=normalize_relative_path(path))
+    assignment = planning_contracts.IdentityDestinationPolicy().assign((record,), {}, scan)
+    item, = assignment.items
+    assert item.source_rel_path == item.target_rel_path == path
+    assert item.target_rel_path_key is item.source_rel_path_key is record.rel_path_key
+
+    with pytest.raises(ValueError, match="target assignment key"):
+        replace(item, target_rel_path=path.replace("ß", "ss"))
+    object.__setattr__(item, "target_rel_path_key", "OTHER")
+    with pytest.raises(ValueError, match="target assignment key"):
+        planning_contracts.validate_assignment(assignment)
+
+
 def test_assignment_rejects_n_plus_one_items_before_item_traversal() -> None:
     item = planning_contracts.DestinationAssignment(
         "a.txt", "A.TXT", "a.txt", "A.TXT"

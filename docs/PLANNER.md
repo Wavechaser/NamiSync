@@ -411,6 +411,10 @@ historical operation list is scope input, never executable authority.
 
 The M0 identity policy returns a batch assignment. Batch shape is permanent so
 future templates can detect collisions and keep companion groups together.
+The identity policy validates and folds the destination path before sharing
+an equal source key. Assignment validation still checks both keys and retains
+each path's original spelling.
+
 Assignments must be deterministic, root-relative, collision-complete, and path
 validated. Policy/enrichment versions and assignment results are snapshotted in
 the plan; callback inputs are already-adopted immutable scan values. Ingest

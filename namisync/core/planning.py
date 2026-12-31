@@ -393,12 +393,16 @@ class IdentityDestinationPolicy:
             key=lambda item: (item.rel_path_key, item.rel_path),
         ):
             canonical = validate_relative_path(record.rel_path)
+            source_key = record.rel_path_key
+            target_key = fold_validated_path(canonical)
+            if type(source_key) is str and source_key == target_key:
+                target_key = source_key
             items.append(
                 DestinationAssignment(
                     record.rel_path,
-                    record.rel_path_key,
+                    source_key,
                     canonical,
-                    fold_validated_path(canonical),
+                    target_key,
                 )
             )
         return Assignment(self.name, self.version, tuple(items))

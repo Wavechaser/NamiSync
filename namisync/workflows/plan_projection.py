@@ -14,7 +14,7 @@ from typing import Mapping
 
 from namisync.core.models import DirRecord, EntryKind, FileStat, ScanWarning
 from namisync.core.pathing import fold_validated_path
-from namisync.core.planning import OpId, OperationKind, Plan, PlanOperation, cancelable
+from namisync.core.planning import DestinationAssignment, OpId, OperationKind, Plan, PlanOperation, cancelable
 from namisync.core.preflight import RefusalCode
 from namisync.core.scalars import MAX_SIGNED_64
 
@@ -322,7 +322,9 @@ def build_plan_projection(
     excluded = {str(item.op_id): item.reason for item in decision.exclusions}
     selectable = frozenset(str(item) for item in safety_decision.selection)
 
-    target_tree = _operation_tree(request_id, plan.operations, prior=False, checkpoint=checkpoint)
+    target_tree = _operation_tree(
+        request_id, plan.operations, prior=False, assignments=plan.assignment.items, checkpoint=checkpoint,
+    )
     drafts: list[_PlanProjectionDraft] = []
     operation_draft_by_id: dict[str, int] = {}
     target_draft_by_tree_position: dict[int, int] = {}
@@ -781,28 +783,33 @@ def _operation_tree(
     operations: tuple[PlanOperation, ...],
     *,
     prior: bool,
+    assignments: tuple[DestinationAssignment, ...] = (),
     strip_ancestor: str = "",
     checkpoint: Callable[[], None] | None = None,
 ) -> NodeTree:
-    def member(operation: PlanOperation) -> _ValidatedNodeTreeMember:
-        rel_path = (
-            operation.prior_target_rel_path if prior else operation.target_rel_path
-        )
-        assert rel_path is not None
-        if strip_ancestor:
-            rel_path = rel_path.replace('/', '\\').split('\\', strip_ancestor.count('\\') + 1)[-1]
-        canonical = rel_path.replace("/", "\\")
-        return _ValidatedNodeTreeMember(
-            str(operation.op_id),
-            rel_path,
-            fold_validated_path(canonical),
-            False if prior else operation.kind is OperationKind.MKDIR,
-        )
+    def members() -> Iterator[_ValidatedNodeTreeMember]:
+        # The observed destination spelling can differ from the assignment.
+        target_keys = {
+            item.target_rel_path_key: item.target_rel_path_key
+            for item in cancelable(assignments, checkpoint)
+        }
+        for operation in cancelable(operations, checkpoint):
+            rel_path = operation.prior_target_rel_path if prior else operation.target_rel_path
+            assert rel_path is not None
+            if strip_ancestor:
+                rel_path = rel_path.replace('/', '\\').split('\\', strip_ancestor.count('\\') + 1)[-1]
+            key = fold_validated_path(rel_path.replace("/", "\\"))
+            yield _ValidatedNodeTreeMember(
+                str(operation.op_id),
+                rel_path,
+                target_keys.get(key, key),
+                False if prior else operation.kind is OperationKind.MKDIR,
+            )
 
     return _build_validated_node_tree(
         tree_kind=NodeTreeKind.PLAN,
         scope_identity=scope_identity,
-        members=(member(operation) for operation in cancelable(operations, checkpoint)),
+        members=members(),
     )
 
 

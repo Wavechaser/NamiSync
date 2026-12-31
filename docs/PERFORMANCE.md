@@ -525,6 +525,22 @@ bytes on first plans and 8,000,000 on repeats in every pair.
 | Peak commit MiB | 272.65 (272.10–273.89) | 265.07 (264.58–266.01) |
 | Elapsed s | 26.60 (25.98–45.28) | 25.48 (25.21–42.28) |
 
+For [path keys](../evidence/EV-0081/o34b-checked.json), add identity
+assignment and Plan target key sharing to `7abfbffb`. First and repeat
+plans each retained 12,200,000 fewer bytes. Both variants passed the
+mixed comparison above, including independent destination refusals.
+
+| Medians (ranges) | Earlier | Shared keys |
+| --- | ---: | ---: |
+| First retained MiB | 148.21 | 136.57 |
+| Private MiB | 221.69 (221.52–222.67) | 207.98 (207.44–211.68) |
+| Peak commit MiB | 238.30 (238.17–238.49) | 226.47 (225.82–227.29) |
+| Elapsed s | 17.45 (16.70–21.77) | 16.80 (16.20–33.58) |
+| Repeat retained MiB | 169.68 | 158.05 |
+| Private MiB | 247.51 (247.49–249.20) | 234.95 (231.46–236.84) |
+| Peak commit MiB | 264.44 (263.94–264.95) | 258.75 (258.14–259.84) |
+| Elapsed s | 27.07 (26.73–51.37) | 26.95 (26.74–50.19) |
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

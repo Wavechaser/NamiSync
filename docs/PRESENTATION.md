@@ -976,8 +976,11 @@ peers are assigned before final nodes are built; consumed drafts are released
 before publication. Operation-tree rows compute their basename and filename
 sort key once. Equal display/key strings share that immutable object. Member
 rows reuse the parent's filename key while retaining their own action labels.
-Raw casefold values and original path spelling are unchanged, with no intern
-table or retained cache. Source nodes remain stable across display sorts.
+The target tree folds each operation's destination spelling and reuses an
+assignment's target key only on exact key equality. The temporary lookup
+lasts through member generation. Prior move paths keep their own keys.
+Raw casefold values and original path spelling are unchanged. No sharing
+lookup survives publication. Source nodes remain stable across display sorts.
 Real sorts produce
 compact source-position permutations and inverse ranks, preserving exact sibling
 comparison and subtree contiguity without cloning projection nodes or identity
