@@ -344,6 +344,100 @@ The corresponding Inventory views with evidence saved 672 or
 These small runs used 10-byte files. The trials do not establish release
 ordering under failure, memory limits or a latency improvement.
 
+### Further row memory trials — 2026-12-31
+
+At `ac15c737`, same host and interpreter as the [row study](#sync-and-inventory-row-memory--2026-12-31).
+Scratch variants in the probe process only. Each trial starts from the
+current product without O31–O34. Compare like inputs within each trial.
+The savings overlap. Times are single diagnostics on a shared host unless
+stated otherwise. No GUI, acceptance or change of scope. SHA-256 prefixes
+identify scratch producers, with shared sizing and substitution helpers
+`A3F4885E840B47D1`.
+
+**Scan lifetime** (`85B967110F0EB102`). Feed the planner typed synthetic
+file records under 100 native folders, using additive Sync and a fixed
+empty review world. After planning, substitute directory and warning
+tuples, the recall summary and positive file and unsupported path keys
+for each scan. Derive directory recall from retained directories. Compare
+whole projections and count the artifact and projection together once.
+
+| Input | Displayed rows | Retained MiB, current → trial |
+| --- | ---: | ---: |
+| 10,000 copies | 10,100 | 16.04 → 15.12 |
+| 10,000 no-ops | 10,100 | 21.13 → 18.02 |
+| 10,000 source files, 9,000 filtered | 1,100 | 5.60 → 1.60 |
+| 1,000 matching files and 9,000 extra target files | 1,010 | 6.05 → 1.84 |
+| 10,000 no-ops with recall, unsupported file and warning | 10,102 | 21.13 → 18.81 |
+
+Projections and recall keys matched, including a separate Plan fixture
+with prior move ancestry. The [workflow](WORKFLOWS.md) promises the exact
+scan objects after publication. Changing that requires an explicit
+decision covering service consumers and admission. The trial does not
+reduce the scans needed during planning.
+
+**Ordinary Inventory integrity** (`C89EAC503A2CFDDC`). Build the terminal
+desktop index from 100,000 synthetic typed Verify results, every fifth
+mismatched. Reference the workflow's ordered frozen items by row ID and
+render five fields per requested item. Keep path and membership checks.
+With the live requested-path set retired, workflow items plus desktop
+state fell from 678.63 to 494.63 bytes per result. Index construction
+took 0.422 → 0.117 s. All 391 windows matched. Two passes per variant
+averaged 0.054–0.056 → 0.078–0.081 ms per window. Both variants
+rejected changed scope and conflicting outcomes and distinguished two
+rows at one path after a gap. Live delivery, release races and restart
+were outside this isolated comparison.
+
+**Plan nodes and selection** (`C311FDEA6A3109D2`). On the 120,000 and
+240,000 node fixtures in `tools/performance/plan.py`, model moving eight
+less common fields into an optional record. A 312-byte node becomes 256
+bytes plus 96 when populated. With 16,672 and 136,672 populated records
+the estimated savings are only 4.88 and 0.30 MiB.
+
+Instead, during selection replacement reuse each immutable node whose
+selected count, selection state and exclusion reason all match. Unselect
+one independent copy. Exactly three nodes changed in each fixture. The
+projection step took 0.790 → 0.116 s and 1.518 → 0.174 s respectively.
+In separate traced calls peak new Python allocations on the smaller
+fixture fell from 56.11 to 20.40 MiB. Clearing selection changed 119,968
+nodes and took 0.853 → 0.820 s and 1.549 → 0.883 s. All four projections
+matched. The full selection calculation and desktop rebind still run.
+
+**Construction peak** (initial probe `F5F4C618D70B99B3`, then
+`D7DC5D929EB16659` with a final-release-only control).
+Run the [Inventory fixtures](#cold-inventory-projection-acceptance-method)
+in fresh processes. Measure process peak commit through projection return
+before correctness checks, including inputs. Release the path set after
+validation, each counter list after use, and the tree, counters and row
+lookup before final index validation. The 120,000 and 240,000 row peaks
+fell from 224.51 to 190.45 MiB and 306.21 to 269.54 MiB. Releasing all
+four owners only at the end reached 201.49 and 283.37 MiB. Inventory
+fixture checks and node signatures matched. A separate shared tree
+change released temporary indexes earlier but left Plan peaks at
+203.19 and 278.83 MiB against 201.94 and 271.37 MiB. Keep that change
+out of the Inventory estimate.
+
+**Saved Sync** (`622C0AC211CD4C1C`, `16EFC7577938614A`). Use
+`tools/performance/pause_probe.py` with seed 7, 30,001 synthetic copies,
+30,000 settled and linked Verify. Open one shared pause in fresh processes.
+Share equal assignment spellings and keys, operation paths, matching
+metadata and sizes, consecutive source serials and repeated singleton
+dependencies. An additional variant temporarily indexed assignment paths
+to reuse them in operations. Keep the saved frames and validation.
+
+| Measure | Current | Local sharing | With path index |
+| --- | ---: | ---: | ---: |
+| Plan bytes per operation | 1,252.1 | 854.1 | 775.1 |
+| Full open, private MiB on return | 156.57 | 144.44 | 142.73 |
+| Resume reconstruction, private MiB on return | 131.30 | 120.41 | 116.99 |
+| Full open, seconds | 2.535 | 2.534 | 2.518 |
+| Resume reconstruction, seconds | 2.025 | 2.043 | 2.160 |
+
+Both variants matched the original checkpoint, ordered items and incomplete
+History on both paths. No speedup established. Separately, 10,000 copies
+under 100 new folders decoded to identical operations with 100 singleton
+dependency tuples instead of 10,000. Both readers rejected a malformed
+dependency block and invalid intended link count.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated

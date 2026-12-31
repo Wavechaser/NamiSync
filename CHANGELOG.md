@@ -53,7 +53,10 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 Proposed [O31–O34](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) after
 [measuring open tasks](docs/PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
 The proposals release superseded Sync results, share equal evidence and
-plan facts, and derive file rollups on demand. No product changes.
+plan facts, and derive file rollups on demand.
+[Five further trials](docs/PERFORMANCE.md#further-row-memory-trials--2026-12-31)
+covered scan lifetime, integrity results, Plan nodes, construction peaks
+and saved Sync. No product changes.
 
 #### Scan FAT-family drives with missing root timestamps (2026-12-31)
 
