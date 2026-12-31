@@ -181,7 +181,29 @@ def step_script(body: str, paths: dict[str, object]) -> str:
     function layout() {
       const panel = find(".nami-work-panel");
       const rect = control("Send to Sync").getBoundingClientRect();
+      const cells = [...panel.querySelectorAll(".nami-comparison__status")];
+      const color = el => getComputedStyle(el).color;
+      const foreground = name => getComputedStyle(panel).getPropertyValue(name).trim();
+      const asRgb = value => {
+        const sample = document.createElement("span");
+        sample.style.color = value;
+        panel.append(sample);
+        const result = color(sample);
+        sample.remove();
+        return result;
+      };
+      const forced = matchMedia("(forced-colors: active)").matches;
+      const expected = {"only-a":"single", "only-b":"single", "case-differs":"difference"};
+      const styled = cells.length === 5 && cells.every(cell => {
+        const role = expected[cell.dataset.comparison];
+        const row = cell.parentElement;
+        const ink = forced || !role ? color(row) : asRgb(foreground("--comparison-" + role + "-foreground"));
+        const metadata = forced ? color(row) : asRgb(foreground("--color-neutral-foreground-tertiary"));
+        return color(cell) === ink && Number(getComputedStyle(cell).fontWeight) >= 600
+          && [...row.children].slice(2).every(item => color(item) === metadata);
+      });
       return {rows:rows(), status:find(".nami-comparison .nami-plan-review__status").textContent,
+        styled,
         send:rect.x > 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
         checkboxes:document.querySelectorAll('.nami-comparison input[type="checkbox"]').length,
         fits:panel.scrollWidth <= panel.clientWidth + 1, height:find(".nami-plan-review__list").clientHeight};

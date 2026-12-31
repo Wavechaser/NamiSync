@@ -55,6 +55,7 @@ SETUP_APP_SCENARIOS = (
     "reopen-comparison",
     "reopen-storage",
     "comparison-resubmit",
+    "comparison-status",
     "comparison-view",
     "comparison-search-retry",
     "comparison-handoff",

@@ -1987,9 +1987,11 @@ admission or a reviewed choice. No action starts Sync.
   Keep Send to Sync visible. Omit execution selection and checkboxes.
   Retry preserves a search typed, submitted or cleared while the view
   reopens. A fresh visit shows the last accepted query.
-- Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
-  a name differing only in case, or unreadable. It is a column because color
-  cannot carry it alone. Folder rows show a count ("3 differences").
+- Give Status the weight of Plan's Action column. Keep Same neutral,
+  Only in A and Only in B blue, and Unreadable red. Use yellow for
+  case or metadata differences, Type mismatch (file versus folder)
+  and nonzero difference counts on otherwise matching folders. Keep text for
+  each status and use Plan's subdued gray for sizes and timestamps.
   Report case and metadata drift together. Details shows each observed
   spelling, kind and available metadata. Unknown observations cannot
   establish that the other side is absent.

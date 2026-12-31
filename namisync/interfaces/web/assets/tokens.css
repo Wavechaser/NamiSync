@@ -240,6 +240,10 @@
   --intent-exception-background: var(--palette-yellow-light);
   --intent-exception-foreground: var(--palette-yellow-dark);
 
+  --comparison-single-foreground: var(--palette-blue-main);
+  --comparison-difference-foreground: var(--palette-yellow-main);
+  --comparison-unreadable-foreground: var(--palette-red-main);
+
   --lifecycle-neutral-foreground: var(--color-neutral-foreground-secondary);
   --lifecycle-active-foreground: var(--color-accent-fill);
   --lifecycle-completed-foreground: var(--palette-green-main);

@@ -103,6 +103,7 @@ def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_pat
         result = report[size]
         assert result["send"] and result["fits"] and result["height"] >= 72 and not result["checkboxes"], result
         assert any("Case and metadata differ" in row for row in result["rows"])
+        assert result["styled"], result
         assert "A recorded" in result["status"] and "B recorded" in result["status"]
     assert report["paths"] == {"immediate": True, "groups": [
         ["A", "Copy path", "Open in Explorer", "Properties"],

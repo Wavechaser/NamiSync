@@ -785,6 +785,9 @@ def test_sh_g_11_channel_mappings_use_theme_secondary_badges() -> None:
     assert automatic_dark["--color-neutral-foreground-tertiary"] == "#adadad"
 
     shared_aliases = {
+        "--comparison-single-foreground": "var(--palette-blue-main)",
+        "--comparison-difference-foreground": "var(--palette-yellow-main)",
+        "--comparison-unreadable-foreground": "var(--palette-red-main)",
         "--intent-additive-foreground": "var(--palette-blue-main)",
         "--intent-replacing-foreground": "var(--palette-yellow-main)",
         "--intent-removing-foreground": "var(--palette-red-main)",

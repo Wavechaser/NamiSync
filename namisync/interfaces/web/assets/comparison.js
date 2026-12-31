@@ -22,7 +22,7 @@ const STORAGE_COLUMNS = [
 const FILTERS = [["differences", "Differences"], ["only-a", "Only in A"], ["only-b", "Only in B"]];
 const STATUS = {
   same: "Same", differs: "Differs", "only-a": "Only in A", "only-b": "Only in B", case: "Case differs",
-  "case-differs": "Case and metadata differ", unreadable: "Unreadable", type: "File vs folder",
+  "case-differs": "Case and metadata differ", unreadable: "Unreadable", type: "Type mismatch",
 };
 const LARGE = "Over 120,000 entries. Choose a smaller folder to avoid the 150,000 limit.";
 const ADOPTION_MAINTENANCE = "Database maintenance is in progress. Review checksums again when it finishes.";
@@ -63,8 +63,13 @@ function fileName(node, row) {
 
 function decorateRow(node, row) {
   fileName(node, row);
-  for (const value of [status(row), size(row.a_size), size(row.b_size), modified(row.a_modified), modified(row.b_modified)]) {
-    const cell = element("div", "nami-file-row__cell", value);
+  const state = element("div", "nami-file-row__cell nami-comparison__status", status(row));
+  state.title = state.textContent;
+  // A matching folder can still report differences among its children.
+  state.dataset.comparison = row.status === "same" && row.differences ? "differs" : row.status;
+  node.append(state);
+  for (const value of [size(row.a_size), size(row.b_size), modified(row.a_modified), modified(row.b_modified)]) {
+    const cell = element("div", "nami-file-row__cell nami-comparison__metadata", value);
     cell.title = value;
     node.append(cell);
   }

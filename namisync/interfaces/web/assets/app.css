@@ -3112,6 +3112,28 @@ body {
     var(--nami-file-column-notes);
 }
 
+.nami-comparison__metadata {
+  color: var(--color-neutral-foreground-tertiary);
+}
+
+.nami-comparison__status {
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (forced-colors: none) {
+  .nami-comparison__status:is([data-comparison="only-a"], [data-comparison="only-b"]) {
+    color: var(--comparison-single-foreground);
+  }
+
+  .nami-comparison__status:is([data-comparison="differs"], [data-comparison="case"], [data-comparison="case-differs"], [data-comparison="type"]) {
+    color: var(--comparison-difference-foreground);
+  }
+
+  .nami-comparison__status[data-comparison="unreadable"] {
+    color: var(--comparison-unreadable-foreground);
+  }
+}
+
 .nami-comparison .nami-file-list__grid {
   --nami-file-column-filename: var(--comparison-column-name-default);
   --nami-file-column-status: var(--comparison-column-status-default);

@@ -982,6 +982,29 @@ function comparisonWindow(revision, anchor, names) {
     }))};
 }
 
+cases.set("comparison-status", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(),
+    initialSummary:{...comparing, session_state:"completed", session_released:true}});
+  installFakeDom();
+  const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
+  const states = ["same", "only-a", "only-b", "case", "case-differs", "differs", "type", "unreadable", "folder"];
+  const page = comparisonWindow(0, null, states);
+  for (const row of page.rows) row.status = row.node_id;
+  Object.assign(page.rows.at(-1), {is_container:true, status:"same", differences:3});
+  const panel = createBrowsePanel({
+    openComparisonView:async () => ({view_revision:0, sort_column:"filename", sort_direction:"ascending",
+      filters:[], search_query:"", differences:7, crumbs:[], total:states.length}),
+    getComparisonWindow:async () => page,
+  }, {expanded:false});
+  panel.element.querySelector(".nami-plan-review__list").clientHeight = 400;
+  panel.render(h.task, h.railViews.get(TASK_A));
+  await turns();
+  const cells = panel.element.querySelectorAll(".nami-comparison__status");
+  assert.deepEqual(cells.map(cell => cell.dataset.comparison), [...states.slice(0, -1), "differs"]);
+  assert.deepEqual(cells.map(cell => cell.textContent), ["Same", "Only in A", "Only in B", "Case differs",
+    "Case and metadata differ", "Differs", "Type mismatch", "Unreadable", "3 differences"]);
+});
+
 cases.set("comparison-view", async () => {
   const h = await loadScenario({snapshot:comparisonForm(),
     initialSummary:{...comparing, session_state:"completed", session_released:true}});
