@@ -25,7 +25,7 @@ The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 [O31–O37](#memory-per-sync-and-inventory-row) and
-[O38–O42](#browse-and-locations) are proposed for Segment O.
+[O38–O42](#browse-and-locations) are active in Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1207,7 +1207,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
-  the [sibling review](#m2-sibling-review). O31–O42 were proposed on 2026-12-31.
+  the [sibling review](#m2-sibling-review). O31–O42 were accepted on 2026-12-31.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1495,11 +1495,46 @@ finished both saved attempts after restart. Full-scale growth is inferred.
 Independent diff and integrated reviews passed. Interfaces and Workflows
 passed 7,459 tests and all 13 import contracts held.
 
+#### Row and navigation comparisons
+
+Accepted 2026-12-31 at `0aca9a97`. Each row below names its cases and
+preserved behavior. One commit per outcome except O34's three. Require
+equivalence and independent review at each step, then review together.
+Stop a row on lost equivalence or failed comparison. The standing stops
+and ledger apply. No format, admission, effect, release or audit change.
+The [comparison method](PERFORMANCE.md#row-and-navigation-method)
+owns the fixtures and statistics. Renew cold Inventory after O32 and O33.
+Run focused and affected departments, serial ordinary at close and installed
+Locations witnesses. No inherited fixes or changes to deferred work.
+
+- O35 changes the published scan contract for workflow and service callers.
+  Check Sync admission, models, recall and projection against runtime,
+  service, Plan fixtures, workflow limits, projection and desktop tests.
+  Challenge loss of non-operation recall or prior folders after publication.
+- O36 and O34 use Plan projection, tree, review and selection tests including
+  scale. O34 also covers planner, assignment, execution and queued inputs.
+  Check reuse against a fresh rebuild and independent destination validation.
+- O32 owns repository snapshot reads and their database, integrity and
+  Inventory consumers. O33 owns Inventory projection and window rollups.
+  Check raw evidence, malformed inputs, projection, view and cold fixtures.
+- O31 owns desktop task drain and ordinary integrity results. Retain live
+  maps after release. Test execution, checks and recovery across gaps and
+  conflicting delivery. O37 owns queued decoding and its saved-work and
+  History tests. Challenge accidental merging of distinct evidence.
+- O38 and O39 cover scanner walk, Storage workflow and desktop review
+  with their Storage tests. Check parent order against enumeration and
+  identities against live replacement. O40 and O42 cover comparison
+  workflow, review, tree, recording and adoption tests. Check exact facts
+  and permutations separately from status. O41 covers Locations rendering,
+  application and installed tests. Challenge stale shells after replacement.
+  Subject owners are WORKFLOWS, SCANNER, PLANNER, DATABASE, PRESENTATION
+  and INTERFACES as applicable.
+
 #### Memory per Sync and Inventory row
 
 Each row can ship on its own on the current desktop and workflows,
 except that O37 follows O31 and O34.
-The suggested order is O35, O36, O32, O31, O33, O34, O37, by what the
+The delivery order is O35, O36, O32, O31, O33, O34, O37, by what the
 [row review](PERFORMANCE.md#row-memory-review--2026-12-31) and its
 [follow-up](PERFORMANCE.md#row-memory-follow-up--2026-12-31) measured. Compare
 each change separately on matched inputs from the [row study](PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
@@ -1515,7 +1550,7 @@ Keep background Plan views and the current Plan row layout. Dropping a
 view means rebuilding it on return, and [sparse rows](PERFORMANCE.md#further-row-memory-trials--2026-12-31)
 saved little.
 
-- **M2-O31 Share equal live results** (proposed).
+- **M2-O31 Share equal live results** (active, accepted 2026-12-31).
   Most files in a run end with the same compact result, but the desktop
   keeps a separate copy for each. Keep one copy of each distinct result
   for Sync operations, automatic Verify and ordinary Inventory checks,
@@ -1524,18 +1559,15 @@ saved little.
   Compare windows and details with and without automatic Verify, through
   pause, recovery, a failed start or handoff, failures, gaps, repeated
   release and a later ordinary Verify. Missing results stay unknown.
-  Optionally, also release the live Sync results once the matching
-  [retained execution review](PRESENTATION.md#retained-execution-review-and-evidence-classification)
-  is installed. That saved only 41–65 more bytes per row, so drop it if
-  the ordering adds risk.
-- **M2-O32 Share equal Inventory evidence** (proposed).
+  Keep the live maps through terminal capture to preserve release ordering.
+- **M2-O32 Share equal Inventory evidence** (active, accepted 2026-12-31).
   In ledger reads, share identical immutable observed and attested stats
   after validating both in full. Reuse repeated scalar values within a
   bounded read-local scope. Preserve raw snapshots for review and integrity.
   Compare fresh, baselined, verified and partly changed inventories,
   including metadata-only differences, missing identities, mismatches,
   invalidations and malformed inputs. Check windows and exact details.
-- **M2-O33 Derive Inventory file rollups on demand** (proposed).
+- **M2-O33 Derive Inventory file rollups on demand** (active, accepted 2026-12-31).
   Keep complete folder aggregates. Derive a leaf file's rollup from its
   published snapshot when requested by a review window, without I/O or
   revisiting other rows. Use the same counting rules for both. Compare
@@ -1547,7 +1579,7 @@ saved little.
   parent. Release the path set, totals, tree and row lookup once used, and
   compare the final indexes in place instead of building second copies.
   Keep every validation check.
-- **M2-O34 Share repeated facts in Sync plans** (proposed).
+- **M2-O34 Share repeated facts in Sync plans** (active, accepted 2026-12-31).
   Commit and measure three changes separately. Reuse immutable stats from
   the same observation, then equal path keys across identity assignments
   and Plan projection, then identical single-parent dependencies. The last
@@ -1557,7 +1589,7 @@ saved little.
   recasing, blocked groups, nonidentity assignments and long Unicode
   paths. Check execution and saved-plan round trips without changing the
   decoder's contract. A reopened plan does not keep this saving until O37.
-- **M2-O35 Release scan file records after planning** (proposed).
+- **M2-O35 Release scan file records after planning** (active, accepted 2026-12-31).
   A published plan keeps both full scans. After planning, their file
   records serve only to mark and count cloud-only files. Keep those facts,
   the folders and the warnings, and release the rest. Planning still needs
@@ -1567,7 +1599,7 @@ saved little.
   projections and selection changes for copies, no-ops, filtered files,
   extra target files, cloud-only and unsupported files, warnings and
   earlier moves. Check execution, Plan again and reopened tasks.
-- **M2-O36 Reuse unchanged Plan rows on selection** (proposed).
+- **M2-O36 Reuse unchanged Plan rows on selection** (active, accepted 2026-12-31).
   Every selection change copies all Plan rows, so one tick peaks above
   opening the Plan. Keep each row whose selected count, state and
   exclusion reason all match, and share the existing row index instead of
@@ -1577,7 +1609,7 @@ saved little.
   highlighted rows, dependencies, moves, filters, clear and select all.
   Measure elapsed time and traced peak for the full command. Clear and
   select all can change most rows. Check that disabled rows stay disabled.
-- **M2-O37 Share repeated facts when reopening a saved Sync** (proposed).
+- **M2-O37 Share repeated facts when reopening a saved Sync** (active, accepted 2026-12-31).
   A reopened pause holds about half as much again as the same pause
   before closing. After validating each record, reuse equal paths, keys, stats
   and dependencies within the plan. Reuse plan ids and paths in settled
@@ -1591,7 +1623,7 @@ saved little.
 
 #### Browse and Locations
 
-O38–O42 are independent proposals in suggested priority order. Use the
+O38–O42 can ship independently. Use the
 [Browse and Locations trials](PERFORMANCE.md#browse-and-locations--2026-12-31)
 to choose matched comparisons. Keep the existing population limits, wire
 replies and review authority. Compare memory across all owners of a result,
@@ -1599,7 +1631,7 @@ counting shared objects once, and report process peak and elapsed time
 separately. Leave idle polling, WebView2 memory policy and the task rail
 unchanged.
 
-- **M2-O38 Find Storage children without searching the whole drive** (proposed).
+- **M2-O38 Find Storage children without searching the whole drive** (active, accepted 2026-12-31).
   The scanner appends siblings together in ascending parent index order.
   Make that ordering explicit and use one workflow lookup for the child
   range in both focused listings and the icicle. Keep the root separate
@@ -1607,7 +1639,7 @@ unchanged.
   charts for deep, empty, wide, skipped and partial folders, including
   ties, remainders and zoom. Require faster navigation on a large census.
   Time live reads separately and preserve their checks and failure states.
-- **M2-O39 Share Storage folder names and volume identity** (proposed).
+- **M2-O39 Share Storage folder names and volume identity** (active, accepted 2026-12-31).
   Keep the full file index per identified folder and the volume serial
   once per walk. Preserve volume and folder checks on traversal and live
   reads, repeated-directory detection and behavior without stable ids.
@@ -1616,7 +1648,7 @@ unchanged.
   replacement, cloud exclusions, hard links and partial coverage.
   Require lower retained memory on a large drive and check peak memory
   on a tree with distinct names.
-- **M2-O40 Share equal comparison facts** (proposed).
+- **M2-O40 Share equal comparison facts** (active, accepted 2026-12-31).
   Share identical immutable sides in unrecorded comparisons and identical
   path spellings across sides. When recording, reuse the scan stat only
   after full ledger readback and exact equality. Keep each side's recorded
@@ -1625,14 +1657,14 @@ unchanged.
   results, details, adoption previews and outcomes for case differences,
   metadata changes within timestamp tolerance, unreadable entries, stale
   records and conflicting checksums.
-- **M2-O41 Update only changed Locations rows** (proposed).
+- **M2-O41 Update only changed Locations rows** (active, accepted 2026-12-31).
   Skip unchanged cell rendering as counts arrive. Keep progressive reads,
   selected-location priority and ledger replacement checks. Compare a
   full page through selection, refresh, paging, failed counts and replacement.
   Check keyboard focus, accessible text and shell targets, including a
   reused location id with a new shell id. Require fewer row updates and
   lower renderer CPU during loading with the same reads and visible states.
-- **M2-O42 Reuse the default comparison order** (proposed).
+- **M2-O42 Reuse the default comparison order** (active, accepted 2026-12-31).
   Use the workflow tree's sibling order for ascending filename order,
   including a return from another sort. Keep structure and permutation
   validation and all other sorts. Require faster opening on the

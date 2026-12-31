@@ -21,7 +21,7 @@ kept or promoted under the
 ## Segment O comparisons
 
 Use the Windows x64 [reference machine](#reference-profile-and-collection)
-and project interpreter with local F: fixtures, without WebView2. O6
+and project interpreter with local F: fixtures, without WebView2 except O41. O6
 uses the ordinary suite and temporary volumes specified below. For the
 O1–O3 and O7 product timings compare
 the preceding product (A) and candidate (B) in six fresh processes per
@@ -235,6 +235,53 @@ used SQLite 3.53.4. Durations are ms per call, median (range).
 All reads matched. Separate construction counts over 21 opens per role
 fell from 42 to one. Preflight and live admission still check each
 candidate. No inference about populated page reads or release limits.
+
+### Row and navigation method
+
+O31–O42 use local Tier 2 comparisons on the Windows x64 reference machine
+with the project interpreter, F: fixtures and shared-host noise. Use the
+preceding product and only the row's change. Compare equivalent results
+separately. Record runtime, sources, producer, fixture, samples and a
+separate validator. Recollect when those dependencies change. These are
+workload comparisons, with no new release limits or whole-host bounds.
+
+For [O31–O37](M2_PLAN.md#memory-per-sync-and-inventory-row), O39 and
+O40 require less retained memory. Count reachable Python objects once across owners by
+identity after collection, using `sys.getsizeof` without classes, code,
+enum members or external runtime internals. Classify populated and absent
+fields and mappings in the record. Compare one fresh pair for a
+deterministic synthetic graph with fixed fields, keys, construction
+order and hash seed. For live registries, peaks, timing and CPU require
+the lower median of
+three fresh processes each in ABBAAB order, reporting ranges. This
+does not estimate tails or a speedup on other machines. Private bytes,
+construction peak and elapsed time are separate diagnostics unless named
+as criteria below or in the [Browse rows](M2_PLAN.md#browse-and-locations).
+
+- Use the [row study](#sync-and-inventory-row-memory--2026-12-31)
+  with 100,000 files. For O35 and each O34 change use first and repeat
+  plans (every 200th target file differs in size). Require a saving on
+  first plans and also repeats except for dependencies without parents.
+  O36 measures the full command on the first plan, deselect and reselect
+  one file, clear and select all, including traced peaks and retained
+  size after the first change. O31 compares executed Sync with automatic
+  Verify and ordinary Inventory checks. O32 and O33 compare Inventory
+  without and with checksums. O33 also requires lower process peak
+  commit through projection return on each cold fixture and times
+  repeated 256-row reads. O37 uses the
+  [pause fixture](#further-row-memory-trials--2026-12-31) at 100,000
+  operations with 99,999 settled for saved execution, counting the
+  decoded plan and resume state together. Report open and resume separately.
+- O38 times child positions plus chart layout for the root, ten widest
+  parents, middle and last of 805,001 folders (1,000 parents, ten with
+  1,200 children each, the rest 800). Time live reads separately.
+  O39 compares census retention with the same topology, child names
+  numbered from zero per parent, and checks peak with unique full
+  position numbers instead. Use the [Browse fixtures](#browse-and-locations--2026-12-31)
+  for O40's snapshot and review after returning to filename order, and
+  O42's opening time on the mixed tree. O41 compares updates and renderer
+  CPU opening the same 32 locations from History, with identical navigation,
+  reads and settle intervals.
 
 ## Segment O design diagnostics
 
