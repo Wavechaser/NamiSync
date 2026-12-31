@@ -231,15 +231,9 @@ const findingText = (found) => found === null ? "Not checked" : found.state === 
 const databasesInUse = (verb) => "The databases are in use by other NamiSync work: an unfinished task, or another window or "
   + `command. Let it finish or cancel it, then ${verb} again.`;
 
-function checkOutcome({ state, unsound }) {
+function checkOutcome({ state }) {
   if (state === "in-use") return { tone: "refused", text: `Not checked. ${databasesInUse("check")}` };
-  if (state === "unconfirmed") {
-    return { tone: "refused", text: "The check could not be confirmed. Select Check databases again." };
-  }
-  if (unsound.length === 0) return { tone: "done", text: "Both databases passed." };
-  const names = unsound.map((role) => NAMES[role]).join(" and ");
-  return { tone: "attention",
-    text: `${capital(names)} need${unsound.length === 1 ? "s" : ""} attention. See Databases below.` };
+  return { tone: "refused", text: "The check could not be confirmed. Select Check databases again." };
 }
 
 function backupOutcome({ state, reason, guidance, backed_up: backedUp, removed, not_removed: notRemoved, unlisted }) {
@@ -323,7 +317,8 @@ function pruneOutcome(value) {
   const { state, reason, direction, history, stage_one: one, stage_two: two } = value;
   if (state === "nothing") return { tone: "done", text: "Nothing to prune or compact." };
   if (state === "unconfirmed") {
-    return { tone: "refused", text: "Prune could not be confirmed. Select Prune again to review what remains." };
+    const automatic = value.enable ? " Could not confirm automatic pruning. Select Refresh." : "";
+    return { tone: "refused", text: "Prune could not be confirmed. Select Prune again to review what remains." + automatic };
   }
   if (state === "review-failed" || state === "refused") {
     const text = {
@@ -348,7 +343,11 @@ function pruneOutcome(value) {
   if (value.compacted) lines.push("History was compacted.");
   else if (value.compact_failed) lines.push("History could not be compacted.");
   if (state === "stopped" && !value.compacted) lines.push(reviewAgain);
-  const attention = state === "stopped" || value.compact_failed || (history && history !== "recorded");
+  const off = value.enable && !value.enabled && (value.settings_failed || state === "done");
+  if (off) lines.push(value.settings_failed
+    ? "Automatic pruning could not be turned on. NamiSync could not save settings.json."
+    : "Automatic pruning is off. Check the saved days and try again.");
+  const attention = off || state === "stopped" || value.compact_failed || (history && history !== "recorded");
   return { tone: attention ? "attention" : "done", text: lines.join(" ") };
 }
 
@@ -463,6 +462,7 @@ export function createDataPage(createCommands, confirmations) {
     // gone by then, the next usable control.
     returnFocus: () => {
       if (kind === "prune" && review.enable) return view.automatic;
+      if (kind === "prune" && model.settings) return view.settingsPrune;
       if (kind === "prune" || kind === "forget" || kind === "purge") return usable(view[kind]) ? view[kind] : focusTarget();
       const key = kind.startsWith("restore-")
         ? restoreKey(kind.slice("restore-".length), review.name) : review.deletion;
@@ -487,7 +487,6 @@ export function createDataPage(createCommands, confirmations) {
       commands.search(query);
     });
     search.field.title = "Search recorded paths and volumes. Use path:, volume: or vol: to narrow your search.";
-    header.append(heading, search.element, refresh);
     const notice = element("div", "nami-data__notice");
     notice.setAttribute("role", "status");
 
@@ -550,7 +549,14 @@ export function createDataPage(createCommands, confirmations) {
       return value;
     });
     backup.title = `Keeps the newest ${BACKUPS_KEPT} backups of each and removes older ones, except archives and backups kept by updates`;
-    filesHeader.append(element("h3", "", "Databases"), check, backup);
+    const settingsHeader = element("div", "nami-history__header");
+    const title = element("h2", "", "Database");
+    title.id = "database-heading";
+    const settingsRefresh = iconButton("arrow-clockwise", "Refresh");
+    settingsRefresh.addEventListener("click", () => commands.refresh());
+    settingsHeader.append(title, settingsRefresh);
+    const settingsNotice = element("div", "nami-data__notice");
+    settingsNotice.setAttribute("role", "status");
     const retention = element("div", "nami-data__retention");
     const dayFields = new Map();
     for (const [key, label] of [["all_details_days", "Keep all details for"], ["changes_days", "Keep changes for"]]) {
@@ -581,10 +587,15 @@ export function createDataPage(createCommands, confirmations) {
     }
     const prune = button("Prune…");
     prune.dataset.action = "prune";
+    prune.addEventListener("click", () => { void commands.prune(); });
+    filesHeader.append(prune, check, backup);
+    header.append(heading, search.element, filesHeader, refresh);
+    const settingsPrune = button("Prune…");
+    settingsPrune.dataset.action = "prune";
     // Blur can save and reveal another window's edit between press and release.
     let pressed;
-    prune.addEventListener("pointerdown", () => { pressed = model.retention.draft; });
-    prune.addEventListener("click", (event) => {
+    settingsPrune.addEventListener("pointerdown", () => { pressed = model.retention.draft; });
+    settingsPrune.addEventListener("click", (event) => {
       if (!event.detail || pressed === model.retention.draft) void commands.prune();
       pressed = null;
     });
@@ -610,7 +621,7 @@ export function createDataPage(createCommands, confirmations) {
     toggle.append(automatic, element("span", "", "Prune automatically"));
     const pruneStatus = element("span", "nami-field__hint");
     pruneStatus.setAttribute("role", "status");
-    retention.append(prune, dayStatus, toggle, pruneStatus);
+    retention.append(settingsPrune, dayStatus, toggle, pruneStatus);
     const filesMessage = element("p", "nami-data__files-message");
     filesMessage.setAttribute("role", "status");
     const groups = element("div", "nami-data__file-groups");
@@ -618,11 +629,10 @@ export function createDataPage(createCommands, confirmations) {
       const group = element("div", "nami-data__database");
       const listing = element("div", "nami-data__listing");
       group.append(listing);
-      if (role === "history") group.append(retention);
       groups.append(group);
       return { role, listing };
     });
-    files.append(filesHeader, filesMessage, groups);
+    files.append(filesMessage, groups);
 
     const locationsPane = element("div", "nami-data__locations");
     locationsPane.append(list, card, pager);
@@ -631,6 +641,7 @@ export function createDataPage(createCommands, confirmations) {
       root, heading, search, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
       place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, columns, fileActions: new Map(),
       details: new Map(), dayFields, prune, dayStatus, automatic, pruneStatus,
+      filesHeader, settingsHeader, retention, settingsPrune, settingsNotice,
     };
   }
 
@@ -697,6 +708,11 @@ export function createDataPage(createCommands, confirmations) {
 
   let firstShown = null;
   function paint() {
+    if (model.settings) {
+      paintNotice(view.settingsNotice);
+      paintDatabaseActions();
+      return;
+    }
     const focused = document.activeElement;
     const held = focused !== null && focused !== undefined && view.root.contains(focused);
     renderText(view.heading, model.database ? "Database" : "Locations");
@@ -707,31 +723,32 @@ export function createDataPage(createCommands, confirmations) {
       view.search.clear.hidden = model.list.query === "";
     }
     view.files.hidden = !model.database;
-    paintNotice();
+    view.filesHeader.hidden = !model.database;
+    paintNotice(view.notice);
     paintList();
     paintLocation();
     paintFiles();
     if (held && !usable(document.activeElement)) focusTarget().focus();
   }
 
-  function paintNotice() {
+  function paintNotice(notice) {
     const statement = model.action !== null ? { tone: "running", text: actionText(model.action) }
       : model.outcome !== null ? outcomeStatement(model.outcome) : null;
     const guidance = statement?.guidance ?? [];
     // Rewritten only as it changes, so it is announced once and a command in it
     // stays selected.
-    const key = JSON.stringify([statement?.text ?? "", guidance]);
+    const key = JSON.stringify([model.settings, statement?.text ?? "", guidance]);
     if (key !== shownNotice) {
       shownNotice = key;
       const line = element("p");
       renderFilesystemText(line, statement?.text ?? "");
-      view.notice.replaceChildren(...(statement === null ? [] : [line, ...guidanceLines(guidance)]));
-      view.notice.scrollTop = 0;
+      notice.replaceChildren(...(statement === null ? [] : [line, ...guidanceLines(guidance)]));
+      notice.scrollTop = 0;
     }
-    view.notice.dataset.command = String(guidance.some(({ command }) => command));
-    view.notice.hidden = statement === null;
-    if (statement === null) delete view.notice.dataset.tone;
-    else view.notice.dataset.tone = statement.tone;
+    notice.dataset.command = String(guidance.some(({ command }) => command));
+    notice.hidden = statement === null;
+    if (statement === null) delete notice.dataset.tone;
+    else notice.dataset.tone = statement.tone;
   }
 
   let shownNotice = null;
@@ -819,8 +836,10 @@ export function createDataPage(createCommands, confirmations) {
 
   function paintFiles() {
     const { state, databases, delayed } = model.leftovers;
-    const message = state === "failed" ? "The backups could not be listed. Select Refresh to try again."
+    const listing = state === "failed" ? "The backups could not be listed. Select Refresh to try again."
       : state === "listed" ? "" : delayed ? "Still looking for backups…" : "Looking for backups…";
+    const issue = model.retention.message;
+    const message = [listing, issue && `Prune is unavailable. ${issue}`].filter(Boolean).join(" ");
     updateText(view.filesMessage, message);
     view.filesMessage.hidden = message === "";
     // Rebuilt only when a listing or a check replaces it, so counts arriving
@@ -875,9 +894,12 @@ export function createDataPage(createCommands, confirmations) {
       error.hidden = !errors[key];
     }
     updateText(view.dayStatus, saving ? "Saving…" : message);
-    view.prune.disabled = !draft || !!Object.keys(errors).length || (action !== null && action.kind !== "prune");
-    view.prune.ariaDisabled = action?.kind === "prune" ? "true" : null;
-    view.prune.title = Object.values(errors)[0] ?? "";
+    const blocked = !draft || (action !== null && action.kind !== "prune");
+    view.settingsPrune.disabled = blocked || !!Object.keys(errors).length;
+    view.settingsPrune.title = Object.values(errors)[0] ?? "";
+    view.prune.disabled = blocked || saving || !!message;
+    view.prune.title = message || "Prune History using the limits in Settings";
+    view.prune.ariaDisabled = view.settingsPrune.ariaDisabled = action?.kind === "prune" ? "true" : null;
     const running = action?.kind === "restore" ? restoreKey(action.role, action.name) : action?.token ?? action?.kind;
     for (const [key, value] of [["check", view.check], ["backup", view.backup], ...view.fileActions]) {
       value.disabled = action !== null && running !== key;
@@ -899,10 +921,12 @@ export function createDataPage(createCommands, confirmations) {
       return value;
     };
     const head = element("div", "nami-card nami-data__database-head");
-    head.append(element("h4", "", TITLES[role]));
-    if (database?.current) head.append(...currentDatabaseFacts(database.current).map(text => line(text)));
-    head.append(line(findingText(found), "nami-data__finding"));
-    group.replaceChildren(head, ...guidanceLines(found?.guidance ?? []));
+    head.append(element("h3", "", TITLES[role]));
+    if (database?.current) head.append(...currentDatabaseFacts(database.current).map(text => line(text, "nami-data__metadata")));
+    const finding = line(findingText(found), "nami-data__finding");
+    finding.setAttribute("role", "status");
+    head.append(finding, ...guidanceLines(found?.guidance ?? []));
+    group.replaceChildren(head);
     delete group.dataset.state;
     if (found !== null && found.state !== "restored") group.dataset.state = found.state === "ok" ? "ok" : "attention";
     const open = view.details.get(role)?.details.open === true;
@@ -932,7 +956,7 @@ export function createDataPage(createCommands, confirmations) {
         }));
     }
     view.details.set(role, { details, summary });
-    group.append(details);
+    head.append(details);
   }
 
   function backupRow(role, file) {
@@ -980,8 +1004,12 @@ export function createDataPage(createCommands, confirmations) {
       }
       return view.root;
     },
-    enter() {
-      view?.search.cancelTimer();
+    enter(settingsView) {
+      if (view === null) build();
+      if (settingsView && !view.retention.parentNode) {
+        settingsView.querySelector("#database-settings").append(view.settingsHeader, view.retention, view.settingsNotice);
+      }
+      view.search.cancelTimer();
       commands.enter();
     },
   });

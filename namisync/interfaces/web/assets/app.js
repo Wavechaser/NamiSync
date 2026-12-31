@@ -416,6 +416,7 @@ function showSettings() {
   if (nav.location.page === "settings") return;
   nav.go({ page: "settings" });
   renderTasks();
+  dataPage.enter(settingsView);
   void setupDefaults.open();
   void notifications.open();
 }

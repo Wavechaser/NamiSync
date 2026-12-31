@@ -1453,6 +1453,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### History
 
+<a id="bug-0544"></a>
+
+- MINOR - FIXED (2027-01-01). Automatic pruning feedback loss. Leaving
+  before the reply could hide a failure to enable automatic pruning.
+  The removal counts remained visible, but reading the retention
+  fields on return cleared the separate warning. The Data view now keeps
+  both parts of the outcome together on the originating page. The automatic
+  pruning probe switches pages before the reply and checks both messages
+  on return, alongside refusal and manual pruning cases.
+
 <a id="bug-0497"></a>
 
 - MINOR - FIXED (2026-12-28). History capacity refusal retention. Open in

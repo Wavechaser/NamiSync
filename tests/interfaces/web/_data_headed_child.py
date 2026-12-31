@@ -51,8 +51,9 @@ function focusedRow(index) {
 }
 const cells = (row) => [...row.children].map((cell) => cell.textContent);
 const library = () => rows().find((row) => row.children[0].textContent === paths.library) ?? null;
-const action = (kind) => page().querySelector(`[data-action="${kind}"]`);
-const notice = () => text(page().querySelector(".nami-data__notice"));
+const dataSurface = () => page() ?? document.querySelector("#database-settings");
+const action = (kind) => dataSurface().querySelector(`[data-action="${kind}"]`);
+const notice = () => text(dataSurface().querySelector(".nami-data__notice"));
 const settled = () => rows().length > 0 && rows().every((row) => !row.textContent.includes("…"));
 const counts = () => Object.fromEntries([...page().querySelectorAll(".nami-data__counts > div")]
   .map((pair) => [pair.children[0].textContent, pair.children[1].textContent]));
@@ -169,6 +170,11 @@ async function openDatabase() {
   choose("database");
   await until(() => backups()[0]?.length > 0, "the backups");
   if (shown(action("purge"))) throw new Error("Location controls on Database");
+  const header = page().querySelector(".nami-history__header");
+  if (!["prune", "check", "backup"].every(kind => header.contains(action(kind)))
+      || page().querySelector(".nami-data__retention") || page().querySelectorAll('[data-action="prune"]').length !== 1
+      || !groups().every(group => group.querySelector(".nami-data__database-head details")))
+    throw new Error("Database actions and live details");
   return {in_view: inView(page().querySelector(".nami-data__files"))
     && inView(action("check")) && inView(action("backup"))};
 }
@@ -239,21 +245,10 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {...await openDatabase(), files: databases()};
 """, "data-default"),
     ("checked", r"""
-  const field = groups()[1].querySelector("input[name=changes_days]");
-  await until(() => field.value === "365", "saved days");
-  let blurs = 0;
-  field.addEventListener("blur", () => blurs++, {once: true});
   action("check").click();
   const running = notice().startsWith("Checking");
-  field.focus();
-  field.value = "100";
-  field.dispatchEvent(new Event("input", {bubbles: true}));
-  await until(() => notice() === "Both databases passed.", "the check's result");
-  const kept = document.activeElement === field && field.value === "100" && !blurs;
-  field.value = "365";
-  field.dispatchEvent(new Event("input", {bubbles: true}));
-  field.blur();
-  return {notice: notice(), databases: databases(), typing: running && kept};
+  await until(() => databases().every(parts => parts[0]?.includes("Passed check")), "the check's result");
+  return {notice: notice(), databases: databases(), running};
 """, "data-checked"),
     ("backed_up", r"""
   action("backup").click();
@@ -409,7 +404,18 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return before;
 """, "data-minimum"),
     ("prune_asked", r"""
-  const fields = [...groups()[1].querySelectorAll(".nami-data__retention input[name]")];
+  await until(() => !action("prune").disabled, "Database prune");
+  action("prune").click();
+  await until(() => dialog("prune").open, "manual prune review");
+  dialog("prune").querySelector("[data-cancel-execution]").click();
+  await until(() => !dialog("prune").open, "cancel manual prune");
+  document.querySelector(".nami-task-rail__settings").click();
+  const settings = document.querySelector("#database-settings");
+  const fields = [...settings.querySelectorAll(".nami-data__retention input[name]")];
+  await until(() => fields[1]?.value === "365", "saved days");
+  settings.scrollIntoView({block: "center"});
+  if (settings.querySelectorAll('[data-action="prune"]').length !== 1 || !inView(action("prune")))
+    throw new Error("Settings prune");
   const initial = fields.map(field => field.value);
   const edit = value => {
     fields[0].value = value;
@@ -434,7 +440,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => notice().startsWith("Removed") && !dialog("prune").open, "the prune outcome");
   const result = notice();
   const toggle = action("auto-prune");
-  const retention = groups()[1].querySelector(".nami-data__retention");
+  const retention = dataSurface().querySelector(".nami-data__retention");
   await until(() => toggle.checked && retention.innerText.includes("Last pruned"), "automatic pruning on");
   const last = retention.innerText;
   const field = retention.querySelector("input[name=all_details_days]");
@@ -443,6 +449,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   field.dispatchEvent(new Event("input", {bubbles: true}));
   field.blur();
   await until(() => !toggle.checked && retention.innerText.includes("shorter period"), "renewed consent");
+  document.querySelector(".nami-task-rail__history").click();
   return {notice: result, last, off: !toggle.checked, run: (await historyRuns("Prune"))[0]};
 """, None),
 )

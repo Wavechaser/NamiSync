@@ -28,7 +28,7 @@ const modules = await assetModules(process.argv[2], {
       call("list")(after, ...(instance !== null ? [instance] : []), delay, ...(query ? [query] : []));
     export const readLocationCounts = call("counts");
     export const MAX_KEEP_DAYS = 18250;
-    export const readPruneDays = async () => ({ all_details_days: 30, changes_days: 365 });
+    export const readPruneDays = async () => globalThis.dataProbe.days ?? { all_details_days: 30, changes_days: 365 };
     export const readPruneStatus = async () => globalThis.dataProbe.status ?? {auto_prune: false};
     export const onTaskSettled = callback => { globalThis.dataProbe.settled = callback; };
     export const savePruneDays = call("save");
@@ -136,14 +136,15 @@ function dataApp() {
     render: (value, statusOnly) => { model = value; render(value, statusOnly); },
   }), confirmations);
   let root = null;
+  const settings = document.createElement("section");
   const view = {
     nav, dialogs, restored,
     get model() { return model; },
     get root() { return root; },
     async enter(destination = "locations") {
       nav.go({ page: destination });
-      root = page.element;
-      page.enter();
+      root = destination === "settings" ? settings : page.element;
+      page.enter(destination === "settings" ? {querySelector: () => settings} : null);
       await flush();
     },
     leave: () => nav.go({ page: "task" }),
@@ -179,7 +180,10 @@ function dataApp() {
         ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ")
           || item.children[0]?.textContent || item.textContent)
         : value.tagName === "DETAILS" ? { details: value.children.map(words) } : value.textContent;
-      return [byClass(head, "nami-data__finding").textContent, ...rest.map(words)];
+      const finding = byClass(head, "nami-data__finding");
+      const parts = head.children.slice(head.children.indexOf(finding));
+      const details = parts.at(-1).tagName === "DETAILS" ? [parts.pop()] : [];
+      return [...parts, ...rest, ...details].map(words);
     },
     details: (role = "ledger") => walk(byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1])
       .find(({ tagName }) => tagName === "DETAILS"),
@@ -212,6 +216,14 @@ async function backupsPage() {
   return view;
 }
 
+async function settingsPage() {
+  calls.length = 0;
+  const view = dataApp();
+  await view.enter("settings");
+  assert.deepEqual(sent(), [], "Settings lists neither backups nor locations");
+  return view;
+}
+
 // Reviews, confirms and answers a restore of the ledger's older backup.
 async function restoreOldest(view, reply) {
   view.restores()[1].click();
@@ -236,7 +248,7 @@ async function run(view, kind, review, reply) {
 }
 
 async function failedSave(early) {
-  const view = await backupsPage();
+  const view = await settingsPage();
   const [, changes] = walk(byClass(view.root, "nami-data__retention")).filter(e => e.tagName === "INPUT");
   changes.value = "3650";
   changes.dispatch("input");
@@ -802,6 +814,8 @@ const cases = {
   // the files an interrupted operation left.
   async typing() {
     const view = await backupsPage();
+    view.button("Check databases").click();
+    await view.enter("settings");
     const field = walk(byClass(view.root, "nami-data__retention")).find(e => e.tagName === "INPUT");
     // The fake DOM doesn't fire blur on removal. Catch the removal itself,
     // including moves followed by focus restoration in the same repaint.
@@ -813,7 +827,6 @@ const cases = {
         return original.apply(this, args);
       };
     }
-    view.button("Check databases").click();
     field.focus();
     field.value = "3";
     field.dispatch("input");
@@ -827,7 +840,7 @@ const cases = {
   async early_failure() { await failedSave(true); },
   async late_failure() { await failedSave(false); },
   async other_window() {
-    const view = await backupsPage();
+    const view = await settingsPage();
     const [all, changes] = walk(byClass(view.root, "nami-data__retention")).filter(e => e.tagName === "INPUT");
     all.value = "20";
     all.dispatch("input");
@@ -881,7 +894,7 @@ const cases = {
     assert.match(view.root.textContent, /other limit changed.*100 days.*in effect/);
   },
   async automatic() {
-    const view = await backupsPage();
+    const view = await settingsPage();
     const toggle = walk(view.root).find(e => e.dataset.action === "auto-prune");
     const field = walk(view.root).find(e => e.name === "all_details_days");
     const days = {all_details_days: 30, changes_days: 365};
@@ -902,9 +915,18 @@ const cases = {
       await answer("review prune", {state: "reviewed", review});
       view.dialogs.pop().onConfirm();
       await flush();
+      if (reply.settings_failed) {
+        await view.enter("database");
+        await answer("files", BACKUPS);
+        assert.equal(view.button("Prune…").ariaDisabled, "true");
+      }
       await answer("commit prune", {...review, state: "done", history: "recorded", enabled: false, ...reply});
       assert.equal(toggle.checked, false);
       if (reply.settings_failed) {
+        assert.equal(view.notice(), null);
+        assert.equal(view.button("Prune…").disabled, false);
+        await view.enter("settings");
+        assert.equal(view.notice()[0], "attention");
         assert.match(view.root.textContent, /could not be turned on.*settings.json/);
         assert.match(view.root.textContent, /Removed 2 file details/);
       }
@@ -958,8 +980,7 @@ const cases = {
     field.dispatch("keydown", { key: "Enter" });
     await answer("save", days);
     assert.doesNotMatch(view.root.textContent, /confirm the shorter period/);
-    await view.enter("database");
-    await answer("files", BACKUPS);
+    await view.enter("settings");
     assert.doesNotMatch(view.root.textContent, /confirm the shorter period/);
     dataProbe.status = {auto_prune: true};
     await dataProbe.settled();
@@ -972,12 +993,25 @@ const cases = {
     assert.equal(toggle.checked, false);
   },
   async prune() {
+    dataProbe.days = {state: "refused", direction: DIRECTION};
     const view = await backupsPage();
-    const groups = byClass(view.root, "nami-data__file-groups").children;
-    assert.ok(!byClass(groups[0], "nami-data__retention"), "the control belongs only to History");
-    assertSameNode(groups[1].children.at(-1), byClass(groups[1], "nami-data__retention"));
-    assert.ok(groups[1].children[0].contains(view.details("history")), "File details precedes the fields");
-    const fields = walk(byClass(groups[1], "nami-data__retention")).filter(e => e.tagName === "INPUT" && e.name);
+    assert.ok(view.button("Prune…").disabled);
+    assert.equal(view.looking(), "Prune is unavailable. " + DIRECTION);
+    dataProbe.days = null;
+    view.button("Refresh").click();
+    await answer("files", BACKUPS);
+    assert.equal(view.looking(), null);
+    const check = view.button("Check databases");
+    assert.ok(!byClass(view.root, "nami-data__retention"));
+    const buttons = () => walk(view.root).filter(e => e.dataset.action === "prune");
+    assert.equal(buttons().length, 1);
+    buttons()[0].click();
+    assert.deepEqual(sent(), [["review prune", {all_details_days: 30, changes_days: 365}]]);
+    await view.enter("settings");
+    await answer("review prune", {state: "reviewed", review: {token: TOKEN}});
+    assert.deepEqual(view.dialogs, [], "leaving Database drops its pending review");
+    assert.equal(buttons().length, 1);
+    const fields = walk(byClass(view.root, "nami-data__retention")).filter(e => e.tagName === "INPUT" && e.name);
     const [all, changes] = fields;
     const prune = view.button("Prune…");
     assert.deepEqual(fields.map(field => field.value), ["30", "365"]);
@@ -1023,7 +1057,7 @@ const cases = {
     dialog.onConfirm();
     dialog.onConfirm();
     assert.deepEqual(sent(), [["commit prune", TOKEN]]);
-    assert.equal(view.button("Check databases").disabled, true);
+    assert.equal(check.disabled, true);
     const result = {state: "done", stage_one: stage(2), stage_two: stage(1), compacted: true, history: "recorded"};
     await answer("commit prune", result);
     assert.match(view.notice()[1], /Removed 3 file details from 2 runs.*recorded the run/);
@@ -1079,10 +1113,12 @@ const cases = {
     await fail("commit prune");
     assert.equal(view.restored.length, 7);
     assert.deepEqual(sent(), [], "lost reply never repeats the commit");
+    await view.enter("settings");
+    assert.match(view.notice()[1], /could not be confirmed/);
     await view.enter("database");
     const archive = backupOf("history", "19", {archive: true, name: "history.db.archive-20261219T010203456789Z"});
     await answer("files", {databases:[database("ledger"), database("history", {backups:[archive]})]});
-    assert.match(view.notice()[1], /could not be confirmed/);
+    assert.equal(view.notice(), null);
     assert.match(view.root.textContent, /Archive/);
     assert.equal(view.remove(), undefined);
     view.restores()[0].click();
@@ -1100,7 +1136,8 @@ const cases = {
     const cards = () => byClass(view.root, "nami-data__file-groups").children.map(group => {
       const head = group.children[0].children[0];
       assert.ok(head.classList.contains("nami-card"));
-      return head.children.map(item => item.textContent);
+      assert.equal(head.children.at(-1).tagName, "DETAILS");
+      return head.children.slice(0, -1).map(item => item.textContent);
     });
     assert.deepEqual(cards(), ["Ledger", "History"].map(title => [title, "Main modified 2026-01-01 00:00:00",
       "6.00 KiB total · Main 4.00 KiB · WAL 2.00 KiB", "Not checked"]));
@@ -1181,18 +1218,18 @@ const cases = {
       .map((value) => value.disabled), [true, true, true, true, true, true]);
     assert.deepEqual([view.button("Refresh").disabled, view.button("Check databases").ariaDisabled], [false, "true"]);
     await answer("check", CHECKED());
-    assert.deepEqual(view.notice(), ["done", "Both databases passed."]);
+    assert.equal(view.notice(), null);
     assert.match(view.database()[0], /^Passed check · \d{4}-\d\d-\d\d \d\d:\d\d$/);
     assertSameNode(document.activeElement, view.button("Check databases"));
     assert.deepEqual(sent(), [], "a check changes nothing, so nothing is read again");
     view.button("Check databases").click();
     await answer("check", CHECKED("damaged"));
-    assert.deepEqual(view.notice(), ["attention", "The ledger needs attention. See Databases below."]);
+    assert.equal(view.notice(), null);
     assert.deepEqual([view.database()[0].replace(/\d{4}-.{11}/, "TIME"), ...view.database().slice(1, 3)],
       ["The records look damaged · TIME", "Do this.", "& 'C:\\N\\namisync.exe' check"]);
     view.button("Check databases").click();
     await answer("check", CHECKED("missing", "older", [line("Do this.")]));
-    assert.ok(view.notice()[1].startsWith("The ledger and History need attention."));
+    assert.equal(view.notice(), null);
     for (const [state, words] of Object.entries({
       "foreign-key-violations": "Some records refer to records that are not there",
       missing: "The file is missing", older: "An earlier version of NamiSync wrote it",
@@ -1404,11 +1441,12 @@ const cases = {
       assert.deepEqual([sent(), view.restored], [[["files"]], ["ledger"]]);
     }
 
-    const history = await backupsPage();
     dataProbe.status = {auto_prune: true};
-    await dataProbe.settled();
+    const history = await settingsPage();
     const toggle = walk(history.root).find(e => e.dataset.action === "auto-prune");
     assert.ok(toggle.checked);
+    await history.enter("database");
+    await answer("files", BACKUPS);
     history.button("Check databases").click();
     await answer("check", CHECKED());
     history.restores().at(-1).click();

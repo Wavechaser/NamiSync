@@ -127,10 +127,10 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     for group, title in zip(databases_shown["files"], ("Ledger", "History"), strict=True):
         assert group[0].startswith(title) and "Main modified " in group[0]
         assert " total · Main " in group[0] and "WAL" in group[0]
-    assert all(group[0].endswith("Not checked") for group in databases_shown["files"])
+    assert all("Not checked" in group[0] and "File details" in group[0] for group in databases_shown["files"])
 
     checked = report["checked"]
-    assert checked["notice"] == "Both databases passed." and checked["typing"] is True
+    assert checked["notice"] == "" and checked["running"] is True
     assert all("Passed check · " in group[0] for group in checked["databases"])
     backed_up = report["backed_up"]
     assert backed_up["notice"] == "Backed up both databases."

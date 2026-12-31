@@ -970,8 +970,7 @@ body {
 }
 
 .nami-data__location > :is(p, dl),
-.nami-data__files > p,
-.nami-data__actions > h3 {
+.nami-data__files > p {
   margin: 0;
 }
 
@@ -1034,10 +1033,6 @@ body {
   color: var(--color-neutral-foreground-disabled);
 }
 
-.nami-data__actions > h3 {
-  margin-inline-end: auto;
-}
-
 .nami-data__files {
   display: flex;
   flex: 0 1 auto;
@@ -1065,7 +1060,7 @@ body {
   min-inline-size: 0;
 }
 
-.nami-data__database :is(h4, p, ul) {
+.nami-data__database :is(h3, p, ul) {
   margin: 0;
 }
 
@@ -1081,7 +1076,7 @@ body {
   gap: var(--space-1);
 }
 
-.nami-data__database-head h4 {
+.nami-data__database-head h3 {
   color: var(--color-neutral-foreground);
 }
 
@@ -1162,6 +1157,7 @@ body {
   flex: none;
 }
 
+.nami-data__metadata,
 .nami-data__details {
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);

@@ -10,7 +10,8 @@ const STEPS = Object.freeze({
 
 const RESTORED = Object.freeze({ state: "restored", guidance: Object.freeze([]), at: null });
 
-// The shared owner of Locations and Database (M2-B3a): the page of ledger locations it shows
+// The shared owner of Locations, Database and retention in Settings:
+// the page of ledger locations it shows
 // with its place and the way back, each shown location's counts, the selected
 // location, the files listed beside the databases, what the last check in this
 // window found of each database, and the one action in progress (purge, forget,
@@ -71,7 +72,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   let action = null;
   // Each page keeps its own result until shown. Working on the other page
   // must not erase an unseen result or put its directions beside the wrong controls.
-  const results = { locations: null, database: null };
+  const results = { locations: null, database: null, settings: null };
 
   const shownLocations = () => list.page?.locations ?? [];
   const locationOf = (id) => shownLocations().find((location) => location.location_id === id) ?? null;
@@ -88,6 +89,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
         previous: list.earlier.length > 0, next: listed && list.page.next_after !== null,
       }),
       database: nav.location.page === "database",
+      settings: nav.location.page === "settings",
       selected: rows.find((location) => location.location_id === selected) ?? null,
       leftovers: Object.freeze({ ...leftovers }),
       checks,
@@ -234,9 +236,9 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   }
 
   async function readStatus() {
-    if (nav.location.page !== "database") return;
+    if (nav.location.page !== "settings") return;
     const request = ++statusRequest;
-    const current = () => request === statusRequest && nav.location.page === "database";
+    const current = () => request === statusRequest && nav.location.page === "settings";
     const poll = () => setTimeout(() => { if (current()) void readStatus(); }, 250);
     let status;
     try {
@@ -352,7 +354,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   }
 
   async function toggleAutoPrune() {
-    if (action || automatic === null) return;
+    if (action || automatic === null || nav.location.page !== "settings") return;
     if (!automatic) return prune(true);
     const attempt = { kind: "prune", step: "disable", delayed: false };
     begin(attempt);
@@ -374,8 +376,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   async function prune(enable = false) {
     const asked = draft;
     const live = lease(reads);
-    if (action || nav.location.page !== "database" || !await saveDays()) return;
-    if (action || !live() || nav.location.page !== "database" || draft !== asked) return;
+    const page = nav.location.page;
+    if (action || !asked) return;
+    // Only Settings can commit an edit. Database reviews the saved limits.
+    if (page === "settings") {
+      if (!await saveDays()) return;
+    } else if (page !== "database" || enable || saving || daysMessage) return;
+    if (action || !live() || nav.location.page !== page || draft !== asked) return;
     daysMessage = "";
     return review({ kind: "prune", days: saved, enable });
   }
@@ -383,10 +390,14 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   // Everything the page shows, read afresh at the place it is at.
   function refresh() {
     const live = renewed();
-    if (nav.location.page === "database") {
-      void readStatus();
+    const page = nav.location.page;
+    if (page === "database" || page === "settings") {
       if (action?.kind !== "prune") void readDays(live);
-      void readLeftovers(live);
+      if (page === "database") void readLeftovers(live);
+      else {
+        publish();
+        void readStatus();
+      }
     }
     else void readList(live);
   }
@@ -396,7 +407,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   function enter() {
     if (action?.step === "review") action = null;
     const page = nav.location.page;
-    if (page === "database") bridge.onTaskSettled(readStatus);
+    if (page === "settings") bridge.onTaskSettled(readStatus);
     if (results[page]?.shown) results[page] = null;
     Object.assign(list, { after: null, earlier: [], page: null, state: "idle", delayed: false });
     refresh();
@@ -588,11 +599,8 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       if (attempt.enable) {
         automatic = reply?.enabled === true;
         if (automatic) shortenedFrom = null;
-        daysMessage = !reply ? "Could not confirm automatic pruning. Select Refresh."
-          : reply.settings_failed ? "Automatic pruning could not be turned on. NamiSync could not save settings.json."
-          : reply.state === "done" && !automatic ? "Automatic pruning is off. Check the saved days and try again." : "";
       }
-      settled({ kind, ...(reply ?? { state: "unconfirmed" }) });
+      settled({ kind, enable: attempt.enable, ...(reply ?? { state: "unconfirmed" }) });
       void readStatus();
       if (!reply || reply.stage_one?.runs || reply.stage_two?.runs) afterRestore("history");
       return;
@@ -629,11 +637,9 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       const at = new Date().toISOString();
       checks = Object.freeze(Object.fromEntries(
         reply.databases.map(({ role, ...found }) => [role, Object.freeze({ ...found, at })])));
-    }
-    settled({
-      kind: "check", state: reply?.state ?? "unconfirmed",
-      unsound: Object.freeze((reply?.databases ?? []).filter(({ state }) => state !== "ok").map(({ role }) => role)),
-    });
+      action = null;
+      publish();
+    } else settled({ kind: "check", state: reply?.state ?? "unconfirmed" });
   }
 
   async function backup() {

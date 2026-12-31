@@ -1769,7 +1769,8 @@ A task whose terminal state event arrives before its session record reads
 finishing, with controls withdrawn and the bar idle. The result appears
 once the record arrives.
 
-Settings has Setup defaults, Completion notifications, Appearance and About cards. Explicit Save
+Settings has Setup defaults, [Database](#locations-and-database),
+Completion notifications, Appearance and About cards. Explicit Save
 defaults patches only changed supported options; excludes Add/Remove preserve exact
 pattern spelling and ADS stays unavailable. The Settings command owner
 keeps the saved baseline independent of edits. Add and Remove remain
@@ -2367,7 +2368,8 @@ Its result waits on the originating page so the next step is available there.
 Purge, Forget, Prune and Restore share one review and confirmation flow. Only the
 current confirmation may send its reviewed operation, once. A possible
 replacement retires the affected reads before actions resume.
-M2-B3a, M2-B3b, M2-G1. `data_commands.js` owns both pages: the page of locations
+M2-B3a, M2-B3b, M2-G1. `data_commands.js` owns both pages and the
+Database card in Settings. It holds the page of locations
 shown with its place, each one's counts, the selected location, the files listed
 beside the databases, what the last check in this window found of each, and the
 one purge, forget, prune, check, backup or restore in progress with what the last one
@@ -2435,14 +2437,18 @@ Confirm is "could not be confirmed", never a success or a failure, and the
 locations are read again to show which. Leaving the page drops a review that has
 not asked yet; a commit runs on and its result shows on return.
 
-Database (M2-B3b) shows Ledger and History side by side. Each column
-starts with a static card headed by its role. Show the main file's local
-modified time, main and WAL sizes and their combined size when known.
+Database (M2-B3b) puts Prune, Check databases and Back up databases
+before Refresh in the title row. Ledger and History appear side by side.
+Each column starts with a card headed by its role. Use caption text
+for the main file's local modified time, main and WAL sizes and their
+combined size when known.
 Distinguish a missing WAL from zero bytes and from an unreadable file.
 Inside the card, show what the last check in this window found:
 "Passed check · 2026-12-20 10:02", a finding that needs action in full with its
 steps and command below it, "Not checked", or "Not checked since restore"; never a
-word on health without a check. Each backup has its own static card below,
+word on health without a check. Keep the findings and guidance in the
+cards. The page reports checks in progress or without a confirmed result.
+Each backup has its own static card below,
 with its time to the second, its
 size, “Before update” for an update or “Archive” for a reset, and Restore.
 Archives never offer Delete. The page keeps
@@ -2452,14 +2458,16 @@ Restore (History icon) and Delete (Delete icon) have accessible action names
 and tooltips identifying the action and file. Back up databases' tooltip says
 how many backups it keeps.
 
-History has two aligned rows below its backups and File details.
+The Database card in Settings has two aligned rows for History retention.
 They read **Keep all details for** and **Keep changes for** in days.
 The second field's tooltip describes changes. **Prune** ends that row.
 Refreshing lists or changing windows leaves typing alone. Enter or leaving
 a field saves only changed values. Invalid text stays beside its reason
 and blocks Prune. A failed save keeps the draft and shows the days in
 effect when known. Prune waits for the save. If the other limit changed
-elsewhere, show it and stop before review.
+elsewhere, show it and stop before review. Database also offers Prune
+using the saved limits, with the same review, confirmation and action
+lock. A problem reading those limits appears alongside the listing.
 
 **Prune automatically** starts off. Turning it on saves and reviews the
 days just like Prune. With removals the dialog adds “From now on NamiSync
@@ -2469,7 +2477,7 @@ previous limits are restored or the user turns it on. A History restore
 reports if it turned pruning off or if it may still be on.
 Show **Last pruned** with the local date and details removed that day
 only when marks exist. A failed pass shows one reason beside the switch
-and leaves Prune available. While Database is open, refresh this status
+and leaves Prune available. While Settings is open, refresh this status
 after settlement and until the pass ends. Keep the switch usable at its
 last known value after a failed status read. Update it in place without
 rebuilding the lists or touching the day fields.
@@ -2484,7 +2492,7 @@ A later prune can compact again. Say whether History recorded the prune.
 A lost reply leaves the result unknown. After possible removals, reread
 visible History, including any open run.
 
-One closed disclosure under each database, File details, holds
+One closed disclosure inside each live database card, File details, holds
 the database's file and folder, and the names and sizes of the temporary files
 interrupted operations left ([DATABASE](DATABASE.md#data-protection)). It is a
 disclosure because a tooltip on text that takes no focus reaches neither the

@@ -258,6 +258,7 @@ const modules = await assetModules(process.argv[2], {
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ open() {}, refresh() {} });",
   "settings.js": settingsStub,
+  "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({enter(){}});',
   "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
   "execution_confirmation.js": `export const createExecutionConfirmation = (...factory) => ({
     element: new HTMLElement('dialog'), show(request) { globalThis.inventoryConfirmations.push({factory, request}); }
