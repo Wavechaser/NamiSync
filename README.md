@@ -434,11 +434,13 @@ gap if History hasn't confirmed the write, even if it later catches up.
 Acknowledge and Restore now commit each action together and report
 uncertainty if confirmation is lost. Sync uses [compact run receipts](docs/RECORDER.md#idempotency)
 at start and resume. Older builds cannot resume newly tagged runs.
-[O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) propose reducing
-the memory held by open Sync and Inventory tasks.
-[O38–O42](docs/M2_PLAN.md#browse-and-locations) propose smaller Browse
-results, faster Storage navigation and comparison opening, and fewer
-redraws as Locations loads.
+[Sync and Inventory](docs/M2_PLAN.md#memory-per-sync-and-inventory-row)
+retain less memory, including after a saved Sync reopens. In the
+[large pause comparison](docs/PERFORMANCE.md#reopened-sync--2027-01-01),
+opening and resuming took longer to reconstruct the saved state.
+[Browse and Locations](docs/M2_PLAN.md#browse-and-locations) use smaller
+Storage and comparison results, faster folder navigation and comparison
+opening, and fewer cell updates as location counts arrive.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
 

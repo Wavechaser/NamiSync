@@ -48,6 +48,21 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Reduce memory in open tasks and speed up Browse and Locations (2026-12-31 – 2027-01-01)
+
+[O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) share exact
+Sync and Inventory facts, retain only the scan information needed after
+planning and reuse unchanged Plan rows on selection. Inventory computes
+leaf totals when shown. Both cold gates passed. Reopening a saved Sync
+with 99,999 settled copies retained 104.33 MiB less. Open and Resume
+reconstruction took longer. Saved formats and review authority are unchanged.
+
+[O38–O42](docs/M2_PLAN.md#browse-and-locations) limit Storage navigation
+to the relevant child range, share equal folder names and comparison
+facts, reuse filename order and skip unchanged Locations cells. The
+[matched measurements](docs/PERFORMANCE.md#row-and-navigation-method)
+cover memory, navigation, opening and renderer CPU.
+
 #### Investigate Browse and Locations performance (2026-12-31)
 
 Proposed [O38–O42](docs/M2_PLAN.md#browse-and-locations) after

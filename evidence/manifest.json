@@ -2886,6 +2886,11 @@
       "origin": "build/o38 through build/o42, from 0aca9a97 and the intervening row commits",
       "files": [
         {
+          "path": "browse.md",
+          "bytes": 2318,
+          "sha256": "34f856fd647535998c089aabf12f0c128e5f96c558bea4049a10644715d83017"
+        },
+        {
           "path": "o38/README.md",
           "bytes": 2148,
           "sha256": "bb080951daed9a7be0cbd99efbf1fdb9f6e6110337000bc56fad4dddec47a53c"
@@ -3003,6 +3008,11 @@
       "date": "2026-12-31",
       "origin": "build/rows at 6695deb0 with each isolated product overlay identified in the samples",
       "files": [
+        {
+          "path": "README.md",
+          "bytes": 2384,
+          "sha256": "3206a7c91e30342c8bf45c3f0dd60433fdf6154121cea19e12d0c70dc2ccc4ab"
+        },
         {
           "path": "assemble.py",
           "bytes": 765,
@@ -3223,6 +3233,11 @@
           "path": "README.md",
           "bytes": 4509,
           "sha256": "65a1535f9a4ab0f42a11490dd395c96fb592991c7429f6b6246d5b45bcab61df"
+        },
+        {
+          "path": "integration.md",
+          "bytes": 2749,
+          "sha256": "6c354b3fb5e10084ad5d2e193a864952343120d101d1fd0d11785f9becb08a88"
         },
         {
           "path": "live-checked.json",

@@ -166,6 +166,9 @@ contribute no execution selection, facet counts or folder bytes. Their label
 uses a bounded destination hint (empty for root, an ellipsis for omitted
 ancestors), and the group peer resolves its canonical target
 parent, or the first canonical moved item for a root destination.
+A [saved Sync](WORKFLOWS.md#opening-a-paused-execution) retains operation
+paths but no scan ancestry. After restart, detail still shows both paths.
+The reconstructed view omits the prior-location group and peer link.
 
 Explicit move-group reveal is revisioned presentation navigation. It expands
 the destination's ancestors, clears only search/category filters that obstruct
@@ -941,9 +944,10 @@ origin/code disclosure and exact lifecycle relationships.
 
 The inventory projection criterion retains the reference profile and sampling
 in [PERFORMANCE](PERFORMANCE.md#reference-profile-and-collection). The
-[2026-11-09 R3 renewal](PERFORMANCE.md#r3-acceptance-result--2026-11-09)
-passes on its recorded profile and gating sources at `cbb07d5f`. Changed dependencies require
-renewed evidence; the runtime population target alone does not close this gate.
+[ledger](PERFORMANCE.md#inventory-evidence--2026-12-31) and
+[rollup](PERFORMANCE.md#inventory-rollups--2026-12-31) renewals passed
+on their recorded profile and gating sources. Changed dependencies require
+renewed evidence. The runtime population target alone does not close this gate.
 
 | Behavior | Retained criterion |
 | --- | --- |
