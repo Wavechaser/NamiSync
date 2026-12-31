@@ -5,27 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Empty drive listings — 2026-12-31, against `a3360029`
+## FAT volume roots and Storage D15 — 2026-12-31, against `87fa0272`
 
-**Current state** — [BUG-0542](BUGS.md#bug-0542) is fixed on `milestone2`.
-Storage and Sync recognize the first empty search on a verified drive
-root. No push or release.
+**Current state** — [BUG-0543](BUGS.md#bug-0543) is fixed separately from
+[D15](M2_PLAN.md#storage-completion-and-accounting-disclosure). Segment D
+is closed. Storage keeps coverage gaps on the page, treats usable snapshots
+as ready and explains unavailable drive breakdowns. No release or push.
 
-**Verified** — Independent review, 14 focused tests and all 13 import
-contracts passed. The ordinary suite passed 12,571 tests after 12 short-name
-retries on C:. Five symlink privilege skips and one unreachable exFAT share
-remain. With an injected first-read error, Storage returned an empty census
-and focus on exFAT O:. The CLI reached one runnable copy on NTFS D:.
-Execution was disabled and neither drive was changed by these probes.
+**Verified** — The native exFAT O: scan found 10 files and 17 folders.
+Additive plan-only Sync had 27 runnable operations from O: and one to O:.
+Execution was disabled. Independent reviews, 13 import contracts and all
+35 installed private desktop journeys passed. The serial suite passed
+12,579 tests, then all 12 short-name retries passed on C:. Five symlink
+privilege skips and an unreachable exFAT admin share remain.
 
-**Next** — Await a scope decision on [BUG-0543](BUGS.md#bug-0543).
-Sync now admits O: but refuses a copy before enumeration because its root
-reports zero Windows times. The proposed exception would omit just that
-root metadata row on FAT-family drives while retaining all entry checks.
-Release remains proposed. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
+**Next** — Release remains proposed. The
+[browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
 and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — A physically empty drive, FAT32, live drive removal,
-headed desktop and release. O: contained files and stayed exFAT.
+**Not verified** — Physical FAT or FAT32, a physically empty drive,
+live drive removal, foreground desktop and release. O: stayed exFAT.
+Drive accounting messages used fixtures. The installed Storage journey
+checked a skipped junction, its notice and the ready card.
