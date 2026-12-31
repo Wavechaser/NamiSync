@@ -499,6 +499,32 @@ information-heavy from 307.44 (305.68–307.68) to 212.17
 [cold gate](../evidence/EV-0082/o33-cold/validation.json) passed at
 1.295 s and 1.736 s maximum.
 
+### Sync plan sharing — 2026-12-31
+
+For O34 compare each step separately at 100,000 files. Use first and
+repeat plans as for O35. Each pair must preserve fingerprints, counts and
+projected row digests. Compare [mixed inputs](../evidence/EV-0081/mixed.py)
+separately with hash seed 7. Two 274-operation plans cover all nine
+operation kinds, remapping, collision groups and a 289-character Unicode
+path. Each selection matches a rebuild. The plans, selections, review
+orders and 56 windows gave the same digest
+`d4fa25feafa53452df4344f97eff50bbd16268c7b1ecfda5b1293c13dca1adb0`.
+
+For [stat reuse](../evidence/EV-0081/o34a-checked.json), change only
+the planner from `23099d38`. Reusing each observation saved 8,080,000
+bytes on first plans and 8,000,000 on repeats in every pair.
+
+| Medians (ranges) | Earlier | Shared stats |
+| --- | ---: | ---: |
+| First retained MiB | 155.91 | 148.21 |
+| Private MiB | 230.14 (229.93–230.26) | 218.70 (218.53–222.34) |
+| Peak commit MiB | 246.79 (246.66–246.80) | 238.34 (238.17–238.87) |
+| Elapsed s | 15.08 (14.99–29.22) | 16.40 (15.92–27.28) |
+| Repeat retained MiB | 177.31 | 169.68 |
+| Private MiB | 254.73 (251.95–255.73) | 247.48 (247.34–248.12) |
+| Peak commit MiB | 272.65 (272.10–273.89) | 265.07 (264.58–266.01) |
+| Elapsed s | 26.60 (25.98–45.28) | 25.48 (25.21–42.28) |
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

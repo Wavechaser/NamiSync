@@ -190,6 +190,10 @@ def test_file_depends_on_nearest_explicit_parent_directory() -> None:
     operations = {operation.target_rel_path: operation for operation in result.operations}
     assert operations[r"a\b\file.bin"].dependencies == (operations[r"a\b"].op_id,)
     assert operations[r"a\b"].dependencies == (operations["a"].op_id,)
+    for record in (*source.directories[1:], *source.files):
+        operation = operations[record.rel_path]
+        assert operation.source_expected == record.stat
+        assert operation.intended is operation.source_expected
 
 
 def test_source_directory_requires_every_ancestor_like_a_file_parent() -> None:
@@ -425,6 +429,9 @@ def test_persisted_paired_noop_evidence_enables_move_and_empty_correspondence_do
     move = next(operation for operation in moved.operations if operation.kind is OperationKind.MOVE)
     assert move.target_rel_path == "new.bin"
     assert move.prior_target_rel_path == "old.bin"
+    assert move.source_expected == source.files[0].stat
+    assert move.intended is move.source_expected
+    assert move.prior_target_expected == target.files[0].stat
     assert move.content_bytes == 0
 
     without_evidence = _plan(source, target)
@@ -745,6 +752,10 @@ def test_case_only_file_mismatch_is_advisory_without_suppressing_content_work(
     operation = next(item for item in result.operations if item.source_rel_path == "KEEP.txt")
     assert operation.kind is expected_kind
     assert operation.target_rel_path == "keep.txt"
+    assert operation.source_expected == source.files[0].stat
+    assert operation.intended is operation.source_expected
+    assert operation.target_expected == target.files[0].stat
+    assert operation.target_expected is not operation.source_expected
     assert operation.reason is OperationReason.CASE_MISMATCH
     assert operation.blocked_reason is None
     assert operation.content_bytes == expected_bytes
@@ -766,9 +777,10 @@ def test_source_casing_propagation_is_opt_in_and_plans_zero_byte_recase() -> Non
     assert operation.kind is OperationKind.RECASE
     assert operation.target_rel_path == "KEEP.txt"
     assert operation.prior_target_rel_path == "keep.txt"
+    assert operation.source_expected == source_record.stat
     assert operation.target_expected == target_record.stat
-    assert operation.prior_target_expected == target_record.stat
-    assert operation.intended == target_record.stat
+    assert operation.prior_target_expected is operation.target_expected
+    assert operation.intended is operation.target_expected
     assert operation.reason is OperationReason.CASE_MISMATCH
     assert not operation.blocked
     assert operation.content_bytes == 0
@@ -1420,7 +1432,7 @@ def test_source_case_collision_rows_carry_their_own_record() -> None:
         assert row.blocked_reason is BlockedReason.CASE_COLLISION
         assert row.source_rel_path == record.rel_path
         assert row.source_expected == record.stat
-        assert row.intended == record.stat
+        assert row.intended is row.source_expected
         assert row.metadata == record.metadata
 
     # One destination for both spellings: only the source spelling tells the rows apart.

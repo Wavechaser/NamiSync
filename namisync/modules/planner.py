@@ -516,7 +516,6 @@ def _blocked_operation(
     target_rel_path: str,
     source_expected: FileStat | None,
     target_expected: FileStat | None,
-    intended: FileStat | None,
     reason: OperationReason,
     blocked_reason: BlockedReason,
     dependencies: tuple = (),
@@ -528,8 +527,8 @@ def _blocked_operation(
         target_rel_path=target_rel_path,
         source_expected=source_expected,
         target_expected=target_expected,
-        intended=intended,
-        metadata=intended.metadata if intended is not None else None,
+        intended=source_expected,
+        metadata=source_expected.metadata if source_expected is not None else None,
         dependencies=dependencies,
         reason=reason,
         blocked_reason=blocked_reason,
@@ -743,20 +742,23 @@ def _plan(
                 target_rel_path=directory_path,
                 source_expected=source_directory.stat if source_directory else None,
                 target_expected=existing_files[0].stat if len(existing_files) == 1 and isinstance(existing_files[0], FileRecord) else None,
-                intended=source_directory.stat if source_directory else None,
                 reason=OperationReason.TYPE_COLLISION if existing_files else OperationReason.POLICY_COLLISION,
                 blocked_reason=BlockedReason.TYPE_COLLISION if existing_files else BlockedReason.DESTINATION_COLLISION,
                 dependencies=dependencies,
             )
         else:
+            op_id = deterministic_operation_id(
+                OperationKind.MKDIR, source_directory.rel_path, directory_path, None, OperationReason.REQUIRED_DIRECTORY
+            )
+            directory_stat = source_directory.stat
             operation = PlanOperation(
-                op_id=deterministic_operation_id(OperationKind.MKDIR, source_directory.rel_path, directory_path, None, OperationReason.REQUIRED_DIRECTORY),
+                op_id=op_id,
                 kind=OperationKind.MKDIR,
                 source_rel_path=source_directory.rel_path,
                 target_rel_path=directory_path,
-                source_expected=source_directory.stat,
+                source_expected=directory_stat,
                 target_expected=None,
-                intended=source_directory.stat,
+                intended=directory_stat,
                 metadata=source_directory.metadata,
                 dependencies=dependencies,
                 reason=OperationReason.REQUIRED_DIRECTORY,
@@ -811,7 +813,6 @@ def _plan(
                     target_rel_path=item.target_rel_path,
                     source_expected=source_record.stat,
                     target_expected=target_values[0].stat if len(target_values) == 1 and isinstance(target_values[0], FileRecord) else None,
-                    intended=source_record.stat,
                     reason=OperationReason.CASE_COLLISION if case_collision else OperationReason.POLICY_COLLISION,
                     blocked_reason=BlockedReason.CASE_COLLISION if case_collision else BlockedReason.DESTINATION_COLLISION,
                     dependencies=dependencies,
@@ -827,7 +828,6 @@ def _plan(
                     target_rel_path=item.target_rel_path,
                     source_expected=source_record.stat,
                     target_expected=target_directory_values[0].stat if len(target_directory_values) == 1 and isinstance(target_directory_values[0], DirRecord) else None,
-                    intended=source_record.stat,
                     reason=OperationReason.TYPE_COLLISION,
                     blocked_reason=BlockedReason.TYPE_COLLISION,
                     dependencies=dependencies,
@@ -843,7 +843,6 @@ def _plan(
                     target_rel_path=item.target_rel_path,
                     source_expected=source_record.stat,
                     target_expected=None,
-                    intended=source_record.stat,
                     reason=OperationReason.SOURCE_ONLY,
                     blocked_reason=BlockedReason.BLOCKED_DEPENDENCY,
                     dependencies=dependencies,
@@ -855,12 +854,14 @@ def _plan(
             target_record = target_values[0]
             if not isinstance(target_record, FileRecord):
                 raise TypeError("target file index contained a non-file record")
-            matched = metadata_equal(source_record.stat, target_record.stat, granularity)
+            source_stat = source_record.stat
+            target_stat = target_record.stat
+            matched = metadata_equal(source_stat, target_stat, granularity)
             kind = OperationKind.NOOP if matched else OperationKind.UPDATE
             target_path = item.target_rel_path
             prior_target_path: str | None = None
             prior_target_expected: FileStat | None = None
-            intended = source_record.stat
+            intended = source_stat
             if normalization_mismatch:
                 reason = OperationReason.UNICODE_NORMALIZATION_MISMATCH
                 target_path = target_record.rel_path
@@ -874,8 +875,8 @@ def _plan(
                     if matched:
                         kind = OperationKind.RECASE
                         prior_target_path = target_record.rel_path
-                        prior_target_expected = target_record.stat
-                        intended = target_record.stat
+                        prior_target_expected = target_stat
+                        intended = target_stat
             else:
                 reason = OperationReason.METADATA_MATCH if matched else OperationReason.METADATA_CHANGED
             content_operations.append(
@@ -890,8 +891,8 @@ def _plan(
                     kind=kind,
                     source_rel_path=source_record.rel_path,
                     target_rel_path=target_path,
-                    source_expected=source_record.stat,
-                    target_expected=target_record.stat,
+                    source_expected=source_stat,
+                    target_expected=target_stat,
                     intended=intended,
                     prior_target_rel_path=prior_target_path,
                     prior_target_expected=prior_target_expected,
@@ -922,7 +923,9 @@ def _plan(
         )
         if move is not None:
             pair, old_target = move
-            matched = metadata_equal(source_record.stat, old_target.stat, granularity)
+            source_stat = source_record.stat
+            old_target_stat = old_target.stat
+            matched = metadata_equal(source_stat, old_target_stat, granularity)
             kind = OperationKind.MOVE if matched else OperationKind.MOVE_UPDATE
             reason = OperationReason.IDENTITY_RENAME if matched else OperationReason.IDENTITY_RENAME_CHANGED
             content_operations.append(
@@ -931,11 +934,11 @@ def _plan(
                     kind=kind,
                     source_rel_path=source_record.rel_path,
                     target_rel_path=item.target_rel_path,
-                    source_expected=source_record.stat,
+                    source_expected=source_stat,
                     target_expected=None,
-                    intended=source_record.stat,
+                    intended=source_stat,
                     prior_target_rel_path=pair.target_rel_path,
-                    prior_target_expected=old_target.stat,
+                    prior_target_expected=old_target_stat,
                     metadata=source_record.metadata,
                     content_bytes=0 if matched else source_record.size,
                     dependencies=dependencies,
@@ -945,15 +948,19 @@ def _plan(
             moved_from_keys.add(pair.target_rel_path_key)
             claimed_target_keys.add(item.target_rel_path_key)
         else:
+            op_id = deterministic_operation_id(
+                OperationKind.COPY, source_record.rel_path, item.target_rel_path, None, OperationReason.SOURCE_ONLY
+            )
+            source_stat = source_record.stat
             content_operations.append(
                 PlanOperation(
-                    op_id=deterministic_operation_id(OperationKind.COPY, source_record.rel_path, item.target_rel_path, None, OperationReason.SOURCE_ONLY),
+                    op_id=op_id,
                     kind=OperationKind.COPY,
                     source_rel_path=source_record.rel_path,
                     target_rel_path=item.target_rel_path,
-                    source_expected=source_record.stat,
+                    source_expected=source_stat,
                     target_expected=None,
-                    intended=source_record.stat,
+                    intended=source_stat,
                     metadata=source_record.metadata,
                     content_bytes=source_record.size,
                     dependencies=dependencies,
@@ -998,7 +1005,6 @@ def _plan(
                 target_rel_path=record.rel_path,  # type: ignore[attr-defined]
                 source_expected=None,
                 target_expected=None,
-                intended=None,
                 reason=OperationReason.UNSUPPORTED,
                 blocked_reason=BlockedReason.UNSUPPORTED,
             )

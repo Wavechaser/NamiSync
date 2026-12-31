@@ -217,6 +217,11 @@ paths or destination policy. Expected/intended metadata uses
 `MetadataSnapshot` (attributes and creation time) under the snapshotted
 preservation policy. No stream manifest enters a plan.
 
+Within an operation the planner reuses one immutable `FileStat` for
+fields drawn from the same observation. A recase takes its intended
+state from the observed target. Source and target observations stay
+separate even when all their fields match.
+
 Plan and operation hashes use explicit complete field projections rather than
 generic dataclass traversal. `plan_fingerprint()` omits only the plan's own
 fingerprint; the canonical encoding of `plan_projection()` includes it. Non-null file indices use
