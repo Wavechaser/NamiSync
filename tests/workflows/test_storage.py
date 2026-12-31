@@ -2,7 +2,7 @@
 
 import _winapi
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 
 import pytest
@@ -48,6 +48,9 @@ def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
     snapshot = _scan(runtime, tmp_path)
     assert not snapshot.volume and snapshot.used is None and not snapshot.unread
     root, child = snapshot.folders
+    assert isinstance(snapshot.folders, tuple)
+    with pytest.raises(FrozenInstanceError):
+        root.size = 0
     assert (root.size, root.files, root.folders, root.direct_files, root.direct_bytes) == (7, 3, 1, 2, 4)
     assert child.size == 3 and child.owned and snapshot.path(1) == str(trash)
     first = snapshot.listing(0)
@@ -120,6 +123,29 @@ def test_unreadable_child_rolls_up_coverage_and_keeps_partial_bytes(runtime, tmp
     assert snapshot.listing(2).error == "unavailable"
 
 
+def test_failed_listing_passes_measured_files_and_queued_children_to_ancestors(runtime, tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    child = parent / "child"
+    child.mkdir(parents=True)
+    (parent / "direct").write_bytes(b"abc")
+    (child / "inside").write_bytes(b"defg")
+    entries = scanner._StorageReader.entries
+
+    def listing(self, path, identity):
+        yield from entries(self, path, identity)
+        if path == str(parent):
+            raise PermissionError
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", listing)
+    snapshot = _scan(runtime, tmp_path)
+    root, failed, listed = snapshot.folders
+    assert (root.size, root.files, root.folders) == (7, 2, 2)
+    assert root.unread and not root.incomplete
+    assert failed.unread and failed.incomplete and not failed.skipped
+    assert failed.size is None and failed.direct_bytes == 3
+    assert listed.size == 4 and not listed.unread
+
+
 def test_changed_root_during_custody_wait_is_refused(runtime, tmp_path):
     chosen = tmp_path / "chosen"
     chosen.mkdir()
@@ -161,7 +187,7 @@ def test_root_replaced_after_child_listing_discards_result(runtime, tmp_path, mo
         runtime.get_storage("read")
 
 
-def test_cancellation_and_refusal_leave_no_snapshot(runtime, tmp_path, monkeypatch):
+def test_cancellation_during_walk_leaves_no_snapshot(runtime, tmp_path):
     (tmp_path / "sub").mkdir()
     prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
     checks = 0
@@ -174,30 +200,77 @@ def test_cancellation_and_refusal_leave_no_snapshot(runtime, tmp_path, monkeypat
 
     with pytest.raises(Canceled):
         runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=cancel))
-    monkeypatch.setattr(scanner, "STORAGE_DIRECTORY_LIMIT", 1)
-    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
-    assert result.status == SessionState.REFUSED and result.error.type_name == "StorageLimit"
     with pytest.raises(KeyError):
         runtime.get_storage("read")
 
 
-@pytest.mark.parametrize("used, remainder", [(7, 2), (5, 0), (2, None)])
-def test_volume_summary_and_windows_exclusion(runtime, tmp_path, monkeypatch, used, remainder):
+def test_cancellation_during_fold_leaves_no_snapshot(runtime, tmp_path, monkeypatch):
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+    census = scanner.walk_storage(prepared.checkpoint.root, lambda: None)
+    monkeypatch.setattr(storage, "walk_storage", lambda *_: census)
+
+    def cancel():
+        if census[0].folders == 1:
+            raise Canceled
+
+    with pytest.raises(Canceled):
+        runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=cancel))
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+def test_fold_overflow_refuses_publication(runtime, tmp_path, monkeypatch):
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+
+    def entries(self, path, identity):
+        if path == str(tmp_path):
+            yield "large", False, storage.MAX_SIGNED_64, 0, False, False, None
+            yield "sub", True, None, 0, False, False, None
+        else:
+            yield "extra", False, 1, 0, False, False, None
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", entries)
+    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    assert result.status == SessionState.REFUSED and result.error.type_name == "StorageSize"
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+def test_first_excess_refuses_publication_before_any_child_read(runtime, tmp_path, monkeypatch):
+    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
+
+    def entries(self, path, identity):
+        assert path == str(tmp_path)
+        yield "queued", True, None, 0, False, False, None
+        for i in range(999_999):
+            yield str(i), True, None, 0, False, True, None
+        pytest.fail("read on past first excess")
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", entries)
+    result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
+    assert result.status == SessionState.REFUSED and result.error.type_name == "StorageLimit"
+    assert result.error.message == "More than 1,000,000 folders. Choose a smaller folder."
+    with pytest.raises(KeyError):
+        runtime.get_storage("read")
+
+
+@pytest.mark.parametrize("used, remainder", [(10, 1), (9, 0), (2, None)])
+def test_volume_summary_includes_windows(runtime, tmp_path, monkeypatch, used, remainder):
     windows = tmp_path / "Windows"
     windows.mkdir()
-    (windows / "ignored").write_bytes(b"1234")
+    (windows / "system").write_bytes(b"1234")
     (tmp_path / "visible").write_bytes(b"12345")
-    prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
-    checkpoint = replace(prepared.checkpoint, root=replace(prepared.checkpoint.root, windows=str(windows)))
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
     monkeypatch.setattr(storage, "drive_info", lambda path: SimpleNamespace(total=10, free=10-used))
-    runtime.open_storage(checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
-    snapshot = runtime.get_storage("read")
+    snapshot = _scan(runtime, tmp_path)
     assert snapshot.volume and snapshot.used == used and snapshot.remainder == remainder
     assert snapshot.capacity == 10
-    assert snapshot.folders[0].size == 5 and snapshot.folders[0].folders == 1
-    skipped = snapshot.folders[1]
-    assert skipped.name == "Windows" and skipped.skipped and skipped.size is None
-    assert snapshot.listing(1).error == "unavailable"
+    assert snapshot.folders[0].size == 9 and snapshot.folders[0].folders == 1
+    included = snapshot.folders[1]
+    assert included.name == "Windows" and not included.skipped and included.size == 4
+    assert snapshot.listing(1).files[0].name == "system"
     assert not snapshot.listing(0).changed
 
 
@@ -208,10 +281,10 @@ def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp
 
     def entries(root, chain, check):
         for i in range(32_767, 0, -1):
-            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, 1, False, False, False)
-        yield scanner.StorageEntry("sub", True, None, 1, False, False, False)
+            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, 1, False, False)
+        yield scanner.StorageEntry("sub", True, None, 1, False, False)
         if extra:
-            yield scanner.StorageEntry("largest", False, 9, 1, False, False, False)
+            yield scanner.StorageEntry("largest", False, 9, 1, False, False)
 
     monkeypatch.setattr(storage, "list_storage", entries)
     extra = False
@@ -233,7 +306,7 @@ def test_incomplete_listing_discards_survivors_and_omitted_totals(runtime, tmp_p
 
     def entries(root, chain, check):
         for i in range(4):
-            yield scanner.StorageEntry(str(i), False, i, 1, False, False, False)
+            yield scanner.StorageEntry(str(i), False, i, 1, False, False)
         if failure == "timeout":
             monkeypatch.setattr(storage, "monotonic", lambda: float("inf"))
         elif failure == "unavailable":

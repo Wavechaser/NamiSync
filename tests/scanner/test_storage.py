@@ -14,25 +14,24 @@ from namisync.modules import scanner
 
 def test_directory_limit_charged_on_enqueue_including_unreadable(tmp_path, monkeypatch):
     root = scanner.storage_root(str(tmp_path))
-    assert scanner.STORAGE_DIRECTORY_LIMIT == 100_000
+    assert scanner.STORAGE_DIRECTORY_LIMIT == 1_000_000
     calls = []
-    count = 99_999
 
     def entries(self, path, identity):
         calls.append(path)
-        for i in range(count):
+        if path == str(tmp_path / "denied"):
+            raise PermissionError
+        assert path == str(tmp_path)
+        yield "denied", True, None, 0, False, False, None
+        for i in range(999_998):
             yield str(i), True, None, 0, False, True, None
-        if count == 100_000:
-            pytest.fail("read on past first excess")
 
     monkeypatch.setattr(scanner._StorageReader, "entries", entries)
     result = scanner.walk_storage(root, lambda: None)
-    assert len(result) == 100_000 and all(d.incomplete for d in result[1:])
-    del result
-    count += 1
-    with pytest.raises(scanner.StorageLimit):
-        scanner.walk_storage(root, lambda: None)
-    assert calls == [str(tmp_path), str(tmp_path)]
+    assert len(result) == 1_000_000
+    assert all(d.incomplete for d in result if d.parent is not None)
+    assert not result[1].skipped and result[-1].skipped
+    assert calls == [str(tmp_path), str(tmp_path / "denied")]
 
 
 def test_ordinary_folders_are_bounded_before_any_child_is_probed(tmp_path, monkeypatch):

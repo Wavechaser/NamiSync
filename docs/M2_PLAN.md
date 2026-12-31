@@ -1030,7 +1030,7 @@ Recheck direct consumers and assumptions as each predecessor lands.
 Keep the D13 and D14 commits together for delivery.
 
 - **M2-D11 Open each Storage directory once** (complete, 2026-12-31).
-  [One handle per listing](SCANNER.md#disk-usage-walk) replaced ancestor
+  [One handle per listing](SCANNER.md#disk-usage-walk) in `907d5c79` replaced ancestor
   probes for Storage alone. Independent diff and workflow reviews passed.
   Full snapshots and all focused listings matched `4ea23203` on NTFS
   (2,074 folders) and exFAT (18), with 4,184 opens and closes across
@@ -1038,29 +1038,14 @@ Keep the D13 and D14 commits together for delivery.
   unverified. The ordinary run passed 12,514 cases with six skips.
   After restoring absolute path validation, 177 affected tests and the
   native comparisons passed.
-- **M2-D12 Include Windows and scale the folder census** (active, accepted 2026-12-31, after D11).
-  Remove the Windows exception from drive scans, with its folder lookup.
-  Count ordinary hidden, system and application folders under normal
-  permissions. Fold subtree totals in place by walking the census backwards
-  and adding each folder's totals to its parent by index. Publish the
-  immutable result without building a second full set of folder records.
-  Raise the ceiling to one million folders per scan, against
-  [drive and wide-tree measurements](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
-  Report peak and retained memory for one scan, extreme fan-out, limited
-  listings and sorting. Keep [bounded admission](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
-  including queued, skipped and unreadable folders. Verify the exact limit,
-  a clear refusal on the first excess without publication, cancellation
-  and release.
-  - **Boundary.** D11 kept parents ahead of children and no caller sees
-    the census until publication. Keep one record population and verify
-    checked addition, propagation from a mid-listing failure, cancellation
-    during the fold and frozen results. The scanner owns admission and
-    the workflow owns publication and refusal text. Migrate the Windows
-    exclusion and count cases, including the Setup refusal example in
-    `tests/assets/setup_app_probe.mjs`. Update DESKTOP_UI and PERFORMANCE
-    with the behavior and measured costs. Exercise the prior million-row
-    shape through the limited listing and repeated sort. Retain the D10
-    listing deadline and skip reasons. No new task limit or allocation yet.
+- **M2-D12 Include Windows and scale the folder census** (complete, 2026-12-31).
+  Drive scans include Windows. The [in-place fold](WORKFLOWS.md#disk-usage)
+  and [million-folder ceiling](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
+  passed the exact and first-excess cases, cancellation, partial results,
+  release and independent diff and workflow reviews. The isolated ordinary
+  run passed 12,519 cases with six skips. [Measurements](PERFORMANCE.md#integrated-storage-scan--2026-12-31)
+  cover Windows, C:, extreme fan-out, limited listings and repeated sort.
+  No cross-task memory limit.
 - **M2-D13 Measure local allocation** (active, accepted 2026-12-31, after D12).
   Estimate size on disk from the same listing. Count both logical size
   and size on disk by name so folder rows add up. Use logical size for a
@@ -1081,6 +1066,17 @@ Keep the D13 and D14 commits together for delivery.
     folder and across siblings, missing IDs, the tracking limit and overflow.
     Conflicting sizes of 4 and 6 KiB for one ID must give 4 KiB repeated
     in either order.
+  - **Boundary after D12.** Decode both formats in the scanner. One
+    measurement rule feeds both the census and focus. Keep D12's
+    in-place fold and check both byte sums, including a mid-listing
+    failure and drift in either sum. Keep ranking and display together
+    for D14. During a drive walk on a hard-link volume, keep at most
+    1,250,000 distinct IDs, above the [985,747 observed](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
+    This is a count bound, with no memory guarantee. Use the admitted
+    volume and require a nonzero ID for each measured file. Test a
+    duplicate at capacity, first distinct excess, high ID bits and
+    order independence. No per-file probes, retained map or new UI.
+    Verify scanner, workflow and web consumers plus both reviews.
 - **M2-D14 Show what occupies the drive** (active, accepted 2026-12-31, after D13).
   Release with D13 so the chart and table never mix units. Use estimated
   size on disk by name for the folder [icicle](PRESENTATION.md#storage-icicle),

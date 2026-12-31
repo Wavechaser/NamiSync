@@ -471,9 +471,9 @@ Right-click a file, folder or pair, or press Shift+F10, for
 Explorer and Properties check the volume and item first. History items
 offer the recorded path for copying.
 
-[D11–D14](docs/M2_PLAN.md#storage-follow-up) are under way for faster Storage scans
-that include Windows and show size on disk.
-Cloud folder traversal stays out of scope.
+Drive scans include Windows and other system folders where access permits.
+Scans cover up to [one million folders](docs/DEFENSE.md#13-stage-6-scalar-and-retention-walls).
+For a larger tree, choose a smaller folder.
 
 ### M2 Segment C
 

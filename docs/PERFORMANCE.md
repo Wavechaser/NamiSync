@@ -607,6 +607,62 @@ attributes listed zero allocation, for 3.01 GiB of logical size. The earlier
 [handle queries](#system-drive-and-native-directory-listings--2026-12-31)
 found 844,881,920 allocated bytes for the same number of files.
 
+### Integrated Storage scan — 2026-12-31
+
+Use the [earlier method](#system-drive-and-native-directory-listings--2026-12-31)
+on the same host. Each run starts a fresh process and times one scan
+from the admitted root through `_snapshot`, then `StorageReview.summary`
+and the first window of up to 256 rows in default order. Report peak
+and current working set after the scan, in MiB including startup.
+These are diagnostics on shared hardware with uncontrolled caches.
+They exclude dispatch, rendering and interaction. The earlier code at
+`4ea23203` uses a diagnostic million-folder ceiling and disables the
+Windows exclusion for C: only. The earlier and D12 drive scans overlapped
+tests. The live population changed between walks.
+
+**Fixed tree and parity.** On NTFS F: nest 24 folders with one Unicode
+file each (0 through 23 bytes), then 2,048 siblings with a Unicode file
+each (index modulo 251 bytes). Add empty `.synctrash` and a second name
+for the eight-byte file at the root. Set directory times before measuring.
+Compare the entire snapshot and all focused listings by hashing their
+dataclass representations, including IDs, timestamps and errors.
+On exFAT use the existing card without writes.
+D11 (`907d5c79`) matched the reference on both trees. The fixed tree
+had 2,074 folders, 2,073 file names and 252,064 logical bytes. The card
+had 18 folders, 10 files and 74,104,097 bytes. A separate wrapper counted
+one listing handle per folder per walk and again per focus. All 4,184
+closed. FAT32 and a live mounted volume were not tested.
+
+| Tree and walk | Scan s | Review s | Peak / current MiB | Folders | Files | Logical bytes | Partial / unreadable / skipped |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed earlier | 1.141 | 0.003 | 42.7 / 42.7 | 2,074 | 2,073 | 252,064 | 0 / 0 / 0 |
+| Fixed D11 | 0.260 | 0.003 | 42.0 / 42.0 | 2,074 | 2,073 | 252,064 | 0 / 0 / 0 |
+| Windows earlier | 25.974 | 0.019 | 126.9 / 118.6 | 150,857 | 208,942 | 53,453,328,042 | 24 / 53 / 0 |
+| Windows D12 | 17.733 | 0.020 | 109.1 / 103.8 | 150,857 | 208,942 | 53,453,328,042 | 24 / 53 / 0 |
+| C: earlier | 252.649 | 0.161 | 467.2 / 425.0 | 786,256 | 973,677 | 332,546,428,051 | 245 / 892 / 82 |
+| C: D12 | 162.764 | 0.113 | 361.7 / 330.7 | 786,737 | 974,462 | 332,561,633,861 | 278 / 881 / 100 |
+
+**D12 retention.** Repeat the earlier million-folder wide shape through
+the actual traversal and fold, substituting decoded entries for native
+I/O. Use 999,999 direct children with distinct IDs and one file each.
+Feed the workflow the same direct folder names on focus. Separately
+supply a flat folder with 32,769 files of 1 through 32,769 bytes. Both
+listings switched to descending size. Check the last window after a
+second sort. Drop the view and snapshot and collect garbage. Report
+whole-process peak / current working set in MiB, including the Python
+allocator's retained memory. The measurement excludes native listing
+latency and does not establish a deadline for real folders.
+
+| Shape | Scan | First table | Repeat sort | Current after release |
+| --- | ---: | ---: | ---: | ---: |
+| 999,999 children | 425.5 / 386.2 | 692.5 / 676.2 | 811.3 / 682.4 | 46.5 |
+| 4,096 files and omitted row | 41.4 / 40.9 | 46.6 / 44.9 | 46.6 / 45.2 | 43.2 |
+
+The wide scan, first table and second sort took 11.62, 3.06 and
+2.43 seconds. The corresponding file case took 11, 48 and 6 ms.
+Diagnostic SHA-256 prefixes `296813287E75FD93` (scan and review),
+`2ADFAFF3E821435E` (listing handles) and `26DEB1A414FD3865` (retention).
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:

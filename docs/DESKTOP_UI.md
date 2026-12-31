@@ -2050,8 +2050,8 @@ Review the other path and the recording switch before choosing Compare.
   listing. A short notice explains listing lag and hard links. Rows mark
   cloud files and NamiSync entries. **Partial** marks a measured folder
   with gaps below it. **Unreadable** means its listing failed. **Not scanned**
-  marks skipped folders, including Windows on a drive scan and redirected
-  folders. A parent listing supplies no size for their contents. **Changed since scan**
+  marks skipped folders, including links and folders marked for cloud
+  recall. A parent listing supplies no size for their contents. **Changed since scan**
   offers Rescan. If the file list fails, keep the scanned folders and
   totals. Distinguish a missing or changed folder, an unsupported name,
   incomplete entry details, a timeout and busy readers. **Retry** reads

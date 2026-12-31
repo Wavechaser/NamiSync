@@ -589,7 +589,7 @@ cases.set("storage-lost", async () => {
   panel.render(h.task, h.railViews.get(TASK_A));
   assert.ok(!panel.element.querySelector(".nami-progress--indeterminate").hidden);
   const ended = terminalSnapshot(TASK_A, scanningStorage.session_id, 2);
-  const error = "More than 100,000 folders. Choose a smaller folder.";
+  const error = "More than 1,000,000 folders. Choose a smaller folder.";
   deliver(h, {...ended, session_state:"refused", lifecycle_state:"refused",
     terminal_result:{...ended.terminal_result, error, disposition:"unrun", headline:"refused"}});
   panel.render(h.task, h.railViews.get(TASK_A));

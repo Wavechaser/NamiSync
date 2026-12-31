@@ -193,7 +193,9 @@ The [Storage workflow](../namisync/workflows/storage.py) reserves its one
 volume for a [scanner walk](SCANNER.md#disk-usage-walk). Check cancellation
 between entries and during aggregation. Roll direct file counts and bytes
 backwards through parent indexes to obtain subtree bytes, file and folder
-counts. Propagate incomplete coverage to ancestors. An unlisted folder has
+counts. Replace parents in the private queue, then publish its frozen
+records as a tuple. Propagate incomplete coverage and any bytes measured
+before a listing failed to ancestors. The failed folder itself has
 unknown size, and its readable ancestors report partial sums. Publish only
 after the final cancellation check. Runtime releases the in-memory result
 on task retirement or close. This path uses no ledger, History or recents.

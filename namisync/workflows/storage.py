@@ -5,7 +5,7 @@ from __future__ import annotations
 import heapq
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -16,8 +16,8 @@ from namisync.core.pathing import fold_path_text, lexical_absolute_path
 from namisync.core.scalars import MAX_SIGNED_64, ScalarDomainError, checked_add_signed_64
 from namisync.core.session import Disposition, FailureDetail, OperationResult, RunContext, SessionState
 from namisync.modules.scanner import (
-    STORAGE_DIRECTORY_LIMIT, StorageDirectory, StorageEntryError, StorageLimit, StorageRoot, list_storage,
-    storage_chain, walk_storage,
+    STORAGE_DIRECTORY_LIMIT, StorageDirectory as StorageFolder, StorageEntryError, StorageLimit, StorageRoot,
+    list_storage, storage_chain, walk_storage,
 )
 
 
@@ -48,14 +48,6 @@ class StorageRequest:
 class StorageCheckpoint:
     request: StorageRequest
     root: StorageRoot
-
-
-@dataclass(frozen=True, slots=True)
-class StorageFolder(StorageDirectory):
-    size: int | None = None
-    files: int = 0
-    folders: int = 0
-    unread: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +160,26 @@ class StorageSnapshot:
         return StorageListing(children, tuple(files), None, changed, limited, count - len(files), omitted)
 
 
+def _fold(directories: list[StorageFolder], check: Callable[[], None]) -> tuple[StorageFolder, ...]:
+    """Parents precede their children. Replace each parent in the private scanner queue."""
+    for i in reversed(range(len(directories))):
+        check()
+        folder = directories[i]
+        if folder.parent is not None:
+            parent = directories[folder.parent]
+            directories[folder.parent] = replace(
+                parent,
+                size=checked_add_signed_64(parent.size or 0, folder.size or 0, "folder bytes"),
+                files=parent.files + folder.files,
+                folders=parent.folders + 1 + folder.folders,
+                unread=parent.unread or folder.unread,
+            )
+        # Even a failed listing may have contributed files and queued children.
+        if not folder.listed and folder.size is not None:
+            directories[i] = replace(folder, size=None)
+    return tuple(directories)
+
+
 def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
     used = capacity = None
     if root.volume:
@@ -175,27 +187,8 @@ def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
         if info.total is not None and info.free is not None and 0 <= info.total - info.free <= MAX_SIGNED_64:
             used = info.total - info.free
             capacity = info.total
-    directories = walk_storage(root, check)
-    # Parents precede their children in the scanner queue. Fold once backwards.
-    sizes = [d.direct_bytes for d in directories]
-    files = [d.direct_files for d in directories]
-    folders = [0] * len(directories)
-    unread = [d.incomplete for d in directories]
-    result = []
-    for i in reversed(range(len(directories))):
-        check()
-        d = directories[i]
-        parent = d.parent
-        if parent is not None:
-            sizes[parent] = checked_add_signed_64(sizes[parent], sizes[i], "folder bytes")
-            files[parent] += files[i]
-            folders[parent] += 1 + folders[i]
-            unread[parent] |= unread[i]
-        result.append(StorageFolder(
-            parent, d.name, d.modified, d.owned, d.cloud, d.identity, d.direct_files, d.direct_bytes,
-            d.listed, d.incomplete, d.skipped, sizes[i] if d.listed else None, files[i], folders[i], unread[i],
-        ))
-    return StorageSnapshot(root, tuple(reversed(result)), used, capacity)
+    folders = _fold(walk_storage(root, check), check)
+    return StorageSnapshot(root, folders, used, capacity)
 
 
 class StorageInvocation:

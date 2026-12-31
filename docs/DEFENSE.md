@@ -175,7 +175,7 @@ The following population and process-live admission walls are active now:
 - A standalone-integrity candidate admits at most 150,000 unique inventory-
   domain rows before selection retention or verifier start. This count is
   independent of any inventory-tree population.
-- Storage admits 100,000 directories including root, queued and unreadable
+- Storage admits 1,000,000 directories per scan including root, queued, skipped and unreadable
   entries. The scanner refuses the first excess before append. No partial
   tree is published on refusal. File visits do not accumulate file rows in
   the snapshot. A focused listing admits up to 32,768 direct entries in

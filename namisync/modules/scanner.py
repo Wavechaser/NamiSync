@@ -75,7 +75,6 @@ from namisync.core.root_authority import (
 from namisync.core.review import ScanPopulationAdmission
 from namisync.core.session import RunContext
 from namisync.core.scalars import (
-    MAX_PATH_UTF16_UNITS,
     MAX_SIGNED_64,
     ScalarDomainError,
     checked_add_signed_64,
@@ -1492,7 +1491,7 @@ def scan(
 
 # Disk usage consumes listing metadata only. It has no sync ignore policy,
 # per-file identity fallback, sorted file population or persistent records.
-STORAGE_DIRECTORY_LIMIT = 100_000
+STORAGE_DIRECTORY_LIMIT = 1_000_000
 _STORAGE_TRASH = IgnoreSet(exact_names=frozenset(), exclude_owned_temps=False)
 _CLOUD = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
 _FILE_SUPPORTS_REPARSE_POINTS = 0x80
@@ -1516,11 +1515,11 @@ class StorageEntryError(OSError):
 class StorageRoot:
     authority: RootAuthority
     identity: FileIdentity | None
-    windows: str | None
 
     @property
     def volume(self) -> bool:
-        return self.windows is not None
+        path = self.authority.logical_root
+        return path == Path(path).anchor
 
 
 @dataclass(frozen=True, slots=True)
@@ -1536,6 +1535,10 @@ class StorageDirectory:
     listed: bool = False
     incomplete: bool = False
     skipped: bool = False
+    size: int | None = None
+    files: int = 0
+    folders: int = 0
+    unread: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1546,17 +1549,6 @@ class StorageEntry:
     modified: int | None
     owned: bool
     cloud: bool
-    skip_directory: bool
-
-
-def _windows_directory() -> str:
-    read = ctypes.WinDLL("kernel32", use_last_error=True).GetWindowsDirectoryW
-    read.argtypes = [wintypes.LPWSTR, wintypes.UINT]
-    read.restype = wintypes.UINT
-    buffer = ctypes.create_unicode_buffer(MAX_PATH_UTF16_UNITS + 1)
-    if not 0 < read(buffer, len(buffer)) < len(buffer):
-        raise OSError("Windows directory is unavailable")
-    return lexical_absolute_path(buffer.value)
 
 
 def _admit_storage_root(authority: RootAuthority) -> tuple[NativeVolumeInfo, FileIdentity | None]:
@@ -1580,7 +1572,7 @@ def storage_root(path: str) -> StorageRoot:
     path = lexical_absolute_path(path)
     volume, identity = _admit_storage_root(RootAuthority(path))
     authority = RootAuthority(path, volume.evidence.device_id, volume.volume_id)
-    return StorageRoot(authority, identity, _windows_directory() if path == Path(path).anchor else None)
+    return StorageRoot(authority, identity)
 
 
 def storage_chain(directories: Sequence[StorageDirectory], index: int) -> list[StorageDirectory]:
@@ -1601,12 +1593,6 @@ def _check_storage_root(root: StorageRoot, check: Callable[[], None]) -> None:
     _, current = _admit_storage_root(root.authority)
     if current != root.identity:
         raise OSError("Root folder changed")
-
-
-def _skip_storage_directory(root: StorageRoot, path: str, name: str, cloud: bool, redirected: bool) -> bool:
-    return cloud or redirected or (
-        root.windows is not None and _same_logical_path(os.path.join(path, name), root.windows)
-    )
 
 
 class _HandleInfo(ctypes.Structure):
@@ -1751,11 +1737,10 @@ def list_storage(root: StorageRoot, chain: list[StorageDirectory],
         for entry in entries:
             if isinstance(entry, StorageEntryError):
                 raise entry
-            name, directory, size, modified, cloud, redirected, _ = entry
+            name, directory, size, modified, cloud, _, _ = entry
             owned = (_STORAGE_TRASH.excludes(name, is_directory=True) if directory
                      else owned_temp_run_id(name) is not None)
-            skip = directory and _skip_storage_directory(root, path, name, cloud, redirected)
-            yield StorageEntry(name, directory, size, modified, owned, cloud, skip)
+            yield StorageEntry(name, directory, size, modified, owned, cloud)
     _check_storage_root(root, check)
     check()
 
@@ -1795,11 +1780,11 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
                         continue
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
-                    skip = _skip_storage_directory(root, path, name, cloud, redirected)
+                    skip = cloud or redirected
                     child_id = FileIdentity(reader.serial, identifier) if identifier and not skip else None
                     directories.append(StorageDirectory(
                         index, name, modified, _STORAGE_TRASH.excludes(name, is_directory=True),
-                        cloud, child_id, incomplete=skip, skipped=skip,
+                        cloud, child_id, incomplete=skip, skipped=skip, unread=skip,
                     ))
                     if not skip:
                         parents.append(path)
@@ -1813,6 +1798,7 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
         else:
             listed = True
         directories[index] = replace(directory, listed=listed, incomplete=incomplete,
-                                     direct_files=count, direct_bytes=size)
+                                     direct_files=count, direct_bytes=size, files=count, size=size,
+                                     unread=incomplete)
     _check_storage_root(root, check)
     return directories
