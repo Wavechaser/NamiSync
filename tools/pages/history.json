@@ -1,6 +1,6 @@
 {
  "text": {
-  "lede": "A PySide6 prototype ran from 10 to 16 July 2026. On 17 July it was set aside for a documented redesign, and everything since is one repository: M0's headless core in four days, M1's long climb to the v0.1.0 \"Gertrud\" tester build on 11 November, and M2, whose four feature segments had all closed by 27 December: safe database changes, pages for what happened, work that survives a restart, and Browse. Three segments of polish, optimization and simplification remain before its release. The band below is commits per day; each lane under it is a changelog phase, the Claude Code sessions that planned it, or a Git event.",
+  "lede": "A PySide6 prototype ran from 10 to 16 July 2026. On 17 July it was set aside for a documented redesign, and everything since is one repository: M0's headless core in four days, M1's long climb to the v0.1.0 \"Gertrud\" tester build on 11 November, and M2, whose four feature segments closed in December: safe database changes, pages for what happened, work that survives a restart, and Browse. Three more, for polish, simplification and optimization, finish it before its release. The band below is commits per day; each lane under it is a changelog phase, the Claude Code sessions that planned it, or a Git event.",
   "modTitle": "Four in five commits touched the plans; since October the web UI has led, and the domain modules have changed little"
  },
  "proto": {
@@ -429,14 +429,14 @@
    "s": "2026-11-18",
    "e": "2026-12-16",
    "col": "var(--m2)",
-   "text": "Lasting and legible: what NamiSync did, knows and was doing should survive restarts, crashes, restores and schema changes, and be shown honestly. Four feature segments closed between 6 and 27 December, with a simplification of the desktop between them. Polish, optimization and simplification are open again before the release.",
+   "text": "Lasting and legible: what NamiSync did, knows and was doing should survive restarts, crashes, restores and schema changes, and be shown honestly. Four feature segments closed in December, with a simplification of the desktop between them. Polish, further simplification and optimization follow before the release.",
    "points": [
     "Segment A (closed 6 Dec): live data guarded, v0.1.0 databases migrate with a verified backup, one review surface, 128 open tasks, planning 100k files in 12 s.",
     "Segment B (13 to 24 Dec): History, Locations and Database pages, database maintenance and pruning, presets, retry in place, rail actions, and a command line that can do nearly all of it.",
     "Segment S (16 to 20 Dec): each fact decided once, and task snapshots in place of event drains. Segment G (20 to 22 Dec) polished pages, presets, tables and the calendar.",
     "Segment C (25 to 26 Dec): open tasks, queued runs and deliberate pauses survive a restart, and nothing starts by itself.",
-    "Segment D (26 to 27 Dec): Browse compares two folders, adopts checksums and maps disk usage without planning a sync.",
-    "Still open: G for drag-and-drop Setup and live checksums, O for optimization, S for consolidation below the desktop, then the release."
+    "Segment D (26 to 27 Dec): Browse compares two folders, adopts checksums and maps disk usage without planning a sync. It reopened on 31 Dec for faster scans of whole drives.",
+    "From 28 December, toward the release: G adds drag-and-drop Setup, live checksums and Windows notifications, S removes redundant work below the desktop, and O makes reviews, History and Browse faster and lighter."
    ]
   },
   {

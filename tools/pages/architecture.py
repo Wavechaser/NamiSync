@@ -12,8 +12,8 @@ from pathlib import Path
 from ._common import source_figures
 
 # Review these two with the model whenever the architecture changes.
-STATUS = "with M2's feature segments A to D closed, and G, O and S open to finish it before release"
-REVIEWED = "28 Dec 2026"
+STATUS = "with M2's feature segments A to D closed, and G, S and O finishing it before release"
+REVIEWED = "1 Jan 2027"
 
 
 SOURCE_SUFFIXES = {".py", ".js", ".css", ".html"}
@@ -87,6 +87,8 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
          desc="Each view belongs to one task and reads only its completed snapshot. Storage also lists the open folder afresh, waiting at most four seconds. Each drive is queried on its own daemon thread with a 3 s deadline, so one unreachable drive never holds up the others.")
     node("host.shell", "Shell actions", "Copy path, show in Explorer, Properties, for one row.", [W + "shell_actions.py", W + "native_shell.py"], "host", W + "shell_actions.py",
          desc="The page names a row, never a path. The path recorded for that row is checked again by the workflows (shell_paths.py) before Windows is asked, once and without a retry.")
+    node("host.feedback", "Taskbar and banners", "Task progress and attention on the Windows taskbar; optional banners when background work ends.", [W + f for f in ["feedback.py", "notifications.py", "taskbar.py", "notification_preferences.py"]], "host", W + "feedback.py",
+         desc="The taskbar and the banners each have their own worker thread, so Windows can never stall a task or the exit. Banners are off until chosen in Settings, and results that end within two seconds share one. Only a failure, a refusal or a checksum mismatch flashes the button, and nothing here brings the window to the front.")
     node("host.channel", "Document channel", "Sole host-to-page sink; 64 KiB posts, 64 queued.", [W + "document_channel.py"], "host", W + "document_channel.py")
     node("host.ready", "Readiness gate", "Bilateral document liveness before commands open.", [W + "readiness.py"], "host", W + "readiness.py", states=["readiness"])
     node("host.look", "Window appearance and frame", "Mica with the page extended into the caption, dark mode, high contrast and accent from Windows.", [W + "appearance.py", W + "frame.py"], "host", W + "frame.py")
@@ -118,7 +120,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("disp.dispatcher", "Dispatcher", "submit, pause, resume, cancel, close, shutdown; scheduler thread.", ["dispatcher/dispatcher.py", "dispatcher/__init__.py"], "disp", "dispatcher/dispatcher.py")
     node("disp.bus", "Event hub", "Per-session sequencing, bounded replay, audit pump.", ["dispatcher/event_bus.py"], "disp", "dispatcher/event_bus.py", states=["hubclose"])
     node("disp.custody", "Volume custody", "Resource leases: in-process set or Windows named mutexes.", ["dispatcher/custody.py"], "disp")
-    node("disp.store", "Session store", "Process-local session metadata; what survives a restart is in the recovery store.", ["dispatcher/store.py"], "disp")
+    node("disp.store", "Session store", "Optional process-local mirror of session metadata. The app runs without one; what survives a restart is in the recovery store.", ["dispatcher/store.py"], "disp")
     node("disp.contracts", "Registry contracts", "WorkflowRegistration, PreparedSession, AuditObserver, control matrix.", ["dispatcher/contracts.py"], "disp")
 
     # ---- workflows
@@ -133,7 +135,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
 
     node("wf.presets", "Presets", "Preset views and flags; apply admits folders afresh.", ["workflows/presets.py"], "wf", "workflows/presets.py")
     node("wf.browse", "Comparison and Storage", "Two-folder comparison, disk usage census, drive overview.", ["workflows/comparison.py", "workflows/storage.py", "workflows/volumes.py"], "wf", "workflows/comparison.py", states=["comparestatus"],
-         desc="Read-only workflows behind Browse. A comparison walks both folders in full and merges them by path, using the planner's own test for equal files; recording the scans in the ledger is a choice, off by default. Storage walks one folder or drive and rolls sizes up the tree. Neither result outlives its task.")
+         desc="Read-only workflows behind Browse. A comparison walks both folders in full and merges them by path, using the planner's own test for equal files; recording the scans in the ledger is a choice, off by default. Storage walks one folder or drive, up to a million folders, and rolls allocated and logical sizes up the tree. Neither result outlives its task.")
     node("wf.queued", "Saved run input", "Encodes and decodes the exact plan or check a queued or paused run needs.", ["workflows/queued.py"], "wf", "workflows/queued.py",
          desc="Turns a committed execution or an integrity check into bounded frames and back. Decoding rebuilds the plan and checks its fingerprint and the committed selection again; it never invents a scan, a review or a new commitment.")
 
@@ -250,6 +252,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("brev", "host.drain", "host.browse", "call", "comparison · storage view", ["browseres"], "The registry builds one view per task from the finished snapshot.")
     edge("bwin", "host.browse", "page.browse", "call", "windows · folder chart", ["browseres", "visible"], "Windowed rows of the merged tree or the open folder, and the blocks of the icicle chart.")
     edge("drives", "host.browse", "wf.browse", "call", "read_volume", [], "Label, file system, type, connection and space of one drive letter. No scan and no database.")
+    edge("feedback", "host.drain", "host.feedback", "call", "progress · finished run", ["views"], "The registry offers live progress, and hands over a run's first live result once its start is committed. A repair read, a reopened review or a saved pause announces nothing.")
     edge("shell", "host.commands", "host.shell", "call", "shell_action", [], "Copy, Explorer or Properties for one row the page points at.")
     edge("adopt", "wf.runtime", "db.adoption", "call", "commit_adoption", ["adoption"], "Consumes the review's one-use token, then writes under the ledger's shared claim.")
     edge("wadopt", "db.adoption", "ext.ledger", "persist", "one update transaction", ["adoption", "claim"], "")
@@ -324,7 +327,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("integrity", G4, "Integrity selection and result", "core.integrity", ["mods.verifier", "wf.inventory", "wf.sync"], "core/integrity.py", "What the verifier is asked to read, and what each item turned out to be.",
         ["IntegritySelection / PostCopySelection", "IntegrityOutcome: result, reason, read_strategy, recording, record_disposition", "content evidence: xxh3_128, digest, bytes, provenance"], ["integrity", "invverify"])
     con("browseres", G4, "Browse results", "wf.browse", ["host.browse", "page.browse"], "workflows/comparison.py", "Finished snapshots that belong to one task. Nothing about them is saved.",
-        ["ComparisonSnapshot: merged tree, one row per path, ≤ 150,000 rows", "row: both sides, status, differing descendants, checksum verdict when recorded", "StorageSnapshot: folder tree with subtree bytes, files and folders", "StorageListing: the open folder read again, ≤ 32,768 entries in full"], ["comparestatus", "storagelisting"])
+        ["ComparisonSnapshot: merged tree, one row per path, ≤ 150,000 rows", "row: both sides, status, differing descendants, checksum verdict when recorded", "StorageSnapshot: folder tree with allocated and logical bytes; a drive also shows used space the scan could not account for", "StorageListing: the open folder read again; all files up to 32,768 entries, then the largest 4,096"], ["comparestatus", "storagelisting"])
     con("rootauth", G4, "RootAuthority and RootHold", "core.root", ["mods.executor", "mods.verifier", "mods.scanner"], "core/root_authority.py", "Ephemeral evidence, never lasting permission. Each consumer admits under its own policy; a hold must be confirmed and its directory re-checked before each access.",
         ["logical_root, reviewed_anchor, expected_volume_id", "hold_root() → RootHold.confirm(), require_ordinary()"], ["rootissue"])
     con("recorder", G5, "Recorder (SyncRunRecorder)", "core.execution", ["mods.executor", "db.recorder", "wf.inventory"], "core/execution.py", "The core ledger-mutation protocol the db implements; writes only after the filesystem operation succeeds.",
