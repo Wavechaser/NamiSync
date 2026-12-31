@@ -24,7 +24,8 @@ The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
-[O31–O37](#memory-per-sync-and-inventory-row) are proposed for Segment O.
+[O31–O37](#memory-per-sync-and-inventory-row) and
+[O38–O42](#browse-and-locations) are proposed for Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1195,7 +1196,8 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
   work and preparing for Windows session end. Reduce the memory retained
-  by Sync and Inventory rows. Service the open defects below.
+  by Sync, Inventory and Browse results. Speed up folder navigation,
+  comparison opening and Locations updates. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
   and O5 closed on decisions. O8, O27 and O28 closed on 2026-12-30
@@ -1205,7 +1207,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
-  the [sibling review](#m2-sibling-review). O31–O37 were proposed on 2026-12-31.
+  the [sibling review](#m2-sibling-review). O31–O42 were proposed on 2026-12-31.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1574,16 +1576,70 @@ saved little.
   Compare whole projections, orders and windows for one file, a folder,
   highlighted rows, dependencies, moves, filters, clear and select all.
   Measure elapsed time and traced peak for the full command. Clear and
-  select all change every row, so expect little there.
+  select all can change most rows. Check that disabled rows stay disabled.
 - **M2-O37 Share repeated facts when reopening a saved Sync** (proposed).
   A reopened pause holds about half as much again as the same pause
   before closing. After validating each record, reuse equal paths, keys, stats
-  and dependencies within the plan. Point settled results and evidence at
-  the plan's ids and paths, and share their other equal values. Follow the
+  and dependencies within the plan. Reuse plan ids and paths in settled
+  results and evidence only on exact equality, including path spelling.
+  Share other equal values across the reopened results.
+  Preserve distinct recorded identities and post-copy stats. Follow the
   sharing rules O31 and O34 settle, so do it after them. Keep the saved
   frames, every decoder check and refusal, and result order. Compare
   checkpoints, items and History for queued, executing and verifying
   pauses, then resume to completion. Report open and resume time.
+
+#### Browse and Locations
+
+O38–O42 are independent proposals in suggested priority order. Use the
+[Browse and Locations trials](PERFORMANCE.md#browse-and-locations--2026-12-31)
+to choose matched comparisons. Keep the existing population limits, wire
+replies and review authority. Compare memory across all owners of a result,
+counting shared objects once, and report process peak and elapsed time
+separately. Leave idle polling, WebView2 memory policy and the task rail
+unchanged.
+
+- **M2-O38 Find Storage children without searching the whole drive** (proposed).
+  The scanner appends siblings together in ascending parent index order.
+  Make that ordering explicit and use one workflow lookup for the child
+  range in both focused listings and the icicle. Keep the root separate
+  and avoid a second census index. Compare child positions and complete
+  charts for deep, empty, wide, skipped and partial folders, including
+  ties, remainders and zoom. Require faster navigation on a large census.
+  Time live reads separately and preserve their checks and failure states.
+- **M2-O39 Share Storage folder names and volume identity** (proposed).
+  Keep the full file index per identified folder and the volume serial
+  once per walk. Preserve volume and folder checks on traversal and live
+  reads, repeated-directory detection and behavior without stable ids.
+  Share exactly equal folder names within the walk and release the lookup
+  at its end. Compare complete censuses and focused listings, including
+  replacement, cloud exclusions, hard links and partial coverage.
+  Require lower retained memory on a large drive and check peak memory
+  on a tree with distinct names.
+- **M2-O40 Share equal comparison facts** (proposed).
+  Share identical immutable sides in unrecorded comparisons and identical
+  path spellings across sides. When recording, reuse the scan stat only
+  after full ledger readback and exact equality. Keep each side's recorded
+  identity, evidence and checksum adoption checks. Require lower retained
+  memory for matching pairs with and without recording. Compare mixed
+  results, details, adoption previews and outcomes for case differences,
+  metadata changes within timestamp tolerance, unreadable entries, stale
+  records and conflicting checksums.
+- **M2-O41 Update only changed Locations rows** (proposed).
+  Skip unchanged cell rendering as counts arrive. Keep progressive reads,
+  selected-location priority and ledger replacement checks. Compare a
+  full page through selection, refresh, paging, failed counts and replacement.
+  Check keyboard focus, accessible text and shell targets, including a
+  reused location id with a new shell id. Require fewer row updates and
+  lower renderer CPU during loading with the same reads and visible states.
+- **M2-O42 Reuse the default comparison order** (proposed).
+  Use the workflow tree's sibling order for ascending filename order,
+  including a return from another sort. Keep structure and permutation
+  validation and all other sorts. Require faster opening on the
+  [150,000-row comparison](PERFORMANCE.md#comparison-view--2026-12-26).
+  Compare positions, inverse ranks, visible buffers, windows, anchors and
+  details through search, filters, collapse, focus and sort changes,
+  including nested folders and mixed-case Unicode names.
 
 ### Segment S — Simplify The Desktop
 

@@ -436,6 +436,9 @@ uncertainty if confirmation is lost. Sync uses [compact run receipts](docs/RECOR
 at start and resume. Older builds cannot resume newly tagged runs.
 [O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) propose reducing
 the memory held by open Sync and Inventory tasks.
+[O38–O42](docs/M2_PLAN.md#browse-and-locations) propose smaller Browse
+results, faster Storage navigation and comparison opening, and fewer
+redraws as Locations loads.
 The three [backend ride-alongs](docs/M2_PLAN.md#ride-alongs-and-later) remain
 deferred beyond M2.
 

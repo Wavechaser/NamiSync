@@ -541,6 +541,69 @@ substitutions ran as Python wrappers, so their decode times say nothing
 about an implementation. Unstarted and Verify pauses, private bytes
 and a completed resume were not measured.
 
+### Browse and Locations — 2026-12-31
+
+Design diagnostics at `34cbac72`, Windows x64, CPython 3.15.2. Scratch
+variants only. Count the Python objects reachable from snapshot and
+review once by identity with `sys.getsizeof`, excluding types, code and
+enum members. Process private bytes include allocator overhead and other
+owners. Times on this shared host have uncontrolled caches.
+
+**Storage.** Use the [integrated walk](#integrated-storage-scan--2026-12-31)
+on C: in fresh processes. Compare the retained folder tuple and peak
+private bytes through traversal. The second walk stored file indexes
+with the serial on the root and pooled exact folder names for that walk.
+The live population changed between runs.
+
+| Walk | Folders | Census MiB | Bytes per folder | Traversal peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Current | 789,401 | 279.5 | 371 | 459.8 |
+| Shared | 789,409 | 212.5 | 282 | 391.7 |
+
+On the same current census, retrieve children and build the chart for
+the root, ten parents with the most children, the midpoint and the last
+folder. Searching by parent index took 10.6 ms against 1,094 ms scanning
+the tuple. Child positions and charts matched. This excludes live reads
+and rendering. On the second census the first summary including a live
+root listing took 127 ms then 4.3 ms with that change. The charts matched.
+
+**Comparison.** Use the [mixed fixture](#comparison-view--2026-12-26)
+and two variants with 100 paired folders of 999 matching files each,
+size 4,096 plus file number, distinct file identities and equal timestamps.
+For recorded pairs synthesize separate equal ledger stats with distinct
+row ids and no checksums. Compare the retained snapshot and view after
+returning to filename order. Share equal unrecorded sides, identical
+paths and the scan stat on exact recorded matches.
+
+| Rows | Current MiB | Shared MiB |
+| --- | ---: | ---: |
+| 150,000 mixed | 105.0 | 96.3 |
+| 100,000 matching | 88.0 | 68.1 |
+| 100,000 matching, recorded | 177.3 | 150.1 |
+
+A separate service and task registry check with 4,000 files per side in
+40 folders reduced the recorded result from 1,810 to 1,539 bytes per row.
+Both tasks released their snapshots on close. Separately, on the mixed
+fixture, reusing ascending filename order with validation reduced median
+view construction from 277 to 208 ms over three pairs. Orders, visible
+buffers, summary and a sampled window matched.
+
+**Locations.** Seed 32 one-file locations by CLI in a fresh profile.
+Open Locations twice from History in the source host on a private Windows
+desktop. Sample renderer process CPU over each opening including 2.4 s
+to settle. Both variants issued one list and 32 count reads per opening.
+Of 2,080 row visits per opening, the trial repainted 96 by checking the
+shell id, selection and count state. Renderer CPU was 313 and 266 ms
+before, 109 and 172 ms in the trial. The intervening navigation differed.
+Repeat with identical navigation before drawing an acceptance conclusion.
+
+In separate 12-second settled windows, Setup, Browse, Compare, Storage,
+History, Locations, Database and Settings made no bridge calls. Host and
+WebView2 together used 0–0.65% of one logical processor. A simulated
+stalled drive still polled once per second. Going from one blank task to 64 added
+about 4 MiB in the host and 43 MiB in the renderer. No rail saving was
+measured.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated

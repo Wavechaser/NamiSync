@@ -48,6 +48,14 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Investigate Browse and Locations performance (2026-12-31)
+
+Proposed [O38–O42](docs/M2_PLAN.md#browse-and-locations) after
+[measuring](docs/PERFORMANCE.md#browse-and-locations--2026-12-31)
+Storage navigation and memory, comparison memory and ordering, Locations
+updates and idle CPU. Clarified bulk selection and saved result reuse in
+O36 and O37. No product changes.
+
 #### Investigate memory per Sync and Inventory row (2026-12-31)
 
 Proposed [O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) after
