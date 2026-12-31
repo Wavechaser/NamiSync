@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 80,
+  "next_id": 81,
   "records": [
     {
       "id": "EV-0001",
@@ -2876,6 +2876,34 @@
           "path": "visibility.py",
           "bytes": 5862,
           "sha256": "24de61b5d21a039f2a087bd60657581ba74f76a1fc011af7ca17a53ceeb9b5e7"
+        }
+      ]
+    },
+    {
+      "id": "EV-0080",
+      "title": "M2 Storage, Compare and Locations comparisons",
+      "date": "2026-12-31",
+      "origin": "build/o38 through build/o42, from 0aca9a97 and the intervening row commits",
+      "files": [
+        {
+          "path": "o40/check.py",
+          "bytes": 3493,
+          "sha256": "2a501aa145d32f22d8647886d1f76b6465b4e303512192c24dc7a6f230b02799"
+        },
+        {
+          "path": "o40/measure.py",
+          "bytes": 10186,
+          "sha256": "c959858cfa495dd07ae4436505ad6ded57c72958584953a91b50b51c4e3ae5e6"
+        },
+        {
+          "path": "o40/samples.jsonl",
+          "bytes": 21091,
+          "sha256": "74e9807a67d48943a9d6e5f142174b51a4cd142b8387337c1e79d7ccf1669059"
+        },
+        {
+          "path": "o40/validation.json",
+          "bytes": 661,
+          "sha256": "5e1a3bd0c142b617bbf57a38c8f119d74eb6dedf4717f4e1e7aa9d558951b313"
         }
       ]
     }

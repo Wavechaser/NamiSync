@@ -256,6 +256,11 @@ relative path and rolls the number of differing descendants up each branch.
 The counts include unreadable rows. The runtime retains the result until
 the task closes, including retirement after replacement.
 
+Share the full relative path between sides only on exact spelling.
+With recording off, reuse one immutable side when every displayed
+fact is identical. A Same verdict alone can still hide a difference
+in timestamps or unmanaged attributes. Keep both exact values in Details.
+
 ### Recording a comparison
 
 Record in Inventory defaults off. Submission freezes the choice. When
@@ -291,6 +296,8 @@ or disagreement. Suppress evidence for ambiguous keys. Details retain the
 status and pair verdict from the scan, including the distinction between
 ordinary and adopted checksums. For a matched file pair, also keep the
 two row identities, locations, scope tokens and exact recorded stats.
+Reuse each side's own scan stat only after ledger readback confirms the
+scope, exact path, present state and equality of every stat field.
 Recording itself never hashes or adopts checksums.
 
 ### Checksum adoption

@@ -283,6 +283,26 @@ as criteria below or in the [Browse rows](M2_PLAN.md#browse-and-locations).
   CPU opening the same 32 locations from History, with identical navigation,
   reads and settle intervals.
 
+### Comparison retention — 2026-12-31
+
+For O40 use [the Browse inputs](#browse-and-locations--2026-12-31) at
+`0aca9a97` with only the comparison workflow changed. One fresh process
+per fixed graph, hash seed 17, identical field values, construction order
+and mapping keys. The [record](../evidence/EV-0080/o40/validation.json)
+compares every row, node, detail, index, order, buffer, summary and page
+after sorting by A size descending then filename ascending. All matched.
+The recorded fixture supplies synthetic ledger readbacks. Live recording
+and adoption use separate tests.
+
+| Rows | Retained MiB | Private MiB | Peak commit MiB | Elapsed s |
+| --- | ---: | ---: | ---: | ---: |
+| 150,000 mixed | 105.0 → 96.3 | 208.1 → 202.6 | 241.2 → 237.8 | 2.83 → 3.12 |
+| 100,000 matching | 88.0 → 68.1 | 191.7 → 139.8 | 215.7 → 214.9 | 2.48 → 2.40 |
+| 100,000 matching, recorded | 176.4 → 149.5 | 323.7 → 268.7 | 338.7 → 294.3 | 4.04 → 3.93 |
+
+Only retained bytes on matching pairs decide this comparison. Process
+and elapsed diagnostics cover input construction through the final sort.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

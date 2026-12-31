@@ -56,6 +56,9 @@ def test_comparison_uses_planner_tolerance_attributes_size_and_both_spellings():
     for left, right in ((a, b), (b, a)):
         rows = _merge(left, right)
         assert rows["equal"].status == "same"
+        for side, scan in ((rows["equal"].a, left), (rows["equal"].b, right)):
+            assert side.modified == scan.files[0].mtime_ns
+            assert side.attributes == scan.files[0].metadata.attributes
         for key in ("outside", "hidden", "length"):
             assert rows[key].status == "differs"
         assert rows["Conflict"].status == "type"
@@ -63,6 +66,16 @@ def test_comparison_uses_planner_tolerance_attributes_size_and_both_spellings():
         assert case.status == "case"
         assert (case.a.path, case.b.path) == (left.files[4].rel_path, right.files[4].rel_path)
         assert rows[""].differences == 5
+
+
+def test_unrecorded_comparison_shares_only_exact_side_values():
+    left = _scan(None, (_file("same", 1), _file("changed", 2)))
+    right = _scan(None, (_file("same", 3), _file("CHANGED".lower(), 4, size=8)))
+    rows = _merge(left, right)
+    assert rows["same"].a is rows["same"].b
+    changed = rows["changed"]
+    assert (changed.a.size, changed.b.size) == (7, 8)
+    assert changed.a.path is changed.b.path
 
 
 def test_coverage_is_local_and_missing_observations_below_unknown_folders_are_not_absent():
@@ -96,6 +109,18 @@ def test_current_evidence_requires_exact_subject_live_scope_and_no_invalidation(
         attestation(file.stat), NOW, NOW, "current", None, None, None, None, None,
     )
     assert comparison._evidence(file, valid, "current") == ("current", valid.attestation.content.digest)
+    copied = replace(valid, observed=replace(file.stat, metadata=replace(file.metadata)))
+    recorded = comparison._readback(file, copied, "current")[2]
+    assert recorded.stat == copied.observed
+    assert recorded.stat.metadata is file.metadata
+    for different in (
+        replace(valid, rel_path="ONE"),
+        replace(valid, scope_token="previous"),
+        replace(valid, presence=InventoryPresence.MISSING),
+        replace(valid, observed=replace(file.stat, nlink=2)),
+        replace(valid, observed=replace(file.stat, mtime_ns=file.mtime_ns + 1)),
+    ):
+        assert comparison._readback(file, different, "current")[2] is None
     assert comparison._evidence(file, None, "current") == ("missing", None)
     assert comparison._evidence(file, replace(valid, presence=InventoryPresence.MISSING), "current") == ("missing", None)
     for stale in (

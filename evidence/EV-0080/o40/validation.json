@@ -1,0 +1,19 @@
+{
+  "checker": "2a501aa145d32f22d8647886d1f76b6465b4e303512192c24dc7a6f230b02799",
+  "samples": "74e9807a67d48943a9d6e5f142174b51a4cd142b8387337c1e79d7ccf1669059",
+  "result": "pass",
+  "comparisons": {
+    "mixed": {
+      "saved_bytes": 9060900,
+      "output_digest": "8d0cabf2783ec38c99ab7e78d5924e7337fef19918e48fd59d68c1e38f3b9e51"
+    },
+    "matching": {
+      "saved_bytes": 20892400,
+      "output_digest": "45441a67839a8e84a758591c2021b35923211e7b487d3b73914e91d68db9f042"
+    },
+    "recorded": {
+      "saved_bytes": 28276200,
+      "output_digest": "47b68753f5495c3b84284061a33252e07f716f0baf931980e1e1a1ff48f13ed3"
+    }
+  }
+}

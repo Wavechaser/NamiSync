@@ -229,9 +229,16 @@ def test_adoption_verify_detects_mismatch_and_only_verified_files_can_donate(tmp
         _check(service, a)
         run = _start(registry, a, b, record=True)
         _finish(registry, run)
-        pair = next(r for r in service.get_task_comparison(run.task_id, run.request_id).rows if r.a and r.a.path == "same")
+        snapshot = service.get_task_comparison(run.task_id, run.request_id)
+        node = next(n for n in snapshot.tree.nodes if n.rel_path == "same")
+        pair = snapshot.rows[node.position]
         assert pair.status == "same" and pair.b.modified - pair.a.modified == 100
+        assert pair.a.path is pair.b.path
+        detail = registry.read_comparison(run.task_id, "detail", expected_revision=0, node_id=node.node_id)
+        assert (detail["a"]["modified"], detail["b"]["modified"]) == (str(stamp), str(stamp + 100))
+        assert (detail["a"]["evidence"], detail["b"]["evidence"]) == ("current", "missing")
         review = registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
+        assert (review["a_to_b"], review["b_to_a"]) == (2, 0)
         result = registry.commit_adoption(run.task_id, run.request_id, review["token"], "a-to-b")
         assert result["adopted"] == 2
         second = _start(registry, b, c, run, record=True)
@@ -1073,5 +1080,8 @@ def test_close_finished_keeps_unread_comparison_before_view_open(tmp_path, monke
         result = registry.close_tasks(((run.task_id, run.session_id),))
         assert result.tasks[0].disposition == "kept"
         assert registry.read_comparison(run.task_id, "summary")["unread"]
+        if record:
+            review = registry.review_adoption(run.task_id, run.request_id, None, uuid4().hex)
+            assert (review["a_to_b"], review["b_to_a"], review["empty_reason"]) == (0, 0, "no-match")
         registry.close_task(run.task_id, run.session_id)
         assert not service._runtime._comparisons and not store.read()

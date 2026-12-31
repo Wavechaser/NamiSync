@@ -66,12 +66,16 @@ class ComparisonSide:
     recorded: _RecordedFile | None = None
 
 
-def _side(value: Observation | None, evidence: str | None, recorded: _RecordedFile | None) -> ComparisonSide | None:
+def _side(
+    value: Observation | None, evidence: str | None, recorded: _RecordedFile | None,
+    other: ComparisonSide | None = None,
+) -> ComparisonSide | None:
     if value is None:
         return None
+    path = other.path if other is not None and other.path == value.rel_path else value.rel_path
     if type(value) is UnsupportedRecord:
-        return ComparisonSide(value.rel_path, "unreadable", None, None, None)
-    return ComparisonSide(value.rel_path, "folder" if _directory(value) else "file",
+        return ComparisonSide(path, "unreadable", None, None, None)
+    return ComparisonSide(path, "folder" if _directory(value) else "file",
                           value.size if type(value) is FileRecord else None,
                           value.mtime_ns, value.metadata.attributes, evidence, recorded)
 
@@ -205,8 +209,8 @@ def _evidence(file: FileRecord, row: InventorySnapshot | None, token: str) -> tu
 def _readback(file: FileRecord, row: InventorySnapshot | None, token: str):
     recorded = None
     if (row is not None and row.scope_token == token and row.rel_path == file.rel_path
-            and row.presence is InventoryPresence.PRESENT and row.observed == file.stat):
-        recorded = _RecordedFile(row.row_id, row.location_id, token, row.observed)
+            and row.presence is InventoryPresence.PRESENT and row.observed == (stat := file.stat)):
+        recorded = _RecordedFile(row.row_id, row.location_id, token, stat)
     return (*_evidence(file, row, token), recorded)
 
 
@@ -285,8 +289,11 @@ def merge_comparison(
                 checksums = "agree" if a_digest == b_digest else "differ"
         if status[i] == "unreadable" or a_record is None or b_record is None:
             a_record = b_record = None
-        rows.append(ComparisonRow(_side(left, a_status, a_record), _side(right, b_status, b_record),
-                                  status[i], counts[i], checksums))
+        a_side = _side(left, a_status, a_record)
+        b_side = _side(right, b_status, b_record, a_side)
+        if recording is None and a_side == b_side:
+            b_side = a_side
+        rows.append(ComparisonRow(a_side, b_side, status[i], counts[i], checksums))
     return ComparisonSnapshot(tree, tuple(rows), granularity, admission.large,
                               bool(unread[0] or unread[1] or collisions), recording,
                               tuple(ShellPath.scanned(s.root, s.volume_id, s.volume_evidence) for s in (a, b)))
