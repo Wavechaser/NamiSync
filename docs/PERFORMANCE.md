@@ -325,6 +325,35 @@ The snapshot and root review retained 173.66 MiB in both first
 samples with a busy listing. Only navigation time gates this local
 comparison. Live timings overlap. Excludes rendering and dispatch.
 
+### Storage retention — 2026-12-31
+
+For [O39](M2_PLAN.md#browse-and-locations) compare `360eeaec` with
+only the [scanner](SCANNER.md#disk-usage-walk) changed. Feed each walk
+805,001 synthetic folders with fixed 128-bit indexes and timestamps.
+Count the snapshot and root review together after the first summary.
+With repeated names the fresh pair retained 331,022,376 and 251,388,576
+bytes respectively. Only this reduction and equivalent results decide
+the comparison.
+
+Measure from the start of the walk through the first summary. Distinct
+names exercise the largest temporary name lookup. Report the median
+and range over three fresh processes per variant for this case.
+
+| Diagnostic | Earlier | Shared |
+| --- | ---: | ---: |
+| Repeated names, private MiB | 392.24 | 304.74 |
+| Peak commit MiB | 429.68 | 343.54 |
+| Elapsed s | 10.52 | 9.53 |
+| Distinct names, private MiB | 390.39 (390.22–391.80) | 354.68 (353.73–355.22) |
+| Peak commit MiB | 429.55 (429.52–429.60) | 422.00 (421.85–422.89) |
+| Elapsed s | 10.71 (10.18–10.77) | 9.87 (9.75–10.20) |
+
+The [validator](../evidence/EV-0080/o39/checked.json) matched all
+census fields after pairing each file index with its volume serial.
+A separate F: tree matched on all 11 listings, including a hard link,
+an injected offline folder and a failed parent listing. Substituting
+another folder's handle on focus returned unavailable on both builds.
+
 ### Published Sync scans — 2026-12-31
 
 O35 compares `6695deb0` with only the publication change. Each side

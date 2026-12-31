@@ -1544,7 +1544,7 @@ class StorageDirectory:
     modified: int | None
     owned: bool
     cloud: bool
-    identity: FileIdentity | None = None
+    file_index: int | None = None
     direct_files: int = 0
     direct_bytes: int = 0
     direct_allocated: int = 0
@@ -1692,7 +1692,7 @@ class _StorageReader:
             raise ctypes.WinError(ctypes.get_last_error())
         return handle
 
-    def _verify(self, handle: int, expected: FileIdentity | None) -> None:
+    def _verify(self, handle: int, expected: int | None) -> None:
         info = _HandleInfo()
         if not self.info(handle, ctypes.byref(info)):
             raise ctypes.WinError(ctypes.get_last_error())
@@ -1700,16 +1700,16 @@ class _StorageReader:
                 or info.attributes & (FILE_ATTRIBUTE_REPARSE_POINT | _CLOUD)
                 or f"{info.serial:08X}" != self.serial):
             raise OSError("Not a local folder on the scanned volume")
-        if self.root.identity is not None and (
-            expected is None or file_identity_from_windows_handle(handle, self.query) != expected
-        ):
-            raise OSError("Folder changed")
+        if self.root.identity is not None:
+            current = file_identity_from_windows_handle(handle, self.query) if expected is not None else None
+            if current is None or current.volume_serial != self.serial or current.file_index != expected:
+                raise OSError("Folder changed")
 
-    def entries(self, path: str, identity: FileIdentity | None):
+    def entries(self, path: str, file_index: int | None):
         self.check()
         handle = self._open(path)
         try:
-            self._verify(handle, identity)
+            self._verify(handle, file_index)
             first_page = True
             while True:
                 self.check()
@@ -1760,7 +1760,7 @@ def list_storage(root: StorageRoot, chain: list[StorageDirectory],
     _check_storage_root(root, check)
     path = os.path.join(*(directory.name for directory in chain))
     reader = _StorageReader(root, check)
-    with closing(reader.entries(path, folder.identity)) as entries:
+    with closing(reader.entries(path, folder.file_index)) as entries:
         for entry in entries:
             if isinstance(entry, StorageEntryError):
                 raise entry
@@ -1804,9 +1804,11 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[Sto
     correction: int | StorageLinkError | None = 0 if root.volume and not hardlinks else None
     reader = _StorageReader(root, check, links is not None)
     path = root.authority.logical_root
-    directories = [StorageDirectory(None, path, None, False, False, root.identity)]
+    root_index = root.identity.file_index if root.identity is not None else None
+    directories = [StorageDirectory(None, path, None, False, False, root_index)]
     parents: deque[str] = deque()
-    seen: set[FileIdentity] = set()
+    seen: set[int] = set()
+    names: dict[str, str] = {}
     for index, directory in enumerate(directories):
         check()
         if directory.skipped:
@@ -1816,12 +1818,12 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[Sto
         count = size = allocated = 0
         incomplete = False
         try:
-            identity = directory.identity
-            if identity is not None:
-                if identity in seen:
+            file_index = directory.file_index
+            if file_index is not None:
+                if file_index in seen:
                     raise OSError("Repeated directory")
-                seen.add(identity)
-            with closing(reader.entries(path, identity)) as entries:
+                seen.add(file_index)
+            with closing(reader.entries(path, file_index)) as entries:
                 for entry in entries:
                     if isinstance(entry, StorageEntryError):
                         incomplete = True
@@ -1844,7 +1846,8 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[Sto
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
                     skip = cloud or redirected
-                    child_id = FileIdentity(reader.serial, identifier) if identifier and not skip else None
+                    child_id = identifier if identifier and not skip else None
+                    name = names.setdefault(name, name)
                     directories.append(StorageDirectory(
                         index, name, modified, _STORAGE_TRASH.excludes(name, is_directory=True),
                         cloud, child_id, incomplete=skip, skipped=skip, unread=skip,

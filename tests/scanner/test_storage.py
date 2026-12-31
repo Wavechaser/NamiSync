@@ -142,6 +142,39 @@ def test_walk_checks_child_itself_after_replacement(tmp_path, monkeypatch, chang
         assert child_row.incomplete and not child_row.listed
 
 
+def test_storage_shares_exact_names_and_keeps_each_folder_index(tmp_path):
+    for parent, child in (("one", "Shared"), ("two", "Shared"), ("three", "shared")):
+        (tmp_path / parent / child).mkdir(parents=True)
+    root = scanner.storage_root(str(tmp_path))
+    walk, _ = scanner.walk_storage(root, lambda: None)
+    leaves = {walk[d.parent].name: d for d in walk if d.parent}
+    assert leaves["one"].name is leaves["two"].name
+    assert leaves["one"].name == "Shared" and leaves["three"].name == "shared"
+    for parent, folder in leaves.items():
+        assert folder.file_index == (tmp_path / parent / folder.name).stat().st_ino
+
+
+@pytest.mark.parametrize("changed", ["serial", "high_bits"])
+def test_focused_storage_checks_full_child_identity(tmp_path, monkeypatch, changed):
+    (tmp_path / "child").mkdir()
+    root = scanner.storage_root(str(tmp_path))
+    walk, _ = scanner.walk_storage(root, lambda: None)
+    original = scanner.file_identity_from_windows_handle
+    queried = []
+
+    def mismatch(*args):
+        observed = original(*args)
+        queried.append(observed.file_index)
+        if changed == "serial":
+            return replace(observed, volume_serial="other")
+        return replace(observed, file_index=observed.file_index ^ (1 << 100))
+
+    monkeypatch.setattr(scanner, "file_identity_from_windows_handle", mismatch)
+    with pytest.raises(OSError, match="Folder changed"):
+        list(scanner.list_storage(root, walk, lambda: None))
+    assert queried == [walk[1].file_index]
+
+
 def test_repeated_identity_is_not_listed_twice(tmp_path, monkeypatch):
     root = scanner.storage_root(str(tmp_path))
     (tmp_path / "alias").mkdir()
@@ -371,7 +404,7 @@ def test_no_identity_requires_known_absence_of_reparse_support(tmp_path, monkeyp
     (tmp_path / "folder" / "hello").write_bytes(b"123")
     monkeypatch.setattr(scanner, "file_identity_from_windows_handle", lambda *a: pytest.fail("queried ID"))
     walk, _ = scanner.walk_storage(root, lambda: None)
-    assert walk[1].direct_bytes == 3 and walk[1].identity is None
+    assert walk[1].direct_bytes == 3 and walk[1].file_index is None
     entry, = scanner.list_storage(root, walk, lambda: None)
     assert entry.name == "hello" and entry.size == 3
 
@@ -494,7 +527,7 @@ def test_native_listing_matches_stat_across_multiple_pages(tmp_path, monkeypatch
     root = scanner.storage_root(str(tmp_path))
     monkeypatch.setattr(scanner, "storage_chain", lambda *a: pytest.fail("census rebuilt a chain"))
     walk, _ = scanner.walk_storage(root, lambda: None)
-    assert len(walk) == 2 and walk[1].identity.file_index == parent.stat().st_ino
+    assert len(walk) == 2 and walk[1].file_index == parent.stat().st_ino
     assert walk[1].modified == parent.stat().st_mtime_ns
     assert walk[1].direct_bytes == sum(range(180)) and walk[1].direct_files == 180
     files = scanner.list_storage(root, walk, lambda: None)

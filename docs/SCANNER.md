@@ -277,6 +277,12 @@ admission. On NTFS and ReFS, `FileIdExtdDirectoryInfo` supplies the child's
 showing no reparse support and use `FileFullDirectoryInfo`. Never retry
 with weaker checks. This path was exercised on exFAT. FAT32 is unverified.
 
+Store the full file index on each identified folder. The admitted root
+supplies the volume serial for every index in the census. Compare both
+parts on each identified handle, including focused reads. Track visited
+indexes within this volume. Share exactly equal folder names within
+the walk and release the name lookup when it ends.
+
 Open a folder once for listing with `CreateFileW`. Check the opened
 directory's volume serial, attributes and available identity against
 the parent listing or admitted root, then enumerate that same handle
