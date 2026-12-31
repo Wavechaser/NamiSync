@@ -135,7 +135,7 @@ _INITIAL_PROBE = r"""
     status_role: status.getAttribute("role"),
     status_live: status.getAttribute("aria-live"),
     rail_label: rail.getAttribute("aria-label"),
-    rail_actions: rail.querySelector("button")?.textContent,
+    rail_actions: rail.querySelector('[data-action="action-menu"]')?.ariaLabel,
     rail_empty: rail.querySelector(".nami-task-rail__empty-slot")?.textContent,
     startup,
     work_label: work.getAttribute("aria-label"),

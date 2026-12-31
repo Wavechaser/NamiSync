@@ -42,7 +42,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     { id: "resume-all", label: BULK_ACTIONS.resume.label, glyph: "play", run: onResumeAll },
     { id: "stop-all", label: BULK_ACTIONS.cancel.label, glyph: "stop", run: () => onStopAll(actions.trigger) },
     { id: "close-finished", label: BULK_ACTIONS.close.label, glyph: "dismiss", run: () => onCloseFinished(actions.trigger) },
-  ]);
+  ], { id: "new-task", glyph: "add-square-multiple", button: create });
   // The bulk result stays readable until the next bulk request replaces it.
   const notice = document.createElement("p");
   notice.classList.add("nami-task-rail__notice");
@@ -72,7 +72,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   hiddenCount.classList.add("nami-task-rail__hidden");
   const controls = document.createElement("div");
   controls.classList.add("nami-task-rail__controls");
-  controls.append(actions.element, filter.element, create);
+  controls.append(filter.element, actions.element, create);
   // One press is one action: the focus moves between these controls while a key is held.
   controls.addEventListener("keydown", (event) => {
     if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
@@ -81,6 +81,20 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
+  // The gaps above and below the list belong to the rail itself. A card
+  // under the pointer is never the subject of these actions.
+  rail.addEventListener("contextmenu", (event) => {
+    if (event.target === rail || list.contains(event.target)) {
+      event.preventDefault();
+      actions.openAt(event.clientX, event.clientY);
+    }
+  });
+  list.addEventListener("keydown", (event) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    event.preventDefault();
+    const rect = event.target.getBoundingClientRect();
+    actions.openAt(rect.left, rect.bottom);
+  });
   // The rail bottom: History, the one entrance History and Data share (the
   // title strip's selector switches between them), then Settings.
   function pageButton(className, glyph, label, onClick) {

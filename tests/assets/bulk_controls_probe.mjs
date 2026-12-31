@@ -37,9 +37,10 @@ if (process.argv[3] === "rail") {
 {
   // Pause all and Resume all: enablement comes from live capabilities, one
   // request at a time, and the result stays readable in the header notice.
-  const bulkCalls = [];
+  const bulkCalls = [], creations = [];
   const bulkRail = createTaskRail({ ...Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings"].map(name => [name, () => {}])),
+    ["onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings"].map(name => [name, () => {}])),
+  onCreate: () => creations.push("create"),
   onPauseAll: () => bulkCalls.push("pause"), onResumeAll: () => bulkCalls.push("resume"),
   onStopAll: (returnFocus) => bulkCalls.push(["stop", returnFocus]),
   onCloseFinished: (returnFocus) => bulkCalls.push(["close", returnFocus]) });
@@ -50,8 +51,8 @@ if (process.argv[3] === "rail") {
   const reasons = () => [pauseAll, resumeAll, stopAll, closeFinished].map(reason);
   const notice = walk(header).find(element => element.classList.values.has("nami-task-rail__notice"));
   assert.equal(notice.role, "status", "bulk results are announced");
-  assert.deepEqual([trigger.children[0].textContent, menu.role, menu.ariaLabel, menu.hidden, trigger.ariaExpanded],
-    ["Actions", "menu", "Actions", true, "false"]);
+  assert.deepEqual([trigger.ariaLabel, trigger.title, trigger.children.length, menu.role, menu.ariaLabel, menu.hidden, trigger.ariaExpanded],
+    ["Actions", "Actions", 1, "menu", "Actions", true, "false"]);
   assert.deepEqual(menu.children.map((entry) => [entry.role, entry.children[1].textContent]),
     [["menuitem", "Pause all"], ["menuitem", "Resume all"], ["menuitem", "Stop all"], ["menuitem", "Close finished tasks"]]);
   const NONE = ["Nothing can be paused now.", "Nothing can be resumed now.", "Nothing can be stopped now.", "Nothing to close."];
@@ -143,6 +144,38 @@ if (process.argv[3] === "rail") {
   // The menu by keyboard: Down and a click open it at its first entry, Up at its last.
   const key = (value) => menu.dispatch("keydown", { key: value });
   const focused = () => document.activeElement?.dataset.action;
+  const [top, list, history, settings] = bulkRail.element.children;
+  document.defaultView.innerWidth = 1024;
+  const context = (target) => bulkRail.element.dispatch("contextmenu", { target, clientX: 70, clientY: 520 });
+  for (const target of [top, trigger, history, settings]) {
+    context(target);
+    assert.ok(menu.hidden);
+  }
+  renderBulk([]);
+  context(list);
+  const newTask = menu.children[0];
+  assert.deepEqual(menu.children.map(item => item.dataset.action), ["new-task", "pause-all", "resume-all", "stop-all", "close-finished"]);
+  assert.deepEqual([focused(), newTask.ariaLabel, reasons()], ["new-task", "New task", NONE]);
+  key("ArrowUp");
+  assert.equal(document.activeElement, closeFinished);
+  closeFinished.click();
+  assert.deepEqual([bulkCalls, menu.hidden], [[], false]);
+  key("Home");
+  for (const recovery of [null, { state: "fixed-unknown" }, { canCheck: true, checking: true }]) {
+    bulkRail.render([], null, { running: true, recovery });
+    newTask.click();
+    assert.deepEqual([creations, menu.hidden, usable(newTask), focused()], [[], false, false, "new-task"]);
+  }
+  bulkRail.render([], null, { running: true, recovery: { canCheck: true, checking: false } });
+  assert.equal(newTask.children[1].textContent, "Check new task outcome");
+  newTask.click();
+  assert.deepEqual([creations, menu.hidden, focused()], [["create"], true, "action-menu"]);
+  for (const [event, dismiss] of [[{ key: "ContextMenu" }, "Escape"], [{ key: "F10", shiftKey: true }, "Tab"]]) {
+    list.dispatch("keydown", { target: list.children[0], ...event });
+    assert.equal(document.activeElement, newTask);
+    key(dismiss);
+    assert.deepEqual([menu.hidden, focused(), menu.children.length], [true, "action-menu", 4]);
+  }
   for (const [open, entry] of [[() => trigger.click(), "pause-all"], [() => trigger.dispatch("keydown", { key: "ArrowDown" }), "pause-all"],
     [() => trigger.dispatch("keydown", { key: "ArrowUp" }), "close-finished"]]) {
     open();

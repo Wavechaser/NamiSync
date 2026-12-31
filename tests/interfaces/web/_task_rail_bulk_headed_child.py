@@ -167,8 +167,13 @@ const railFacts = () => {
     const center = {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
     return document.elementFromPoint(center.x, center.y)?.closest('button') === value ? center : null;
   };
-  const trigger = button('action-menu'), pause = button('pause-all'), resume = button('resume-all');
+  const pause = button('pause-all'), resume = button('resume-all');
+  const list = document.querySelector('.nami-task-rail__items');
+  const first = cards[0]?.parentElement.getBoundingClientRect();
+  const gap = first && {x: first.left + 12, y: first.bottom + 2};
   return {
+    selected: cards.findIndex((card) => card.ariaCurrent === "page"),
+    entries: pause ? [...pause.parentElement.children].map(item => item.dataset.action) : [],
     titles: cards.map((card) => card.querySelector('.nami-task-card__title')?.textContent ?? null),
     statuses: cards.map((card) => card.querySelector('.nami-task-card__status')?.textContent ?? null),
     shown: cards.map((card) => card.checkVisibility()),
@@ -178,7 +183,8 @@ const railFacts = () => {
     menuOpen: pause?.checkVisibility() ?? null, focused: document.activeElement?.dataset?.action ?? null,
     notice: document.querySelector('.nami-task-rail__notice')?.textContent ?? null,
     noticeRole: document.querySelector('.nami-task-rail__notice')?.getAttribute('role') ?? null,
-    menuPoint: point(trigger), pausePoint: point(pause), resumePoint: point(resume),
+    cardPoint: point(cards[1]), gapPoint: gap && document.elementFromPoint(gap.x, gap.y) === list ? gap : null,
+    pausePoint: point(pause), resumePoint: point(resume),
   };
 };
 """
@@ -212,27 +218,27 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
             then(value)
         return receive
 
-    def click(point: object, then: object, step: str) -> None:
+    def click(point: object, then: object, step: str, button: str = "left") -> None:
         if type(point) is not dict or set(point) != {"x", "y"}:
             raise RuntimeError(f"rail bulk {step} target is unavailable")
-        down = {"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, **point}
-        up = {"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, **point}
+        down = {"type": "mousePressed", "button": button, "buttons": 2 if button == "right" else 1, "clickCount": 1, **point}
+        up = {"type": "mouseReleased", "button": button, "buttons": 0, "clickCount": 1, **point}
         cdp.call("Input.dispatchMouseEvent", down,
                  lambda _v: cdp.call("Input.dispatchMouseEvent", up, lambda _u: then(), step + "-up"),
                  step + "-down")
 
-    # Opens the Actions menu, then presses the entry at the named point.
-    def choose(facts: dict[str, object], entry: str, then: object, step: str) -> None:
+    # Right-click the list, then press the entry at the named point.
+    def choose(point: object, entry: str, then: object, step: str) -> None:
         def opened(open_facts: dict[str, object]) -> None:
             report[step + "_menu"] = open_facts
             click(open_facts[entry], then, step)
 
-        click(facts["menuPoint"], lambda: cdp.evaluate(_wait(f"facts.{entry} !== null"), checked(step, opened), step + "-open"),
-              step + "-menu")
+        click(point, lambda: cdp.evaluate(_wait(f"facts.{entry} !== null"), checked(step, opened), step + "-open"),
+              step + "-menu", "right")
 
     def queued(facts: dict[str, object]) -> None:
         report["queued"] = facts
-        choose(facts, "pausePoint", lambda: cdp.evaluate(_wait(
+        choose(facts["cardPoint"], "pausePoint", lambda: cdp.evaluate(_wait(
             f"facts.notice === {json.dumps(_HELD_NOTICE)}"
             f" && facts.titles.filter((title) => title === {json.dumps(_HELD_TITLE)}).length === 2"
             " && facts.resumeEnabled"), checked("held", held), "held"), "pause-all")
@@ -243,7 +249,7 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
 
     def captured(facts: dict[str, object]) -> None:
         report["capture_dimensions"] = list(decode_png(screenshot))
-        choose(facts, "resumePoint", lambda: cdp.evaluate(_wait(
+        choose(facts["gapPoint"], "resumePoint", lambda: cdp.evaluate(_wait(
             f"facts.notice === {json.dumps(_RESUMED_NOTICE)} && !facts.resumeEnabled"
             " && facts.titles.every((title) => !/paused/i.test(title ?? ''))"),
             checked("resumed", resumed), "resumed"), "resume-all")
@@ -323,6 +329,9 @@ _HEADER_AT_ZOOM = r"""
   const within = (box) => box.left >= edge.left - 0.5 && box.right <= right && box.bottom <= innerHeight;
   const [actions, filter, create] = ['[data-action="action-menu"]', '[data-action="filter-menu"]', ".nami-task-rail__create"]
     .map((selector) => rail.querySelector(selector));
+  const excluded = [actions, filter, create, rail.querySelector(".nami-task-rail__history"), rail.querySelector(".nami-task-rail__settings")];
+  const ignored = excluded.every(control => control.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true}))
+    && actions.nextElementSibling.hidden);
   filter.querySelector(".nami-filter-count").textContent = "127/127";
   const row = [actions, filter, create].map((control) => control.getBoundingClientRect());
   const menus = [actions, filter].map((trigger) => {
@@ -337,7 +346,10 @@ _HEADER_AT_ZOOM = r"""
     apart: row.every((box, index) => row.every((other, at) => index === at
       || box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top)),
     create_top_right: Math.abs(row[2].right + 0.5 - right) <= 1 && Math.abs(row[2].top - row[0].top) <= 1,
-    filter_below: row[1].top >= row[0].bottom, menus};
+    filter_left: Math.abs(row[1].left - edge.left) <= 1 && Math.abs(row[1].top - row[0].top) <= 1,
+    actions_right: Math.abs(row[2].left - row[0].right - parseFloat(getComputedStyle(actions.parentElement.parentElement).gap)) <= 1,
+    chevron_only: actions.classList.contains("nami-button--clear") && actions.textContent === ""
+      && actions.children.length === 1 && actions.firstElementChild.classList.contains("nami-icon--chevron-down"), ignored, menus};
 """
 _RESTORED_CHECK_STEPS = (
     ("verification", r"""
@@ -709,7 +721,7 @@ _STOP_ALL_STEPS = (
   const reached = (item) => { const rect = item.getBoundingClientRect(); return [rect.left + 2, rect.right - 2].every((x) =>
     document.elementFromPoint(x, (rect.top + rect.bottom) / 2)?.closest("[data-action]") === item); };
   return {items: items.map((item) => [item.ariaLabel, item.ariaDisabled]), focused: document.activeElement.dataset.action,
-    reason: bulk("Resume all").lastElementChild.innerText, left: bounds.left - menu.getBoundingClientRect().left,
+    reason: bulk("Resume all").lastElementChild.innerText, left: bounds.left - rail.left,
     unclipped: bounds.left >= rail.left && bounds.right <= rail.right && bounds.bottom <= innerHeight,
     reached: items.every(reached), fits: items.every((item) => item.scrollWidth <= item.clientWidth)};
 """, STOP_ALL_SCREENSHOTS[3]),

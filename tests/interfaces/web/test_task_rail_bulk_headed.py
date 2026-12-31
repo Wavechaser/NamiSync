@@ -150,9 +150,10 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         queued = report["queued"]
         assert queued["pauseEnabled"] is True and queued["resumeEnabled"] is False
         assert (queued["pauseName"], queued["resumeName"]) == ("Pause all", "Resume all. Nothing can be resumed now.")
-        # The menu opens at its first entry; the entry pressed closes it and hands the focus back.
-        opened = report["pause-all_menu"]
-        assert (opened["menuOpen"], opened["focused"]) == (True, "pause-all")
+        # Right-clicking the second task or the gap below the first leaves the first task current.
+        for opened in (report["pause-all_menu"], report["resume-all_menu"]):
+            assert (opened["menuOpen"], opened["focused"], opened["selected"]) == (True, "new-task", 0)
+            assert opened["entries"] == ["new-task", "pause-all", "resume-all", "stop-all", "close-finished"]
         assert queued["noticeRole"] == "status"
         assert queued["notice"] == ""
 
@@ -240,14 +241,13 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
     assert opened["window"][0] <= 1024 and opened["window"][1] <= 640
     assert report["filter_closed"] == {"hidden": True, "focused": "filter-menu"}
 
-    # The header fits at every zoom of that window. Where the rail is too narrow for one
-    # row, the filter goes under Actions; New task stays at the top right.
+    # The widest count fits beside the two icon buttons at every zoom.
     for zoom in child.HEADER_ZOOMS:
         header = report[f"header_{round(zoom * 100)}"]
         assert (evidence / f"rail-header-{round(zoom * 100)}.png").is_file()
         assert header == {
             "within": [True] * 3, "whole": True, "apart": True, "create_top_right": True,
-            "filter_below": zoom in (1.15, 1.25, 1.3),
+            "filter_left": True, "actions_right": True, "chevron_only": True, "ignored": True,
             "menus": [{"within": True, "gap": 2, "fits": True, "closed": True}] * 2,
         }, zoom
 

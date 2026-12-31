@@ -198,8 +198,7 @@ body {
   flex-wrap: wrap;
 }
 
-/* Actions, the filter and New task. Both menus open under the row, not under their
-   own trigger, so that they keep to the rail, whose overflow would clip them. */
+/* Both header menus open under the row so the rail keeps them in view. */
 .nami-task-rail__controls {
   align-items: center;
   display: flex;
@@ -218,34 +217,26 @@ body {
   min-inline-size: min(13rem, 100%);
 }
 
-.nami-task-rail__controls :is(.nami-action-menu__trigger, .nami-filter-menu__trigger) {
+.nami-task-rail__controls .nami-action-menu__popup[data-context] {
+  inline-size: 17rem;
+  position: fixed;
+}
+
+.nami-task-rail__controls .nami-filter-menu__trigger {
   padding-inline: var(--space-3);
 }
 
+.nami-task-rail__controls .nami-action-menu {
+  margin-inline-start: auto;
+}
+
+.nami-task-rail__controls .nami-action-menu__trigger,
 .nami-task-rail__create {
   block-size: 2rem;
   flex: none;
   inline-size: 2rem;
-  margin-inline-start: auto;
+  justify-content: center;
   padding: 0;
-}
-
-/* Zoomed in, the rail beside the work panel is too narrow for the row with 127/127: from
-   there to where the page stacks, the filter has a line of its own under Actions, whose
-   menu still opens under its trigger. */
-@container (48rem < width < 57rem) {
-  .nami-task-rail__controls {
-    flex-wrap: wrap;
-  }
-
-  .nami-task-rail__controls .nami-filter-menu {
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  .nami-task-rail__controls .nami-action-menu__popup {
-    margin-block-start: calc(-2rem - var(--space-2));
-  }
 }
 
 .nami-task-rail__check {

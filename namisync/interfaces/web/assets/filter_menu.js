@@ -1,13 +1,20 @@
 import { createIcon } from "./icons.js";
 import { renderText } from "./render.js";
 
-// How a trigger's menu opens, places itself, moves the focus and closes. items: its
-// item elements, in order. canOpen: asked at each opening.
-function createPopupMenu(root, trigger, menu, items, canOpen = () => true) {
+// A context opening adds one entry before the trigger's usual items.
+function createPopupMenu(root, trigger, menu, regularItems, canOpen = () => true) {
   const view = document.defaultView;
+  let context = null;
 
   function close() {
     menu.hidden = true;
+    if (context) {
+      const { item } = context;
+      context = null;
+      item.remove();
+      delete menu.dataset.context;
+      menu.style.setProperty("inset-inline-start", "");
+    }
     trigger.ariaExpanded = "false";
     document.removeEventListener("pointerdown", outside);
     document.removeEventListener("visibilitychange", foreground);
@@ -20,6 +27,18 @@ function createPopupMenu(root, trigger, menu, items, canOpen = () => true) {
   // Only a scroll that moves the trigger: a list that follows its run scrolls by itself.
   function scrolled(event) { if (event.target.contains(root)) close(); }
   function place() {
+    if (context) {
+      const top = root.getBoundingClientRect().top;
+      menu.style.setProperty("inset-block-end", "auto");
+      menu.style.setProperty("max-block-size", `${view.innerHeight - top - 8}px`);
+      const bounds = menu.getBoundingClientRect();
+      const x = Math.max(8, Math.min(context.x, view.innerWidth - bounds.width - 8));
+      const y = Math.max(top, Math.min(context.y, view.innerHeight - bounds.height - 8));
+      menu.style.setProperty("inset-inline-start", `${x}px`);
+      menu.style.setProperty("inset-block-start", `${y}px`);
+      menu.style.setProperty("max-block-size", `${view.innerHeight - y - 8}px`);
+      return;
+    }
     const rect = trigger.getBoundingClientRect();
     const boundary = root.closest(".nami-work-panel")?.getBoundingClientRect();
     const top = Math.max(0, boundary?.top ?? 0);
@@ -31,8 +50,14 @@ function createPopupMenu(root, trigger, menu, items, canOpen = () => true) {
     menu.style.setProperty("inset-block-end", upwards ? "calc(100% + var(--space-1))" : "auto");
     menu.style.setProperty("max-block-size", `${Math.max(32, Math.min(384, upwards ? above : below))}px`);
   }
-  function open(last = false) {
+  function open(last = false, at = null) {
     if (!canOpen()) return;
+    if (context) close();
+    if (at) {
+      context = at;
+      menu.dataset.context = "true";
+      menu.insertBefore(at.item, regularItems[0]);
+    }
     menu.hidden = false;
     trigger.ariaExpanded = "true";
     place();
@@ -41,7 +66,7 @@ function createPopupMenu(root, trigger, menu, items, canOpen = () => true) {
     document.addEventListener("scroll", scrolled, true);
     view.addEventListener("blur", close);
     view.addEventListener("resize", place);
-    items[last ? items.length - 1 : 0].focus();
+    (at?.item ?? regularItems[last ? regularItems.length - 1 : 0]).focus();
   }
   trigger.addEventListener("click", () => { if (menu.hidden) open(); else close(); });
   trigger.addEventListener("keydown", (event) => {
@@ -52,43 +77,42 @@ function createPopupMenu(root, trigger, menu, items, canOpen = () => true) {
   });
   root.addEventListener("focusout", (event) => { if (!root.contains(event.relatedTarget)) close(); });
   menu.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
+    if (event.key === "Escape" || (context && event.key === "Tab")) {
+      if (event.key === "Escape") event.preventDefault();
       close();
       trigger.focus();
     } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      const items = context ? [context.item, ...regularItems] : regularItems;
       const index = items.indexOf(document.activeElement);
       const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
         : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       items[next].focus();
     }
   });
-  return Object.freeze({ close });
+  return Object.freeze({ close, open });
 }
 
-// A button that opens a menu of actions. entries: each {id, label, glyph, run}, in
-// order. One that cannot be used stays in reach of the keyboard and says why.
-export function createActionMenu(label, entries) {
+// The context entry mirrors a neighboring button. The other actions use
+// the very same menu items and live reasons for either opening.
+export function createActionMenu(label, entries, contextEntry) {
   const root = document.createElement("div");
   root.className = "nami-action-menu";
   const trigger = document.createElement("button");
   trigger.type = "button";
-  trigger.className = "nami-button nami-action-menu__trigger";
+  trigger.className = "nami-button nami-button--clear nami-action-menu__trigger";
   trigger.dataset.action = "action-menu";
   trigger.ariaHasPopup = "menu";
   trigger.ariaExpanded = "false";
-  const caption = document.createElement("span");
-  renderText(caption, label);
-  trigger.append(caption, createIcon(document, "chevron-down", "sm"));
+  trigger.ariaLabel = trigger.title = label;
+  trigger.append(createIcon(document, "chevron-down", "sm"));
   const menu = document.createElement("div");
   menu.className = "nami-menu nami-action-menu__popup";
   menu.setAttribute("role", "menu");
   menu.ariaLabel = label;
   menu.hidden = true;
   root.append(trigger, menu);
-  const items = new Map();
-  for (const entry of entries) {
+  function actionItem(entry) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "nami-menu__item nami-action-menu__item";
@@ -107,13 +131,21 @@ export function createActionMenu(label, entries) {
       trigger.focus();
       entry.run();
     });
-    items.set(entry.id, item);
-    menu.append(item);
+    return item;
   }
+  const items = new Map(entries.map((entry) => [entry.id, actionItem(entry)]));
+  menu.append(...items.values());
   const popup = createPopupMenu(root, trigger, menu, [...items.values()]);
+  const { button, id, glyph } = contextEntry;
+  const extra = actionItem({ id, glyph, label: button.ariaLabel, run: () => button.click() });
+  extra.children[2].hidden = true;
+  function openAt(x, y) { popup.open(false, { x, y, item: extra }); }
 
   // reasons: by entry id, why it cannot be used now, or null.
   function render(reasons) {
+    extra.ariaDisabled = String(button.disabled);
+    extra.ariaLabel = button.ariaLabel;
+    renderText(extra.children[1], button.ariaLabel);
     for (const { id, label: name } of entries) {
       const item = items.get(id);
       const reason = item.children[2];
@@ -123,7 +155,7 @@ export function createActionMenu(label, entries) {
       reason.hidden = reasons[id] === null;
     }
   }
-  return Object.freeze({ element: root, trigger, render });
+  return Object.freeze({ element: root, trigger, render, openAt });
 }
 
 // noun: what the trigger's name counts, one of them if compact: the trigger is then

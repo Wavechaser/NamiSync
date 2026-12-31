@@ -269,7 +269,7 @@ captures; whole-surface blur needs host rasterization investigation.
 
 #### Clear buttons
 
-Use `nami-button--clear` for the rail's New task and Close, Setup folder controls,
+Use `nami-button--clear` for the rail's Actions, New task and Close, Setup folder controls,
 More options, batch removal and Clear results, preset icon actions, review
 search and Details. Keep the icon or label solid over a transparent fill and
 border. Hover adds the task-card highlight and a faint flat border. Press
@@ -1545,11 +1545,10 @@ stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.
 
-The rail header has no title. One row holds the **Actions** menu at the left, the
-filter beside it and New task at the right end. Both menus open under the row from its
-left edge, so that the rail does not clip them. A rail narrowed by zoom, between 110%
-and 133% in the smallest window, has no room for all three: there the filter stands on
-a second line, under Actions, and New task stays at the top right.
+The rail header has no title. One row holds Filter at the left and
+the **Actions** chevron immediately before New task at the right.
+The clear chevron button keeps Actions as its name and tooltip.
+Both menus open under the row from its left edge.
 
 The filter is the shared `createFilterMenu` in its compact form: the filter icon and
 the count, 127, or 25/127 while a group is chosen. Its name and tooltip say "Filter, 127
@@ -1651,6 +1650,13 @@ Tab closes it. An entry that cannot be used keeps its place and its focus, is
 now.", with resumed or stopped for the next two, "Nothing to close.", or "Waiting for
 Pause all to answer." while that request runs. Pressing it does nothing. Pressing one that can be used closes
 the menu, moves the focus to the trigger, then acts. The trigger is never disabled.
+
+Right-click a task or empty list space to open the same menu at the
+pointer with New task first. The Menu key or Shift+F10 opens it from
+the list. These actions apply to the whole rail. Opening the menu keeps
+the selection and page. New task follows the header button's current
+name and availability. The header, History and Data and Settings are
+outside this context menu.
 
 Pause all and Resume all are enabled from the live snapshots' lifecycle and server capabilities, never
 from labels: Pause all when some session has `can_pause` or is waiting to start
