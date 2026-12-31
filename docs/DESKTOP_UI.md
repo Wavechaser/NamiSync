@@ -1782,7 +1782,13 @@ Turning off keeps the selection. If reading the selection fails, the card
 shows defaults for explicit repair and keeps turning off available. Refresh
 checks current state after an uncertain change.
 
-Only selected background finishes enter each two-second group. Banners
+An independent **When Sync starts verification** checkbox starts clear.
+It announces the transition into automatic verification. **Sync execution**
+still covers the final result. When both events fall in one two-second
+group, the final result replaces that run's transition. Mixed groups
+count starts separately from finishes.
+
+Only selected background events enter each two-second group. Banners
 name a single run type or give a run count. One run shows its Setup folders
 below the title, with an arrow from source to target or a two-way arrow for
 Compare. Long paths keep both ends. Grouped results omit paths. Banners flag checksum

@@ -18,6 +18,7 @@ export function installNotifications(root, createNotificationCommands) {
     ["verify", "Verify"], ["rebaseline", "Rebaseline"],
     ["sync-plan", "Plan"], ["inventory", "Inventory scan"],
     ["comparison", "Compare"], ["storage", "Storage scan"],
+    ["sync-verify-started", "When Sync starts verification"],
   ]) {
     const input = document.createElement("input");
     input.type = "checkbox";
@@ -26,6 +27,7 @@ export function installNotifications(root, createNotificationCommands) {
     input.addEventListener("change", saveKinds);
     choices.push(input);
     const label = document.createElement("label");
+    if (value === "sync-verify-started") label.className = "nami-settings__phase";
     label.append(input, caption);
     kinds.append(label);
   }

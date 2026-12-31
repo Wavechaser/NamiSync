@@ -11,7 +11,7 @@ from tests.interfaces.web._drain_fixtures import _record as terminal_record
 
 
 def _record(kind="verify", *, headline="success", state="completed", integrity="verified", phases=()):
-    return SimpleNamespace(kind=kind, state=state, result=SimpleNamespace(
+    return SimpleNamespace(session_id="a" * 32, kind=kind, state=state, result=SimpleNamespace(
         headline=headline, integrity=integrity, canceled=state == "canceled",
         error=r"C:\private\item", phases=phases, recording="ok", audit="ok",
     ))
@@ -142,6 +142,54 @@ def test_folder_text_is_bounded_and_follows_problems():
     summary = notifications.Summary("comparison", folders=("C:\\" + "a" * 500 + "\\Photos", "D:\\"))
     body = summary.text()[1]
     assert body.startswith("C:\\") and body.endswith("\\Photos ↔ D:\\") and len(body) == 70
+
+
+def test_sync_phase_is_independent_background_only_and_cleared_on_return(monkeypatch):
+    state, clock = _worker(monkeypatch)
+    phase = frozenset({"sync-verify-started"})
+    state.select_notifications(phase)
+    assert state.capture_verification("a") is None
+    state._deactivate()
+    late = state.capture_verification("a")
+    state._activate()
+    state._deactivate()
+    late(())
+    assert state._alerts.take(2) is None
+    folders = tuple(map(TaskSetupLocationView, ("source", "target")))
+    state.capture_verification("a")(folders)
+    assert state._alerts.take(2).text() == ("Sync finished · Verification started", "source → target")
+    assert state._attention.take(2) is None
+    clock.now = 3
+    state.capture(_record("sync-execution"))(folders)
+    assert state._alerts.take(5) is None
+    late = state.capture_verification("a")
+    state.select_notifications(frozenset({"sync-execution", "verify"}))
+    assert state.capture_verification("a") is None
+    late(folders)
+    assert state._alerts.take(5) is None
+
+
+def test_linked_phase_only_counts_until_its_own_final_result(monkeypatch):
+    state, clock = _worker(monkeypatch)
+    state.select_notifications(frozenset({"sync-execution", "sync-verify-started"}))
+    state._deactivate()
+    folders = (TaskSetupLocationView("private"),)
+    record = _record("sync-execution", integrity="mismatch")
+    state.capture_verification(record.session_id)(folders)
+    clock.now = 1
+    state.capture(record)(folders)
+    assert state._alerts.take(2).text() == ("Sync finished · Checksum mismatch", "1 with checksum mismatches\nprivate")
+    clock.now = 3
+    state.capture_verification("b")(folders)
+    state.capture_verification(record.session_id)(folders)
+    state.capture(record)(folders)
+    assert state._alerts.take(5).text() == (
+        "1 run finished · 1 verification started · Checksum mismatch", "1 with checksum mismatches",
+    )
+    clock.now = 6
+    state.capture_verification("b")(folders)
+    state.capture_verification("c")(folders)
+    assert state._alerts.take(8).text() == ("2 verifications started", "Follow progress in NamiSync.")
 
 
 def test_filter_before_grouping_and_no_replay_on_new_preferences(monkeypatch):

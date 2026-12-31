@@ -11,9 +11,11 @@ from typing import Callable
 import winreg
 
 
+SYNC_VERIFY_STARTED = "sync-verify-started"
 KINDS = (
     "sync-execution", "baseline", "verify", "rebaseline",
     "sync-plan", "inventory", "comparison", "storage",
+    SYNC_VERIFY_STARTED,
 )
 ISSUES = ("registration", "selection", "save")
 DEFAULT_KINDS = KINDS[:4]

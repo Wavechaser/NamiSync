@@ -1428,8 +1428,15 @@ uses `NamiSync.Desktop`, including custom data roots, and development uses
 Only an individual banner uses the admitted task's Setup folder labels.
 Take them on publication, even if the run finished before its start
 receipt. The worker shortens long labels, makes layout controls visible
-and escapes XML. Merging results drops the labels. Automatic
-verification stays part of Sync execution. A late receipt becomes eligible
+and escapes XML. Merging results drops the labels. The optional automatic
+verification alert follows the live Sync phase event and the existing
+verification-entry latch. Eligibility is sampled on first delivery, which
+can include an unseen event buffered across observer reattachment. Restored
+progress and terminal repair reads produce no phase alert. It has no
+taskbar effect. A selected final
+result supersedes a transition for the same session in the open group.
+Only that group keeps session IDs for matching, bounded like the counters.
+A late receipt becomes eligible
 on publication, without backdating an open banner group. The worker keeps one pending and
 one due summary, coalescing overdue counts if Windows stalls. Counters
 saturate at 999+. An independent worker rechecks focus and opt-in before

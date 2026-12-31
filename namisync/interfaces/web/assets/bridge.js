@@ -804,7 +804,7 @@ export function readSetupDefaults() {
 }
 
 function notificationKinds(kinds) {
-  const known = Object.keys(TASK_SESSION_PAUSE_SUPPORT);
+  const known = [...Object.keys(TASK_SESSION_PAUSE_SUPPORT), "sync-verify-started"];
   return Array.isArray(kinds) && kinds.length <= known.length && [...kinds].every(kind => known.includes(kind))
     && new Set(kinds).size === kinds.length;
 }

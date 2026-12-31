@@ -2370,7 +2370,7 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     assert index.count('id="host-status"') == 1
     assert '<p id="host-status" role="status" aria-live="polite" data-state="starting">Starting...</p>' in index
     assert re.search(r'<input id="notifications-enabled"[^>]+role="switch" aria-controls="notifications-kinds" disabled>', index)
-    assert 'id="notifications-kinds" role="group" aria-label="Run types" hidden' in index
+    assert 'id="notifications-kinds" role="group" aria-label="Notification choices" hidden' in index
     assert 'id="notifications-status" role="status" aria-live="polite"' in index
     assert '<span class="nami-field__label" id="theme-mode-label">Theme</span>' in index
     assert '<div class="nami-combobox" data-value="system" id="theme-mode">' in index

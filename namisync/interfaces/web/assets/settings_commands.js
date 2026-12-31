@@ -21,11 +21,11 @@ export function createNotificationCommands(render) {
       } else if (current.issue === "selection") {
         const failed = change && change.enabled !== current.enabled;
         message = (failed ? "The change could not be confirmed. " : "")
-          + "Run types could not be read. Defaults are shown. Save these choices or select other run types.";
+          + "Notification choices could not be read. Defaults are shown. Save these choices or change them.";
       } else if (current.issue === "save") {
         message = "The change was not saved. Current notification settings are shown.";
       } else if (current.enabled && !current.kinds.length) {
-        message = "Select a run type to receive notifications.";
+        message = "Choose when to receive notifications.";
       }
     } catch {
       current = null;

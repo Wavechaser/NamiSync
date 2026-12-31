@@ -7,6 +7,7 @@ from namisync.core.events import PhaseChanged, Progress, StateChanged
 from namisync.core.recovery import RecoveryQueue, RecoveryTask
 from namisync.core.session import SessionState
 from namisync.interfaces.task_port import RestoredTask
+from namisync.interfaces.web.feedback import DesktopFeedback
 from tests.interfaces.web._drain_fixtures import (
     REQUEST, SESSION, _Service, _event, _execution_event, _publish_terminal,
     _record, _registry, _release_terminal, _start,
@@ -43,6 +44,42 @@ def test_feedback_uses_current_phase_and_clears_before_release():
     _release_terminal(registry, plan.task_id, SESSION)
     assert _start(registry) == plan
     assert feedback.calls == ["start", ("capture", "sync-plan"), ("finish", SESSION, ("source", "target"))]
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_only_the_first_admitted_execution_verify_transition_notifies(early):
+    class Execution(_Service):
+        def start_task_execution(self, *args, delivery_factory, **kwargs):
+            def attach(task_id):
+                self.execution = delivery_factory(task_id)
+                return self.execution
+
+            result = super().start_task_execution(*args, delivery_factory=attach, **kwargs)
+            if early:
+                self.execution(_execution_event(result.session_id, 2, PhaseChanged("verify")))
+                self.before_publication = feedback._alerts.deadline
+            return result
+
+    registry, service = _registry(Execution())
+    feedback = DesktopFeedback()
+    registry.set_feedback(feedback)
+    feedback.select_notifications(frozenset({"sync-verify-started"}))
+    feedback._deactivate()
+    plan = _start(registry)
+    _publish_terminal(registry, plan)
+    _release_terminal(registry, plan.task_id, SESSION)
+    result = registry.start_execution(
+        plan.task_id, request_id=REQUEST, expected_revision=0, destructive_acknowledged=False,
+        command_id="5" * 32, wire_intent=("execute",),
+    )
+    if early:
+        assert service.before_publication is None
+    else:
+        service.execution(_execution_event(result.session_id, 2, PhaseChanged("verify")))
+    group = feedback._alerts.take(float("inf"))
+    assert group.text() == ("Sync finished · Verification started", "source → target")
+    service.execution(_execution_event(result.session_id, 3, PhaseChanged("verify")))
+    assert feedback._alerts.deadline is None
 
 
 def test_early_execution_completion_waits_for_original_receipt():

@@ -308,9 +308,10 @@ Reserve the input desktop for `-m native_desktop` (real activation, native
 dialogs, taskbar and banner checks, and the shared picker scenario).
 The [feedback tests](../tests/interfaces/web/test_feedback_headed.py)
 minimize their own installed window. The banner case uses a unique test
-identity, enables notifications in Settings, groups two synthetic finishes,
-turns notifications off and checks removal of that key. Watch for the
-two-run mismatch banner. A successful API return alone cannot prove display.
+identity, enables notifications in Settings, announces a synthetic Sync
+transition, groups two synthetic finishes, turns notifications off and
+checks removal of that key. Watch for paths on the transition and a
+path-free two-run mismatch banner. API returns alone cannot prove display.
 The complete headed command also runs
 material, startup, transport and host checks outside those targeted selections:
 

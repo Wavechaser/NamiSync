@@ -682,7 +682,7 @@ def _commands(*, picker=lambda: None, take_drop=None, notifications=None):
 @pytest.mark.parametrize("issue", [None, "registration", "selection", "save"])
 def test_notification_commands_return_the_owner_state_and_change_only_one_choice(issue) -> None:
     kinds = ["sync-execution", "baseline", "verify", "rebaseline",
-             "sync-plan", "inventory", "comparison", "storage"]
+             "sync-plan", "inventory", "comparison", "storage", "sync-verify-started"]
     state = {"enabled": False, "kinds": kinds[::-1], "issue": issue}
     expected = {**state, "kinds": kinds}
     changes = []

@@ -416,6 +416,7 @@ class _TaskState:
     feedback: DesktopFeedback | None = None
     restored_hold: bool = False
     pending_finish: Callable[[tuple[TaskSetupLocationView, ...]], None] | None = None
+    pending_verification: Callable[[tuple[TaskSetupLocationView, ...]], None] | None = None
 
     def publish_feedback(self) -> None:
         """Only in-memory feedback calls are made under the task lock."""
@@ -423,6 +424,10 @@ class _TaskState:
         if self.feedback is not None and self.pending_finish is None:
             with suppress(Exception):
                 self.feedback.started()
+        if self.pending_verification is not None:
+            notify, self.pending_verification = self.pending_verification, None
+            with suppress(Exception):
+                notify(self.setup_folders)
         if self.pending_finish is not None:
             finish, self.pending_finish = self.pending_finish, None
             with suppress(Exception):
@@ -533,6 +538,15 @@ class _TaskState:
                             finish(self.setup_folders)
             elif update.body_type == "Terminal":
                 self.terminal_event = deepcopy(update)
+            elif (live and self.feedback is not None and self.session_kind == "sync-execution"
+                  and update.body_type == "PhaseChanged" and candidate.verify_entered
+                  and not state.verify_entered and not state.terminal_observed):
+                with suppress(Exception):
+                    notify = self.feedback.capture_verification(update.session_id)
+                    if self.session_id is None:
+                        self.pending_verification = notify
+                    elif notify is not None:
+                        notify(self.setup_folders)
             self.presentation_state = candidate
             if type(update) is SessionEventView and update.body_type == "StateChanged":
                 self._resume_feedback(state)
@@ -3109,6 +3123,7 @@ class TaskRegistry:
             task.execution_membership = prior.execution_membership
             task.presentation_state = prior.presentation_state
             task.pending_finish = None
+            task.pending_verification = None
             task.observer_failed = False
             task.session_kind = prior.session_kind
             task.prior_session_id = None

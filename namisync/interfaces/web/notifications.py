@@ -38,6 +38,7 @@ class Summary:
     incomplete: int = 0
     mismatched: int = 0
     folders: tuple[str, ...] = ()
+    started: int = 0
 
     @classmethod
     def from_record(cls, record: SessionRecordView) -> Summary:
@@ -58,6 +59,7 @@ class Summary:
         self.folders = ()
         # Categories may overlap. A canceled or failed run can find a mismatch.
         self.total = min(_LIMIT, self.total + other.total)
+        self.started = min(_LIMIT, self.started + other.started)
         self.failed = min(_LIMIT, self.failed + other.failed)
         self.canceled = min(_LIMIT, self.canceled + other.canceled)
         self.incomplete = min(_LIMIT, self.incomplete + other.incomplete)
@@ -67,8 +69,15 @@ class Summary:
         def count(n: int) -> str:
             return "999+" if n == _LIMIT else str(n)
 
-        title = (f"{_LABEL[self.kind]} finished" if self.total == 1
-                 else f"{count(self.total)} runs finished")
+        single = self.total + self.started == 1
+        if single:
+            title = "Sync finished · Verification started" if self.started else f"{_LABEL[self.kind]} finished"
+        else:
+            title = " · ".join(
+                f"{count(n)} {noun}{'s' if n != 1 else ''} {verb}"
+                for n, noun, verb in ((self.total, "run", "finished"), (self.started, "verification", "started"))
+                if n
+            )
         if self.mismatched:
             title += " · Checksum mismatch"
         details = [
@@ -78,11 +87,11 @@ class Summary:
             ) if n
         ]
         body = " · ".join(details)
-        if self.total == 1 and self.folders:
+        if single and self.folders:
             separator = " ↔ " if self.kind == "comparison" else " → "
             paths = separator.join(map(_folder_label, self.folders))
             body = f"{body}\n{paths}" if body else paths
-        return title, body or "Review the results in NamiSync."
+        return title, body or ("Review the results in NamiSync." if self.total else "Follow progress in NamiSync.")
 
 
 class FinishGroups:
@@ -93,6 +102,7 @@ class FinishGroups:
         self._sent_until = 0.0
         self._pending: Summary | None = None
         self._due: Summary | None = None
+        self._phases: set[str] = set()
 
     def _queue(self, group: Summary, until: float) -> None:
         if self._due is None:
@@ -105,6 +115,22 @@ class FinishGroups:
         if self.deadline is not None and now >= self.deadline:
             self._queue(self._pending, self.deadline)
             self._pending = self.deadline = None
+            self._phases.clear()
+
+    def add_alert(self, now: float, session_id: str, result: Summary) -> None:
+        """Banner publications arrive in order. Count a short linked run once."""
+        self._advance(now)
+        if result.started:
+            if len(self._phases) < _LIMIT:
+                self._phases.add(session_id)
+        elif session_id in self._phases:
+            self._phases.remove(session_id)
+            if self._pending.started < _LIMIT:
+                self._pending.started -= 1
+            if not self._pending.total and not self._pending.started:
+                self._pending = result
+                return
+        self.add(now, result)
 
     def add(self, finished: float, result: Summary) -> None:
         if finished < self._sent_until:

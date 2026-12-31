@@ -1560,9 +1560,10 @@ The read does not certify the original save outcome. Defaults changes do not
 rewrite existing drafts, queued pairs, frozen Setup or Plan-again values.
 
 `NotificationSettings` is exactly `{enabled:boolean,kinds:NotificationKind[],issue:null|"registration"|"selection"|"save"}`.
-Run types are a unique subset of the eight desktop session kinds, including
-the empty set. Both commands forbid command ID and revision. A save changes
-either registration or run types. Neither command accepts a Windows identity,
+Choices are a unique subset of the eight desktop session kinds plus
+`sync-verify-started`, including the empty set. The extra choice is a
+notification event only. Both commands forbid command ID and revision.
+A save changes either registration or choices. Neither command accepts a Windows identity,
 path or notification text. Registration trouble means the switch is unknown.
 Selection trouble shows defaults pending explicit repair. A failed save
 with readable state shows the current choices. A missing reply requires

@@ -58,14 +58,18 @@ def test_installed_completion_banner(headed_installed_wheel: HeadedInstalledWhee
         with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(90)) as (_, initial):
             report = initial["report"]
         defaults = ["sync-execution", "baseline", "verify", "rebaseline"]
+        selected = defaults + ["storage", "sync-verify-started"]
         assert report["settings"] == {
-            "defaults": defaults, "off": True, "saved": defaults + ["storage"], "overflow": False,
+            "defaults": defaults, "off": True, "saved": selected, "overflow": False,
         }
-        assert json.loads((data / "notifications.json").read_text()) == defaults + ["storage"]
+        assert json.loads((data / "notifications.json").read_text()) == selected
         assert report["disable"] == {"off": True}
         with pytest.raises(FileNotFoundError):
             winreg.OpenKey(winreg.HKEY_CURRENT_USER, key)
-        assert report["result"] == {"sent": True}, report["result"]
+        assert report["result"] == {"sent": [
+            [True, "Sync finished · Verification started", r"D:\Test & Photos → E:\Backup\Photos"],
+            [True, "2 runs finished · Checksum mismatch", "1 with checksum mismatches"],
+        ]}, report["result"]
     finally:
         try:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)

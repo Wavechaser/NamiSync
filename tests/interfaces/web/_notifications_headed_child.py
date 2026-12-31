@@ -9,6 +9,7 @@ from _page_journey import run_page_steps
 
 
 _MINIMIZE = "await delay(1000); return {};"
+_PHASE = "await delay(4000); return {};"
 _FINISH = "await delay(7500); return {};"
 _RESULT = "return result;"
 _STEPS = (
@@ -27,10 +28,13 @@ _STEPS = (
       const defaults = checked();
       kinds.querySelector('[value="storage"]').click();
       await until(() => ready() && checked().includes("storage"));
+      kinds.querySelector('[value="sync-verify-started"]').click();
+      await until(() => ready() && checked().includes("sync-verify-started"));
       toggle.scrollIntoView({block:"center"});
       return {off, defaults, saved: checked(), overflow:kinds.scrollWidth > kinds.clientWidth};
     """, "notifications"),
     ("minimize", _MINIMIZE, None),
+    ("phase", _PHASE, None),
     ("finish", _FINISH, None),
     ("disable", """
       toggle.click();
@@ -42,11 +46,13 @@ _STEPS = (
 
 
 def main():
+    from namisync.interfaces.task_port import TaskSetupLocationView
     from namisync.interfaces.web import feedback, host
     from namisync.interfaces.web.notifications import _winrt
 
     app_id = json.loads(sys.argv[sys.argv.index("--paths") + 1])["id"]
-    result = {}
+    result = {"sent": []}
+    folders = tuple(map(TaskSetupLocationView, (r"D:\Test & Photos", r"E:\Backup\Photos")))
     window = SimpleNamespace()
     bind, show = feedback.DesktopFeedback.bind, feedback.show_banner
 
@@ -56,7 +62,7 @@ def main():
 
     def observe(*args):
         try:
-            result["sent"] = show(*args)
+            result["sent"].append([show(*args), *args[1].text()])
         except Exception as error:
             result["failure"] = type(error).__name__
             cause = getattr(error, "InnerException", None)
@@ -68,14 +74,16 @@ def main():
 
         if step == _MINIMIZE:
             window.native.WindowState = FormWindowState.Minimized
+        elif step == _PHASE:
+            window.owner.capture_verification("linked")(folders)
         elif step == _FINISH:
             for kind, integrity in (("storage", "not-run"), ("verify", "mismatch")):
                 window.owner.capture(SimpleNamespace(
-                    kind=kind, state="completed", result=SimpleNamespace(
+                    session_id=kind, kind=kind, state="completed", result=SimpleNamespace(
                         headline="success" if kind == "storage" else "mismatch",
                         integrity=integrity, canceled=False, phases=(), recording="ok", audit="ok",
                     ),
-                ))()
+                ))(folders[:1])
         elif step == _RESULT:
             history = _winrt("Windows.UI.Notifications.ToastNotificationManager").GetProperty("History").GetValue(None)
             history.GetType().GetMethod("Clear", (String,)).Invoke(history, (app_id,))

@@ -72,7 +72,8 @@ It flashes only for background failures, refused or partially failed runs,
 and checksum mismatches.
 Turn on **Settings → Completion notifications** to receive Windows
 banners for selected runs. Individual banners show folder paths. Grouped
-banners omit them. This setting starts off. Turn it off before
+banners omit them. You can also request a banner when Sync starts automatic
+verification. Notifications start off. Turn them off before
 removing the portable app to remove its per-user notification registration.
 Deleting the app while enabled leaves that entry behind.
 The desktop's History page and the CLI show retained runs, and Locations

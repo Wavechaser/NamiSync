@@ -73,11 +73,11 @@ def test_registration_is_opt_in_and_the_selection_survives_opt_out(tmp_path, reg
     assert owner.save({"enabled": True}) == {**off, "enabled": True}
     assert registry.values == {"DisplayName": ("NamiSync", winreg.REG_SZ)}
     assert changes[-1] == frozenset(_DEFAULTS)
-    selected = {"enabled": True, "kinds": ["verify", "storage"], "issue": None}
-    assert owner.save({"kinds": ["storage", "verify"]}) == selected
+    selected = {"enabled": True, "kinds": ["verify", "storage", "sync-verify-started"], "issue": None}
+    assert owner.save({"kinds": ["storage", "sync-verify-started", "verify"]}) == selected
     reopened = preferences.NotificationPreferences(_ID, path, changes.append)
     assert reopened.read() == selected
-    assert changes[-1] == {"verify", "storage"}
+    assert changes[-1] == {"verify", "storage", "sync-verify-started"}
     assert reopened.save({"enabled": False}) == {**selected, "enabled": False}
     assert changes[-1] == frozenset()
     assert registry.values is None

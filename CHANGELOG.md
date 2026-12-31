@@ -435,7 +435,9 @@ or checksum mismatches. Returning clears attention. Saved results stay silent.
 
 Settings can enable Windows banners for selected background runs.
 Individual banners identify the task by its Setup folders. Grouped results
-omit paths and keep checksum mismatches visible. Notifications
+omit paths and keep checksum mismatches visible. An optional banner marks
+the start of automatic verification. A selected final result within the
+same group replaces it. Notifications
 start off. Turning off removes the per-user registration. Removing the
 portable app while enabled leaves that registration behind.
 

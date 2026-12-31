@@ -12,6 +12,7 @@ from typing import Callable
 from namisync.interfaces.task_port import TaskSetupLocationView
 from namisync.workflows.views import SessionRecordView
 
+from .notification_preferences import SYNC_VERIFY_STARTED
 from .notifications import FinishGroups, Summary, show_banner
 from .taskbar import Taskbar
 
@@ -102,6 +103,23 @@ class DesktopFeedback:
             self._last_change = time.monotonic()
             self._wake.set()
 
+    def capture_verification(self, session_id: str) -> Callable[[tuple[TaskSetupLocationView, ...]], None] | None:
+        with self._lock:
+            if not self._background or SYNC_VERIFY_STARTED not in self._selected:
+                return None
+            alerts = self._alerts
+
+        def publish(folders: tuple[TaskSetupLocationView, ...]) -> None:
+            with self._lock:
+                if self._closed or alerts is not self._alerts:
+                    return
+                labels = tuple(folder.rail_label for folder in folders)
+                phase = Summary("sync-execution", total=0, started=1, folders=labels)
+                alerts.add_alert(time.monotonic(), session_id, phase)
+                self._alert_wake.set()
+
+        return publish
+
     def capture(
         self, record: SessionRecordView, *, provisional: bool = False,
     ) -> Callable[[tuple[TaskSetupLocationView, ...]], None]:
@@ -128,7 +146,7 @@ class DesktopFeedback:
                     # Never backdate an already populated banner window.
                     # Setup may supply the folders after an early finish.
                     labels = tuple(folder.rail_label for folder in folders)
-                    alerts.add(time.monotonic(), replace(summary, folders=labels))
+                    alerts.add_alert(time.monotonic(), record.session_id, replace(summary, folders=labels))
                     self._alert_wake.set()
 
         return publish

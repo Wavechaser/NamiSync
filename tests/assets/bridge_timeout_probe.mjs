@@ -1073,7 +1073,7 @@ for (const issue of [null, "registration", "selection", "save"]) {
 }
 let notificationExchange;
 delivery = exchange => { notificationExchange = exchange; return exchange.admission; };
-notifications = {enabled: true, kinds: ["sync-execution", "inventory"], issue: null};
+notifications = {enabled: true, kinds: ["sync-execution", "inventory", "sync-verify-started"], issue: null};
 const notificationFeedback = [];
 const saving = asyncBridge.saveNotifications({kinds: notifications.kinds}, status => notificationFeedback.push(status));
 await flush();
