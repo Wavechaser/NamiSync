@@ -191,7 +191,7 @@ def test_saved_copy_validates_intended_before_reusing_equal_source_stat():
 
     def restore():
         frames = iter([queued.canonical_json_bytes(row)])
-        return next(queued._operations(frames, 1, set(), PlanReviewAdmission()))
+        return next(queued._operations(frames, 1, set(), PlanReviewAdmission(), queued._SavedValues()))
 
     restored = restore()
     assert restored == op
@@ -200,6 +200,99 @@ def test_saved_copy_validates_intended_before_reusing_equal_source_stat():
     row["intended"]["nlink"] = True
     with pytest.raises(TypeError):
         restore()
+
+
+def test_saved_dependencies_and_stats_share_only_exact_validated_values():
+    from namisync.workflows import queued
+    from _identity_hash_fixtures import two_copy_plan
+
+    first, second = two_copy_plan(True).operations
+    child = replace(second, dependencies=(first.op_id,), prior_target_rel_path="B.txt",
+                    prior_target_expected=replace(second.intended, mtime_ns=77))
+    other = replace(child, op_id="c" * 32, target_rel_path="B.txt")
+    frames = []
+    for op in (first, child, other):
+        row = queued.operation_projection(op) | {"dependencies": len(op.dependencies), "excluded": False}
+        frames.append(queued.canonical_json_bytes(row))
+        if op.dependencies:
+            frames.append(first.op_id.encode())
+    restored = tuple(queued._operations(iter(frames), 3, set(), PlanReviewAdmission(), queued._SavedValues()))
+    assert restored == (first, child, other)
+    parent, left, right = restored
+    assert left.dependencies is right.dependencies
+    assert left.dependencies[0] is parent.op_id
+    assert left.source_expected is right.intended
+    assert left.metadata is left.intended.metadata
+    assert left.prior_target_rel_path is right.target_rel_path
+    assert left.prior_target_expected != left.intended
+
+
+@pytest.mark.parametrize("phase", ["queued", "execute", "verify"])
+def test_saved_sync_shares_exact_plan_facts_without_changing_results(phase):
+    from _identity_hash_fixtures import NOW, execution_request
+    from namisync.core.events import ItemOutcome
+    from namisync.core.integrity import IntegrityOutcome, IntegrityResult
+    from namisync.core.session import PhaseResult, PhaseStatus
+    from namisync.workflows import queued
+    from namisync.workflows.models import ExecutionCheckpoint, ExecutionRequest
+
+    execution = execution_request(True).execution_set
+    plan = execution.plan
+    first, second = plan.operations
+    source = queued.LocationBinding(plan.source_volume_id, "r314-source", "C:\\", ("C:\\",), False)
+    target = queued.LocationBinding(plan.target_volume_id, "r314-target", "D:\\", ("D:\\",), False)
+    request = PlanRequest("b" * 32, plan.source_root.path, plan.target_root.path, SyncOptions(), source, target, True)
+    started = None if phase == "queued" else NOW
+    task = SimpleNamespace(
+        execution=SimpleNamespace(commitment=execution.commitment, plan_request_id=request.request_id,
+                                  verify_after_execute=True),
+        queue=SimpleNamespace(source=request.source_path, target=request.target_path, started_at=started),
+        request_id=execution.run_id,
+        folders=tuple(SimpleNamespace(volume_id=b.volume_id, relative_path=b.volume_relative_path)
+                      for b in (source, target)),
+    )
+    current = queued.ExecuteContinuation(execution, True)
+    items = ()
+    if phase == "queued":
+        execution.status.clear()
+        execution.published_evidence.clear()
+        execution.bytes_done_high_water = 0
+    else:
+        items = (ItemOutcome(first.op_id, first.kind, first.target_rel_path, Outcome.SUCCEEDED),)
+    if phase == "verify":
+        execution.status[second.op_id] = Outcome.FAILED
+        current = sync_workflow_module._verify_continuation(
+            execution, SessionState.FAILED, PhaseResult("execute", PhaseStatus.FAILED, 2, 2, 7, 12),
+        )
+        current.candidates.note_bytes_processed(7)
+        current.candidates.mark_completed(first.op_id, 7)
+        items += (
+            ItemOutcome(second.op_id, second.kind, "B.txt", Outcome.FAILED),
+            IntegrityOutcome(first.op_id, "1", "2", first.target_rel_path, IntegrityResult.VERIFIED),
+        )
+    checkpoint = ExecutionCheckpoint(ExecutionRequest(current, started))
+    frames = list(queued.encode_input(checkpoint, request, items))
+    options = queued.setup_options_view(request.options, verify_after_execute=True)
+    restored, artifact, results = queued.decode_input(iter(frames), task, options)
+    reopened = ExecutionCheckpoint(restored)
+    assert reopened.saved_state() == checkpoint.saved_state()
+    assert results == items
+    assert list(queued.encode_input(reopened, artifact.request, results)) == frames
+    op = artifact.plan.operations[0]
+    assignment = artifact.plan.assignment.items[0]
+    assert assignment.source_rel_path is assignment.target_rel_path is op.target_rel_path is op.source_rel_path
+    assert assignment.source_rel_path_key is assignment.target_rel_path_key
+    if started:
+        assert next(iter(restored.execution_set.status)) is results[0].item_id is op.op_id
+        assert results[0].path is op.target_rel_path
+        evidence = restored.execution_set.published_evidence[op.op_id]
+        assert evidence.recorded_identity.rel_path_key is assignment.target_rel_path_key
+        assert evidence.attestation.subject.file_identity != op.intended.file_identity
+    if phase == "verify":
+        assert results[0].detail is results[1].detail
+        assert results[1].path == "B.txt" != second.target_rel_path
+        assert next(iter(restored.continuation.candidates.completed_bytes)) is results[2].item_id is op.op_id
+        assert results[2].path is op.target_rel_path
 
 
 def test_saved_input_refuses_oversize_and_malformed_frames_and_aggregate_reference_overflow():
@@ -218,7 +311,7 @@ def test_saved_input_refuses_oversize_and_malformed_frames_and_aggregate_referen
                dependencies=0, excluded=False, op_id="a"*32, target_rel_path="a", source_rel_path="a")
     stream = iter([canonical_json_bytes(row), canonical_json_bytes(dict(row, dependencies=1))])
     with pytest.raises(_PlanReviewLimitSignal):
-        tuple(queued._operations(stream, 2, set(), admission))
+        tuple(queued._operations(stream, 2, set(), admission, queued._SavedValues()))
 
 
 @pytest.mark.parametrize(

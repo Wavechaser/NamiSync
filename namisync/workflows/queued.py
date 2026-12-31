@@ -352,7 +352,56 @@ def _settlements(execution):
         yield key, outcome.value, None if reason is None else reason.value, published
 
 
-def _resume(frames, execution, saved, decision, grouped):
+def _share_equal(record, **fields):
+    # Only on fresh, validated decoder records, before publication or indexing.
+    # Rebuilding these frozen records would repeat path and scalar validation.
+    for name, value in fields.items():
+        original = getattr(record, name)
+        if original is value:
+            continue
+        if type(original) is not type(value) or original != value:
+            raise ValueError("saved field changed during sharing")
+        object.__setattr__(record, name, value)
+    return record
+
+
+class _SavedValues:
+    """Share exact immutable values for one Sync decode, after validation."""
+
+    def __init__(self):
+        self.texts: dict[str, str] = {}
+        self.metadata: dict[MetadataSnapshot, MetadataSnapshot] = {}
+        self.sizes: dict[int, int] = {}
+        self.details = {}
+
+    def text(self, value):
+        return self.texts.setdefault(value, value) if type(value) is str else value
+
+    def assignment(self, item):
+        return _share_equal(item, source_rel_path=self.text(item.source_rel_path),
+                            source_rel_path_key=self.text(item.source_rel_path_key),
+                            target_rel_path=self.text(item.target_rel_path),
+                            target_rel_path_key=self.text(item.target_rel_path_key))
+
+    def stat(self, stat):
+        file = stat.file_identity
+        if file is not None:
+            _share_equal(file, volume_serial=self.text(file.volume_serial))
+        return _share_equal(stat, size=self.sizes.setdefault(stat.size, stat.size),
+                            metadata=self.metadata.setdefault(stat.metadata, stat.metadata))
+
+    def item(self, item):
+        key, path = self.text(item.item_id), self.text(item.path)
+        if isinstance(item, IntegrityOutcome):
+            return _share_equal(item, item_id=key, path=path, phase=self.text(item.phase),
+                                row_id=self.text(item.row_id), location_id=self.text(item.location_id),
+                                detail=self.text(item.detail))
+        return _share_equal(item, item_id=key, path=path, reason=self.text(item.reason),
+                            recording_detail=self.text(item.recording_detail),
+                            detail=self.details.setdefault(item.detail, item.detail))
+
+
+def _resume(frames, execution, saved, decision, grouped, values):
     row = _read(frames)
     # Still private to this decode. Retain the admitted plan structure and
     # validate the restored overlay before deriving either continuation.
@@ -363,6 +412,7 @@ def _resume(frames, execution, saved, decision, grouped):
         key, result, reason, published = _array(entry, 4)
         if key not in execution.selection or key in status:
             raise ValueError("invalid saved operation")
+        key = values.text(key)
         status[key] = Outcome(result)
         if reason is not None:
             reasons[key] = ItemRecordingReason(reason)
@@ -381,7 +431,14 @@ def _resume(frames, execution, saved, decision, grouped):
                 digest, observed = published["digest"], published["observed"]
                 identity = published["identity"]
                 recorded = None if identity is None else RecordedCopyIdentity(**identity)
-            content = ContentEvidence("xxh3_128", bytes.fromhex(digest), subject.size,
+            digest = bytes.fromhex(digest)
+            subject = values.stat(subject)
+            if recorded is not None:
+                _share_equal(recorded, row_id=values.text(recorded.row_id),
+                             location_id=values.text(recorded.location_id),
+                             scope_token=values.text(recorded.scope_token),
+                             rel_path_key=values.text(recorded.rel_path_key))
+            content = ContentEvidence("xxh3_128", digest, subject.size,
                                       Provenance.COPY_ATTESTED, datetime.fromisoformat(observed))
             evidence[key] = PublishedCopyEvidence(Attestation(content, subject), recorded)
     execution.recording_issues = tuple(
@@ -398,7 +455,10 @@ def _resume(frames, execution, saved, decision, grouped):
         phase["status"] = PhaseStatus(phase["status"])
         # Rebuild the original candidates from the publications, never the filesystem.
         current = _verify_continuation(execution, SessionState(phase["status"].value), PhaseResult(**phase))
-        completed = dict(_array(pair, 2) for pair in _records(frames, _count(done, len(evidence)), grouped))
+        completed = {}
+        for pair in _records(frames, _count(done, len(evidence)), grouped):
+            key, size = _array(pair, 2)
+            completed[values.text(key)] = size
         if len(completed) != done:
             raise ValueError("duplicate verification result")
         candidates = replace(current.candidates, _completed_bytes=completed, _processed_bytes=processed)
@@ -406,7 +466,7 @@ def _resume(frames, execution, saved, decision, grouped):
     else:
         raise ValueError("invalid saved execution phase")
     count = _count(row["items"], min(MAX_SESSION_RESULT_ITEMS, 2 * len(execution.plan.operations)))
-    items = tuple(map(result_item_from_dict, _records(frames, count, grouped)))
+    items = tuple(values.item(result_item_from_dict(item)) for item in _records(frames, count, grouped))
     return ExecutionRequest(current, datetime.fromisoformat(row["started"])), items
 
 
@@ -464,7 +524,9 @@ def _stat(row):
     return FileStat(**row)
 
 
-def _operations(frames, count, excluded, admission):
+def _operations(frames, count, excluded, admission, values):
+    stats = {}
+    parents = {}
     for index in range(count):
         row = _read(frames)
         row["kind"] = OperationKind(row["kind"])
@@ -472,12 +534,16 @@ def _operations(frames, count, excluded, admission):
         if row["blocked_reason"] is not None:
             row["blocked_reason"] = BlockedReason(row["blocked_reason"])
         if row["metadata"] is not None:
-            row["metadata"] = MetadataSnapshot(**row["metadata"])
+            metadata = MetadataSnapshot(**row["metadata"])
+            row["metadata"] = values.metadata.setdefault(metadata, metadata)
         for key in ("source_expected", "target_expected", "prior_target_expected", "intended"):
-            row[key] = _stat(row[key])
-        # Share equal immutable stats only after both passed scalar validation.
-        if row["source_expected"] == row["intended"]:
-            row["intended"] = row["source_expected"]
+            stat = _stat(row[key])
+            if stat is not None:
+                shared = stats.get(stat)
+                if shared is None:
+                    shared = values.stat(stat)
+                    stats[shared] = shared
+                row[key] = shared
         remaining = _count(row["dependencies"], index)
         admission.admit(domain_bytes=remaining * PLAN_SOURCE_REFERENCE_BYTES)
         dependencies = []
@@ -493,7 +559,18 @@ def _operations(frames, count, excluded, admission):
             raise ValueError("invalid exclusion")
         if row.pop("excluded"):
             excluded.add(row["op_id"])
-        yield PlanOperation(**row)
+        operation = PlanOperation(**row)
+        ids = tuple(values.text(key) for key in operation.dependencies)
+        if len(ids) == 1:
+            ids = parents.setdefault(ids[0], ids)
+        _share_equal(
+            operation, op_id=values.text(operation.op_id), dependencies=ids,
+            source_rel_path=values.text(operation.source_rel_path),
+            target_rel_path=values.text(operation.target_rel_path),
+            prior_target_rel_path=values.text(operation.prior_target_rel_path),
+            content_bytes=values.sizes.setdefault(operation.content_bytes, operation.content_bytes),
+        )
+        yield operation
 
 
 def _execution(frames, task, options, *, progress=None, grouped=False, check=None):
@@ -521,10 +598,11 @@ def _execution(frames, task, options, *, progress=None, grouped=False, check=Non
     admission = PlanReviewAdmission()
     admission.admit(domain_rows=count,
                     domain_bytes=(count + size + len(row["required_volumes"])) * PLAN_SOURCE_REFERENCE_BYTES)
-    assignment["items"] = tuple(DestinationAssignment(**_read(frames)) for _ in range(size))
+    values = _SavedValues()
+    assignment["items"] = tuple(values.assignment(DestinationAssignment(**_read(frames))) for _ in range(size))
     row["assignment"] = Assignment(**assignment)
     excluded = set()
-    row["operations"] = tuple(_operations(frames, count, excluded, admission))
+    row["operations"] = tuple(_operations(frames, count, excluded, admission, values))
     plan = Plan(**row)
     sync = SyncOptions(plan.deletion_policy, plan.preservation, plan.filter_snapshot,
                        trash_on_update=plan.trash_on_update, propagate_source_casing=propagate)
@@ -555,7 +633,8 @@ def _execution(frames, task, options, *, progress=None, grouped=False, check=Non
         decoded = ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute))
         items = ()
     else:
-        decoded, items = _resume(frames, execution, saved, decision, grouped)
+        values.text(execution.run_id)
+        decoded, items = _resume(frames, execution, saved, decision, grouped, values)
     return decoded, CommittedPlan(request, plan, decision, intent), items
 
 

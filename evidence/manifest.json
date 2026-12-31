@@ -3220,6 +3220,11 @@
       "origin": "Segment O, O31 and O37. Real live registries and synthetic saved execution, with matched release and History controls.",
       "files": [
         {
+          "path": "README.md",
+          "bytes": 4509,
+          "sha256": "65a1535f9a4ab0f42a11490dd395c96fb592991c7429f6b6246d5b45bcab61df"
+        },
+        {
           "path": "live-checked.json",
           "bytes": 1280,
           "sha256": "995ac1b5decd3970c821a5d02befb2fa8e61dc2c539d3af317d131bd3d0769fd"
@@ -3243,6 +3248,51 @@
           "path": "o31.json",
           "bytes": 8377,
           "sha256": "2f18bf7dda4086fe3c28de7cb3256c64f6ff612b2bf166f4aa1c91d435c56791"
+        },
+        {
+          "path": "pause37/fixture.json",
+          "bytes": 1878,
+          "sha256": "ec2072021cfcb98b46f0719c913bdedb967f7724c448f2b1f7431d10aab47a68"
+        },
+        {
+          "path": "pause37/samples.jsonl",
+          "bytes": 14289,
+          "sha256": "7f438ce232ecf785926a27eaa3dcce62b67dd6b760c2335d44bf6c08143e6ca5"
+        },
+        {
+          "path": "reopen-validation.json",
+          "bytes": 2165,
+          "sha256": "11441fa36e6e5f0516e05ae1bab02203cbb885417376e1e75d4153fd31b053b2"
+        },
+        {
+          "path": "reopen.py",
+          "bytes": 5064,
+          "sha256": "290bc12ec305994dcc9697b780f3f4cac37c93e6dcbfb905a235a3bc63963c4e"
+        },
+        {
+          "path": "reopen_check.py",
+          "bytes": 2449,
+          "sha256": "e28f1358c13b34130dc0417c093c9ea3083db682d3f4277681fac3114c69628b"
+        },
+        {
+          "path": "reopen_fields.py",
+          "bytes": 669,
+          "sha256": "3686bfb85348fad1c584ee103f8e429b16a72554be64115af5cd801b1142da95"
+        },
+        {
+          "path": "resume_diff.py",
+          "bytes": 9068,
+          "sha256": "a32a97f23b2bd5be81b29029bc55304185b02dd44ac7055ec6435ec3a3de2498"
+        },
+        {
+          "path": "saved-fields.json",
+          "bytes": 5782,
+          "sha256": "ed42b67cd5b70c4290d7531c3e741511f284afa1775420daef5aa6707a34f263"
+        },
+        {
+          "path": "small.json",
+          "bytes": 2165,
+          "sha256": "041cd8214491b6e8fc2ed8c7dcf66ba2ae20771ac7dac4466b2d815a391dc05b"
         }
       ]
     }

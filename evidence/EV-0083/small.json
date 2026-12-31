@@ -1,0 +1,68 @@
+{
+ "driver": "a32a97f23b2bd5be81b29029bc55304185b02dd44ac7055ec6435ec3a3de2498",
+ "products": {
+  "pre37": [
+   "7735044907c99b13ff9fcc72b5afd92ced2950bb",
+   {}
+  ],
+  "o37": [
+   "7735044907c99b13ff9fcc72b5afd92ced2950bb",
+   {
+    "namisync/workflows/queued.py": "d8f278e6d4b9a00ec50076ca335938b899e93442e5f6c98e1f34795b1722aeea"
+   }
+  ]
+ },
+ "method": "Six mixed-case and Unicode files on F:. Preserve the paused source and target roots, clone the same three DBs for each launch. Start a fresh isolated process for each of seed, pre37 and o37. Compare against the original saved state and same input frames. Normalize only new History timestamps. Paired report hashes agree. One observation per mode, no timing inference.",
+ "runtime": "Same project venv, OS, discovery and dependencies as fixture.json. -I -B.",
+ "result": "pass",
+ "cases": {
+  "queued": {
+   "seed": "65055024eef1087c5fe16aaf4bf5858c98f0f14baed8c3475fdcce4add182b57",
+   "report": "9925e42779f62f152b2d5e51f84270308e8a91cfdc5d90ebb75e2b7f4208bb59",
+   "frames": 3,
+   "saved_items": 0,
+   "terminal_items": 13,
+   "publications": 0,
+   "pre37": {
+    "open_ms": 33.52,
+    "resume_to_terminal_ms": 112.91
+   },
+   "o37": {
+    "open_ms": 30.17,
+    "resume_to_terminal_ms": 106.37
+   }
+  },
+  "execute": {
+   "seed": "4c0f502f00664ba7cd82c4bb597f25bd068baca33063305248738bf9a1d11169",
+   "report": "f63e35e8e628fc172be19292af0071a4bfa8eeb9d152b0f3beeaa617f00919a7",
+   "frames": 4,
+   "saved_items": 1,
+   "terminal_items": 12,
+   "publications": 1,
+   "pre37": {
+    "open_ms": 24.9,
+    "resume_to_terminal_ms": 88.07
+   },
+   "o37": {
+    "open_ms": 24.87,
+    "resume_to_terminal_ms": 88.04
+   }
+  },
+  "verify": {
+   "seed": "b1c41e210ba7e616770e2fc6f6362de42306ebb3858a2e0f144dc5b51a17cf8e",
+   "report": "70aa88edd8af858d9d3bddedfbc6fabff614278570362b2a1dc777aa8b669393",
+   "frames": 4,
+   "saved_items": 8,
+   "terminal_items": 13,
+   "publications": 6,
+   "pre37": {
+    "open_ms": 25.54,
+    "resume_to_terminal_ms": 45.81
+   },
+   "o37": {
+    "open_ms": 25.79,
+    "resume_to_terminal_ms": 41.84
+   }
+  }
+ }
+}

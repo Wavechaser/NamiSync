@@ -587,6 +587,38 @@ and 18,399,672 bytes respectively in all three pairs. Times include
 planning or scanning, execution or checking, release and the first
 window. The ranges overlap.
 
+### Reopened Sync — 2027-01-01
+
+For O37 compare `77350449` with only the saved-input decoder changed.
+Open copies of one seed-7 pause with 100,000 synthetic copies, 99,999
+settled and linked Verify enabled. Count the committed plan, execution
+checkpoint and ordered results once together. All [twelve launches](../evidence/EV-0083/pause37/samples.jsonl)
+matched the plan fingerprint, complete ordered pause payload, identities
+and incomplete History counts. The [field census](../evidence/EV-0083/saved-fields.json)
+uses the corresponding 301-operation case.
+
+The [retained population](../evidence/EV-0083/reopen-validation.json)
+fell from 260,122,741 to 150,723,447 bytes in every pair. The plan alone
+fell from 119.40 to 63.23 MiB. Including the desktop registry gave
+325.50 → 221.16 MiB for Open and 265.66 → 161.33 MiB for Resume.
+
+| Medians (ranges) | Earlier | Shared |
+| --- | ---: | ---: |
+| Open through review installation s | 9.86 (9.66–10.04) | 10.32 (10.11–10.55) |
+| Private MiB | 422.28 (421.48–423.14) | 300.17 (299.63–300.71) |
+| Peak commit MiB | 428.88 (427.93–430.25) | 307.76 (307.34–307.88) |
+| Resume reconstruction s | 7.44 (7.41–7.85) | 8.68 (8.60–8.87) |
+| Private MiB | 337.84 (337.19–339.42) | 213.03 (211.66–215.73) |
+| Peak commit MiB | 342.44 (340.77–342.95) | 224.32 (224.23–224.39) |
+
+Both paths took longer. Resume here stops at checkpoint installation
+before dispatch. The separate [real six-file cases](../evidence/EV-0083/small.json)
+timed Resume through completion once each. Queued, executing and verifying
+pauses took 112.91 → 106.37, 88.07 → 88.04 and 45.81 → 41.84 ms.
+All three preserved the original checkpoint and encoded frames, ordered
+items, published identities, final History and target contents. See
+[reproduction and review](../evidence/EV-0083/README.md).
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

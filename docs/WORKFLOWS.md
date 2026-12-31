@@ -548,6 +548,13 @@ checkpoint's immutable overlay and phase directly for saving. Materialize
 and validate mutable state only for an invocation. Reopening still builds
 and validates a new checkpoint from the saved input.
 
+When opening queued or paused Sync work, validate each record before
+sharing equal immutable values. The decoder shares paths, keys, stats and
+single-parent dependencies within the plan. Settlements and ordered results
+reuse plan IDs and paths only on exact matches, including spelling. Keep
+each recorded row identity and post-copy stat as observed. The lookups
+last only for this decode.
+
 A saved Sync pause needs the same unfinished ledger run and ledger
 instance, including the instance first bound at recording. A pause
 before the run opens can resume only in memory. A terminal, cancellation,
