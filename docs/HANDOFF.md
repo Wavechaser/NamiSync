@@ -5,32 +5,30 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Browse and Locations performance — 2026-12-31, against `c60749db`
+## Segment O row and navigation work — 2027-01-01, against `467f089a`
 
-**Current state** — [O38–O42](M2_PLAN.md#browse-and-locations) join the
-proposed [O31–O37](M2_PLAN.md#memory-per-sync-and-inventory-row).
-O36 and O37 clarify disabled rows and exact reuse on reopen. Idle CPU,
-WebView2 and the task rail stay out of scope. The user is fine
-with O35, including its change to what a published plan retains, but
-leaves it proposed so the builder can recheck it before acceptance.
-No product or test edits.
+**Current state** — [O31–O42](M2_PLAN.md#row-and-navigation-comparisons)
+are complete on `milestone2`. O37 followed O31 and all three O34 commits.
+[Measurements](PERFORMANCE.md#row-and-navigation-method) show lower
+retention, quicker Storage navigation and comparison opening, and less
+Locations renderer CPU. Reopening saved Sync and reading Inventory windows
+took longer. The published Plan retains recall facts, directories and
+warnings. A saved Sync has no scan-derived prior-location group on restart.
+Operation details still include the prior path.
 
-**Verified** — Checked the register, links and diff. The
-[Browse and Locations diagnostics](PERFORMANCE.md#browse-and-locations--2026-12-31)
-and [row follow-up](PERFORMANCE.md#row-memory-follow-up--2026-12-31)
-inform the proposals.
+**Verified** — The [integration record](../evidence/EV-0083/integration.md)
+covers 12,611 serial passes, six environment skips, 35 installed WebView2
+passes, 13 import contracts and independent reviews. Both cold Inventory
+renewals passed. All 83 evidence records validated.
 
-**Next** — The builder rechecks each row when its turn comes, starting
-with O35. `tests/workflows/test_plan_review_limits.py` asserts the exact
-scan objects O35 releases. Two trial ideas have no row because they
-saved little: a separate record for rare Plan fields, and releasing the
-shared tree's indexes early. Release remains proposed. The
-[browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
-and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
+**Next** — No requested row remains. [Release](M2_PLAN.md#checkpoint-register)
+is still proposed. Existing deferred work and the two open UI items remain
+with their owners. Unrelated Pages commits `6b621c73` and `b027e767`
+landed during verification and were included in the serial suite.
 
 **In flight** — None.
 
-**Not verified** — No integrated candidate, product suite, installed GUI,
-release gates or external consumers of the full scan objects checked here.
-Repeat and executed Sync were not measured at 100,000 files, nor O37
-beyond 8,001 operations. Repeat O41 with matching navigation.
+**Not verified** — One exFAT admin share was unreachable and five link
+tests lacked Windows privileges. The pause comparison used synthetic
+settlements at scale, with real files for the smaller restart cases.
+No packaging, release or Windows sign-out was run.
