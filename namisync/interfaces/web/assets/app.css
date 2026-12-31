@@ -217,6 +217,10 @@ body {
   min-inline-size: min(13rem, 100%);
 }
 
+.nami-task-rail__controls .nami-action-menu__popup:not([data-context]) {
+  inset-inline: auto 0;
+}
+
 .nami-task-rail__controls .nami-action-menu__popup[data-context] {
   inline-size: 17rem;
   position: fixed;

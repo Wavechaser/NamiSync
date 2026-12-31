@@ -326,7 +326,7 @@ body {
   text-align: start;
 }
 
-/* The reason why an entry cannot be used stands under its label, in readable ink. */
+/* The reason under a disabled label inherits its color. */
 .nami-action-menu__item {
   align-items: center;
   column-gap: var(--space-3);
@@ -336,7 +336,6 @@ body {
 }
 
 .nami-action-menu__reason {
-  color: var(--color-neutral-foreground-secondary);
   font-size: var(--font-size-caption);
   grid-column: 2;
   line-height: var(--line-height-caption);

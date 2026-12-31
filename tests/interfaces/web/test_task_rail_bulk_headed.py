@@ -154,6 +154,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         for opened in (report["pause-all_menu"], report["resume-all_menu"]):
             assert (opened["menuOpen"], opened["focused"], opened["selected"]) == (True, "new-task", 0)
             assert opened["entries"] == ["new-task", "pause-all", "resume-all", "stop-all", "close-finished"]
+            assert opened["reasonsDimmed"] is True
         assert queued["noticeRole"] == "status"
         assert queued["notice"] == ""
 
@@ -248,7 +249,7 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
         assert header == {
             "within": [True] * 3, "whole": True, "apart": True, "create_top_right": True,
             "filter_left": True, "actions_right": True, "chevron_only": True, "ignored": True,
-            "menus": [{"within": True, "gap": 2, "fits": True, "closed": True}] * 2,
+            "menus": [{"within": True, "gap": 2, "aligned": True, "fits": True, "closed": True}] * 2,
         }, zoom
 
     # The edited Setup's task stands where the old one did, and plans with the change.
@@ -343,7 +344,8 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
     menu, smallest, canceled = report["menu_smallest"], report["counted_smallest"], report["canceled"]
     assert menu["items"] == [["Pause all", "false"], ["Resume all. Nothing can be resumed now.", "true"], ["Stop all", "false"],
                              ["Close finished tasks", "false"]]
-    assert (menu["focused"], menu["reason"], menu["left"]) == ("pause-all", "Nothing can be resumed now.", 0)
+    assert (menu["focused"], menu["reason"]) == ("pause-all", "Nothing can be resumed now.")
+    assert menu["right"] and menu["dimmed"]
     assert menu["unclipped"] is True and menu["reached"] is True and menu["fits"] is True
     assert smallest["window"][0] <= 1024 and smallest["window"][1] <= 640
     assert smallest["count"] == "3 tasks can be stopped."

@@ -1548,7 +1548,9 @@ headlines may wrap at native minimum instead of forcing horizontal overflow.
 The rail header has no title. One row holds Filter at the left and
 the **Actions** chevron immediately before New task at the right.
 The clear chevron button keeps Actions as its name and tooltip.
-Both menus open under the row from its left edge.
+Both menus open under the row. Filter aligns to its left edge and
+Actions to its right. Disabled labels and their explanations dim
+together here and in the list's context menu.
 
 The filter is the shared `createFilterMenu` in its compact form: the filter icon and
 the count, 127, or 25/127 while a group is chosen. Its name and tooltip say "Filter, 127

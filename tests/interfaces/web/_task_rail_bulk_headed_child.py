@@ -168,12 +168,15 @@ const railFacts = () => {
     return document.elementFromPoint(center.x, center.y)?.closest('button') === value ? center : null;
   };
   const pause = button('pause-all'), resume = button('resume-all');
+  const reasons = pause ? [...pause.parentElement.querySelectorAll('.nami-action-menu__reason:not([hidden])')] : [];
   const list = document.querySelector('.nami-task-rail__items');
   const first = cards[0]?.parentElement.getBoundingClientRect();
   const gap = first && {x: first.left + 12, y: first.bottom + 2};
   return {
     selected: cards.findIndex((card) => card.ariaCurrent === "page"),
     entries: pause ? [...pause.parentElement.children].map(item => item.dataset.action) : [],
+    reasonsDimmed: reasons.length > 0 && reasons.every(reason =>
+      getComputedStyle(reason).color === getComputedStyle(reason.parentElement).color),
     titles: cards.map((card) => card.querySelector('.nami-task-card__title')?.textContent ?? null),
     statuses: cards.map((card) => card.querySelector('.nami-task-card__status')?.textContent ?? null),
     shown: cards.map((card) => card.checkVisibility()),
@@ -338,6 +341,7 @@ _HEADER_AT_ZOOM = r"""
     trigger.click();
     const popup = trigger.nextElementSibling, box = popup.getBoundingClientRect();
     const facts = {within: within(box), gap: Math.round(box.top - trigger.getBoundingClientRect().bottom),
+      aligned: Math.abs(trigger === actions ? box.right - row[2].right : box.left - row[1].left) <= 1,
       fits: [...popup.children].every((item) => item.scrollWidth <= item.clientWidth)};
     trigger.click();
     return {...facts, closed: popup.hidden};
@@ -721,8 +725,11 @@ _STOP_ALL_STEPS = (
   const reached = (item) => { const rect = item.getBoundingClientRect(); return [rect.left + 2, rect.right - 2].every((x) =>
     document.elementFromPoint(x, (rect.top + rect.bottom) / 2)?.closest("[data-action]") === item); };
   return {items: items.map((item) => [item.ariaLabel, item.ariaDisabled]), focused: document.activeElement.dataset.action,
-    reason: bulk("Resume all").lastElementChild.innerText, left: bounds.left - rail.left,
-    unclipped: bounds.left >= rail.left && bounds.right <= rail.right && bounds.bottom <= innerHeight,
+    reason: bulk("Resume all").lastElementChild.innerText,
+    dimmed: getComputedStyle(bulk("Resume all").lastElementChild).color === getComputedStyle(bulk("Resume all")).color,
+    right: Math.abs(bounds.right - menu.closest(".nami-task-rail__controls").getBoundingClientRect().right) <= 1,
+    // Use the header zoom check's half-pixel tolerance for the aligned edge.
+    unclipped: bounds.left >= rail.left && bounds.right <= rail.right + 0.5 && bounds.bottom <= innerHeight,
     reached: items.every(reached), fits: items.every((item) => item.scrollWidth <= item.clientWidth)};
 """, STOP_ALL_SCREENSHOTS[3]),
     ("press_second", 'return point(bulk("Stop all"));', None),
