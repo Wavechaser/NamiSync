@@ -5,27 +5,29 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Storage design refinements — 2026-12-31, against `f903e642`
+## Storage D11–D14 — 2026-12-31, against `c8c12e45`
 
-**Current state** — [D11–D14](M2_PLAN.md#storage-follow-up) remain proposed.
-Clarified volume admission without stable IDs and the in-place fold.
-Folder estimates count each name. Only whole-drive scans track repeated
-bytes for a separate drive column. Keep parallel reads and cloud traversal
-out. No product or test changes.
+**Current state** — [Segment D](M2_PLAN.md#storage-follow-up) is complete.
+Storage verifies and lists each folder on one handle, includes Windows,
+and shows estimated allocation by name with separate drive accounting.
+No release or push.
 
-**Verified** — Checked the plan board, unchanged checkpoint statuses and
-order, local links, accounting examples and diff. The earlier
-[scratch walks](PERFORMANCE.md#one-storage-traversal--2026-12-31) remain
-the measurement baseline.
+**Verified** — Independent reviews passed. The serial suite passed 12,537
+tests with 18 skips. All 12 short-name cases passed on C:, leaving five
+symlink privilege skips and one unreachable exFAT admin share. All 13 import
+contracts and 35 installed private WebView2 journeys passed. The
+[integrated C: scan](PERFORMANCE.md#integrated-storage-scan--2026-12-31)
+took 105.8 seconds, above the exploratory 90 seconds.
 
-**Next** — Await acceptance before starting D11. The user
-is also considering task identification and separate
-notifications for linked Sync and Verify. Keep the current single
-notification until a decision. The [browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
+**Next** — Release remains proposed. The user is considering task
+identification and separate notifications for linked Sync and Verify.
+Keep the single notification until a decision. The
+[browser retry proposal](M2_PLAN.md#browser-read-retries-after-gui-close)
 and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — No integrated allocation timing, FAT32, mounted-volume
-or drive removal trial, product suite, GUI or release run. The gallery
-toast and taskbar appearance still have no visual witness.
+**Not verified** — FAT32, a live folder mount, drive removal, foreground
+native desktop and release. O: stayed exFAT and was read only. Cloud
+traversal remains excluded. The gallery toast and taskbar appearance
+still have no visual witness.

@@ -1017,7 +1017,7 @@ remain historical observations.
   independent diff and workflow reviews, 92 focused and 12,545 ordinary
   passes with six skips. D14 switches ranking and display together.
 - **M2-D14 Show what occupies the drive** (complete, 2026-12-31).
-  [Storage](DESKTOP_UI.md#storage-review) shows estimated allocation by
+  [Storage](DESKTOP_UI.md#storage-review) in `c8c12e45` shows estimated allocation by
   name in the chart, table and largest-file ranking. The [drive column](PRESENTATION.md#storage-icicle)
   separates scanned, other used and free space when the figures agree.
   The folder view also works without counters or a hard-link correction.
