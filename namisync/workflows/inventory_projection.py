@@ -45,6 +45,9 @@ class InventoryRollup:
     size_partial: bool = False
 
 
+_EMPTY_ROLLUP = InventoryRollup()
+
+
 @dataclass(frozen=True, slots=True)
 class InventoryProjectionNode:
     node_id: str
@@ -63,8 +66,15 @@ class InventoryProjectionNode:
     mtime_ns: int | None
     row: InventorySnapshot | None
     warning: ScanWarning | None
-    rollup: InventoryRollup
+    stored_rollup: InventoryRollup | None
     recall: bool = False
+
+    @property
+    def rollup(self) -> InventoryRollup:
+        if self.stored_rollup is not None:
+            return self.stored_rollup
+        assert self.row is not None
+        return _rollup(_row_counters(self.row))
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +98,7 @@ class InventoryProjection:
         rows = dict(self.node_id_by_row_id)
         if not nodes or len(positions) != len(nodes):
             raise ValueError("inventory projection node index is incomplete")
-        expected_paths: dict[str, int] = {}
-        expected_rows: dict[str, str] = {}
+        row_count = 0
         warning_count = 0
         ancestors: list[InventoryProjectionNode] = []
         for position, node in enumerate(nodes):
@@ -111,17 +120,18 @@ class InventoryProjection:
             ancestors.append(node)
             if node.warning is not None:
                 warning_count += 1
-                if node.row is not None or node.is_container or node.rollup != InventoryRollup():
+                if node.row is not None or node.is_container or node.stored_rollup != _EMPTY_ROLLUP:
                     raise ValueError("inventory warning has domain facts")
                 continue
-            if node.rel_path_key in expected_paths:
-                raise ValueError("inventory projection path index has duplicates")
-            expected_paths[node.rel_path_key] = position
+            if paths.get(node.rel_path_key) != position:
+                raise ValueError("inventory projection path index is inconsistent")
             if node.row is not None:
                 if node.row.location_id != self.location_id:
                     raise ValueError("inventory projection row belongs to another location")
-                expected_rows[node.row.row_id] = node.node_id
-        if paths != expected_paths or rows != expected_rows or self.warning_count != warning_count:
+                if node.row.row_id not in rows or rows[node.row.row_id] != node.node_id:
+                    raise ValueError("inventory projection row index is inconsistent")
+                row_count += 1
+        if len(paths) != len(nodes) - warning_count or len(rows) != row_count or self.warning_count != warning_count:
             raise ValueError("inventory projection domain indexes are inconsistent")
         object.__setattr__(self, "nodes", nodes)
         object.__setattr__(self, "position_by_node_id", MappingProxyType(positions))
@@ -199,6 +209,7 @@ def build_inventory_projection(
             raise ValueError("inventory subjects must have unique row ids and paths")
         rows_by_id[row.row_id] = row
         path_keys.add(row.rel_path_key)
+    del path_keys
     retained_warnings: list[ScanWarning] = []
     for index, warning in enumerate(warnings):
         if index >= MAX_PLAN_REVIEW_ROWS:
@@ -206,51 +217,55 @@ def build_inventory_projection(
         if type(warning) is not ScanWarning:
             raise TypeError("inventory warnings must be exact ScanWarning values")
         retained_warnings.append(warning)
+    warning_count = len(retained_warnings)
     tree = build_node_tree(
         tree_kind=NodeTreeKind.INVENTORY,
         scope_identity=str(location_id),
         members=(NodeTreeMember(row.row_id, row.rel_path, row.rel_path_key, row.entry_kind is EntryKind.DIRECTORY) for row in rows_by_id.values()),
     )
-    # Accumulate raw integer totals once; null is published only after aggregation.
-    counters = [_row_counters(rows_by_id[node.member_ids[0]]) if node.member_ids else [0] * 13 for node in tree.nodes]
-    for node in reversed(tree.nodes[1:]):
-        assert node.parent_index is not None
-        parent = counters[node.parent_index]
-        for index, value in enumerate(counters[node.position]):
+    # A container can have its own file row as well as descendants.
+    totals = {
+        node.position: _row_counters(rows_by_id[node.member_ids[0]]) if node.member_ids else [0] * 13
+        for node in tree.nodes if node.is_container
+    }
+    for node in reversed(tree.nodes):
+        if node.parent_index is None:
+            continue
+        counts = totals[node.position] if node.is_container else _row_counters(rows_by_id[node.member_ids[0]])
+        parent = totals[node.parent_index]
+        for index, value in enumerate(counts):
             parent[index] += value
     nodes: list[InventoryProjectionNode] = []
-    node_ids_by_row: dict[str, str] = {}
-    for node, counts in zip(tree.nodes, counters):
+    for node in tree.nodes:
         row = rows_by_id[node.member_ids[0]] if node.member_ids else None
         stat = None if row is None else row.observed
         own_path = node.rel_path if row is None else row.rel_path
-        size = counts[-2]
-        rollup = InventoryRollup(*counts[:-2], None if size > MAX_SIGNED_64 else size, size > MAX_SIGNED_64, bool(counts[-1]))
         nodes.append(InventoryProjectionNode(
             node.node_id, node.display, node.rel_path, node.rel_path_key, node.position,
-            node.depth, node.parent_index, len(tree.nodes) + len(retained_warnings) if node.position == 0 else node.subtree_end,
+            node.depth, node.parent_index, len(tree.nodes) + warning_count if node.position == 0 else node.subtree_end,
             node.is_container, "folder" if node.is_container else "subject",
             row is not None and row.entry_kind is EntryKind.DIRECTORY,
             own_path.rsplit("\\", 1)[-1].casefold() if own_path else None,
             None if stat is None else stat.size, None if stat is None else stat.mtime_ns,
-            row, None, rollup,
+            row, None, _rollup(totals.pop(node.position)) if node.is_container else None,
             row is not None and row.presence is not InventoryPresence.MISSING
             and has_recall_on_data_access(row.observed.metadata.attributes if row.observed is not None else row.observed_attributes),
         ))
-        if row is not None:
-            node_ids_by_row[row.row_id] = node.node_id
+    del totals, tree, rows_by_id
     for ordinal, warning in enumerate(retained_warnings):
         position = len(nodes)
         warning_id = _warning_id(location_id, ordinal, warning)
         nodes.append(InventoryProjectionNode(
             warning_id, warning.rel_path or warning.code.value, "", "", position,
             1, 0, position + 1, False, "notice", False, None, None, None,
-            None, warning, InventoryRollup(),
+            None, warning, _EMPTY_ROLLUP,
         ))
+    del retained_warnings
     return InventoryProjection(
         location_id, tuple(nodes), {node.node_id: node.position for node in nodes},
         {node.rel_path_key: node.position for node in nodes if node.warning is None},
-        node_ids_by_row, len(retained_warnings), sum(node.recall for node in nodes), root,
+        {node.row.row_id: node.node_id for node in nodes if node.row is not None},
+        warning_count, sum(node.recall for node in nodes), root,
     )
 
 
@@ -275,6 +290,11 @@ def sort_inventory_projection(
         ordered, inverse = preorder_positions(children)
     maximum = len(projection.nodes) - 1
     return InventoryProjectionOrder(projection, CompactUnsignedIntegers(ordered, maximum=maximum), CompactUnsignedIntegers(inverse, maximum=maximum))
+
+
+def _rollup(counts: list[int]) -> InventoryRollup:
+    size = counts[-2]
+    return InventoryRollup(*counts[:-2], None if size > MAX_SIGNED_64 else size, size > MAX_SIGNED_64, bool(counts[-1]))
 
 
 def _row_counters(row: InventorySnapshot) -> list[int]:

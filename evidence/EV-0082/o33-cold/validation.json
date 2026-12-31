@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "raw_sha256": "cf60fe514b460ef541c157c6c59076ec3a6000ed49c1d510f92d792aa8acff83",
+  "validator_sha256": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+  "maximum_seconds": {
+    "base": 1.2946959,
+    "information-heavy": 1.7359102
+  },
+  "uncertainty": "Named reference profile only; five fresh children per case, no universal latency or memory claim."
+}

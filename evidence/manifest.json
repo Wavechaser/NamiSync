@@ -3082,6 +3082,16 @@
       "origin": "Segment O, O32 and O33. Real 100,000-file registry and cold Inventory on the reference machine.",
       "files": [
         {
+          "path": "check_peak.py",
+          "bytes": 1655,
+          "sha256": "e97cd5e34a07a544d72b45ca513b11e54d53e6c5d67284590195737f4e0e6c49"
+        },
+        {
+          "path": "inventory-record.json",
+          "bytes": 1745,
+          "sha256": "116bf484b1aa067d3dabddb71077d57bff9043866d372a361f8f359c3977c24a"
+        },
+        {
           "path": "inventory_check.py",
           "bytes": 1855,
           "sha256": "1d842d29b1b0ae9dd78f8f37472ee81e5ab7ddc1fff1f4d7d12b73447dc7b64d"
@@ -3117,9 +3127,54 @@
           "sha256": "63bea472658be668faa28526469ed84441410e4436135cfa2ed99cfcd3064249"
         },
         {
+          "path": "o33-cold/o33-profile.json",
+          "bytes": 584,
+          "sha256": "a03e89e48baa32d65882c2aa9d4f721ee8d9dbe9f9dbcc96d85cc7ab2fc9c7bd"
+        },
+        {
+          "path": "o33-cold/raw.json",
+          "bytes": 31503,
+          "sha256": "cf60fe514b460ef541c157c6c59076ec3a6000ed49c1d510f92d792aa8acff83"
+        },
+        {
+          "path": "o33-cold/validation.json",
+          "bytes": 411,
+          "sha256": "04812e2aa0c6b0d728274e681067d9415bffaca3274dce769b585e6832164daa"
+        },
+        {
+          "path": "o33-validation.json",
+          "bytes": 2009,
+          "sha256": "8bcf266c40bb1899c0b85bb84015935a121d6df14d89f6b94b51c32af23c7574"
+        },
+        {
+          "path": "o33.json",
+          "bytes": 7832,
+          "sha256": "607d89c97fbf08a21eba88f45a1e9d6c088bc8ed345750f506e94a5ee148ea23"
+        },
+        {
+          "path": "peak-validation.json",
+          "bytes": 1286,
+          "sha256": "375995c3bc568da612fa6986e16617718da9e05ee3cfc3c526b31c03418ae92d"
+        },
+        {
+          "path": "peak.py",
+          "bytes": 1782,
+          "sha256": "596021b5003913706d9b78b5dbe3a9d1416a2a558574a57c3043f8fa354c1884"
+        },
+        {
+          "path": "peaks.jsonl",
+          "bytes": 9980,
+          "sha256": "dba43889e92efd0fe48ec1c2d2302ddffddad6557f739642e38f131475341350"
+        },
+        {
           "path": "seeded.py",
           "bytes": 1909,
           "sha256": "aca67b80d865c0b2bd99ab41c4da43e053e0ad74e7a9212cea5b705a08b5118f"
+        },
+        {
+          "path": "task-fields.json",
+          "bytes": 38386,
+          "sha256": "c6c5d6deb12aba4a9b9793efca033cb3894f5adad4c273be64d301b323f72d10"
         }
       ]
     }

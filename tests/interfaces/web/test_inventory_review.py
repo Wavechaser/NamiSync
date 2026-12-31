@@ -6,8 +6,10 @@ import pytest
 
 import namisync.interfaces.web.inventory_review as review_module
 from namisync.core.evidence import Provenance
+from namisync.core.integrity import VerificationInvalidation, VerificationInvalidationReason
 from namisync.core.models import EntryKind, ScanWarning, ScanWarningCode
 from namisync.core.pathing import normalize_relative_path
+from namisync.core.scalars import MAX_SIGNED_64
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
 from namisync.interfaces.web.inventory_review import InventoryReviewState
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
@@ -415,6 +417,49 @@ def test_complete_view_of_incomplete_scan_keeps_warnings_ack_hiding_and_rollups(
     assert view.summary()["rollup"] == rollup
 
 
+def test_inventory_window_rollups_keep_all_counts_across_sorts_and_filters():
+    large = file_stat(size=MAX_SIGNED_64)
+    projection = build_inventory_projection(1, (
+        _row("1", r"mix\verified", observed=large, attestation=attestation(large),
+             last_verified_at=NOW, reappeared_at=NOW),
+        _row("2", r"mix\modified", attestation=attestation(file_stat(size=2))),
+        _row("3", r"mix\mismatched", attestation=attestation(file_stat()),
+             invalidation=VerificationInvalidation(NOW, VerificationInvalidationReason.HASH_MISMATCH)),
+        _row("4", r"mix\missing", presence=InventoryPresence.MISSING),
+        _row("5", r"mix\acknowledged", presence=InventoryPresence.MISSING, acknowledged_at=NOW),
+        _row("6", r"mix\unsupported", presence=InventoryPresence.UNSUPPORTED, entry_kind=None, observed=None),
+    ), (ScanWarning(ScanWarningCode.ACCESS_DENIED, "unreadable"),))
+    view = InventoryReviewState("task-" + "1" * 32, "2" * 32, projection, r"C:\root", False, 4, 2)
+    empty = dict(domain_count=0, file_count=0, present=0, unverified=0, verified=0, modified=0,
+                 reappeared=0, unsupported=0, missing=0, mismatched=0, acknowledged=0,
+                 size="0", size_overflow=False, size_partial=False)
+    file = dict(empty, domain_count=1, file_count=1, size="7")
+    total = dict(domain_count=6, file_count=5, present=3, unverified=3, verified=1, modified=1,
+                 reappeared=1, unsupported=1, missing=1, mismatched=1, acknowledged=1,
+                 size=None, size_overflow=True, size_partial=True)
+    expected = {
+        "mix": total,
+        "verified": dict(file, present=1, verified=1, reappeared=1, size=str(MAX_SIGNED_64)),
+        "modified": dict(file, present=1, modified=1),
+        "mismatched": dict(file, present=1, mismatched=1),
+        "missing": dict(file, unverified=1, missing=1),
+        "acknowledged": dict(file, unverified=1, acknowledged=1),
+        "unsupported": dict(empty, domain_count=1, unverified=1, unsupported=1, size_partial=True),
+        "access_denied: unreadable": empty,
+    }
+    for column, filters, visible in (
+        (PlanSortColumn.PATH, (), expected.keys() - {"acknowledged"}),
+        (PlanSortColumn.SIZE, ("acknowledged", "unsupported"), {"mix", "acknowledged", "unsupported"}),
+        (PlanSortColumn.FILENAME, ("present", "missing"), {"mix", "verified", "modified", "mismatched", "missing"}),
+    ):
+        _update(view, filters=frozenset(filters), sort_column=column,
+                sort_direction=SortDirection.ASCENDING if column is PlanSortColumn.PATH else SortDirection.DESCENDING)
+        rows = view.window(expected_revision=view.view_revision, offset=0, limit=256)["rows"]
+        assert len(rows) == len(visible)
+        assert {row["display"]: row["rollup"] for row in rows} == {name: expected[name] for name in visible}
+        assert view.summary()["rollup"] == total
+
+
 def test_search_collapse_sort_reset_and_exact_generic_row_frame():
     view = _view()
     folder_id = view.projection.nodes[view.projection.position_by_path_key["A"]].node_id
@@ -532,7 +577,6 @@ def test_acknowledged_folder_remains_only_as_required_ancestor_context():
 @pytest.mark.parametrize("provenance", list(Provenance))
 @pytest.mark.parametrize("state", ["present", "missing", "modified", "reappeared", "mismatched"])
 def test_window_keeps_recorded_checksum_independent_of_observation_state(state, provenance):
-    from namisync.core.integrity import VerificationInvalidation, VerificationInvalidationReason
     stat = file_stat()
     changes = {"attestation": attestation(stat, provenance=provenance)}
     if state == "missing":

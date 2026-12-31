@@ -1,0 +1,704 @@
+{
+  "schema": "namisync-m1-9-inventory-cold-raw-v1",
+  "started_at": "20261231T145844Z",
+  "revision": "a1ec73c8dbdaa94cc4f5bed3870aab0fd5ba77c8",
+  "dirty": " M namisync/db/repositories.py\n M namisync/interfaces/web/assets/data.js\n M namisync/interfaces/web/drain.py\n M namisync/interfaces/web/visible_sequence.py\n M namisync/modules/planner.py\n M namisync/workflows/inventory_projection.py\n M namisync/workflows/plan_projection.py\n M tests/assets/data_probe.mjs\n M tests/database/test_repositories.py\n M tests/interfaces/web/test_inventory_review.py\n M tests/interfaces/web/test_inventory_tasks.py\n M tests/interfaces/web/test_plan_review.py\n M tests/planner/test_planner.py\n M tests/workflows/test_inventory_projection.py\n M tests/workflows/test_plan_projection.py\n",
+  "source_hashes": {
+    "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+    "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+    "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+    "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+    "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+    "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+    "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+    "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+    "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+    "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+    "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+  },
+  "runtime": {
+    "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+    "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+    "sqlite": "3.53.4",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "gc_enabled": true,
+    "gc_thresholds": [
+      2000,
+      10,
+      10
+    ]
+  },
+  "profile": {
+    "captured_at": "2026-12-31T14:58:25.7101327Z",
+    "os_name": "Microsoft Windows 11 Pro",
+    "os_build": "26300",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700K",
+    "physical_cores": 16,
+    "logical_processors": 24,
+    "memory_gib": 63.7,
+    "repository_device": "WD_BLACK SN850X 4000GB",
+    "repository_bus": "NVMe",
+    "ac_power": true,
+    "reference_profile_confirmed": true,
+    "no_unrelated_sustained_workload": true,
+    "workload_basis": "Pre-collection CPU check over eight seconds. No unrelated compute load observed. Shared host with other Segment O fixture runs."
+  },
+  "profile_file_sha256": "a03e89e48baa32d65882c2aa9d4f721ee8d9dbe9f9dbcc96d85cc7ab2fc9c7bd",
+  "fixture_seed": 1312902473,
+  "statistic": "maximum",
+  "thresholds_seconds": {
+    "base": 3,
+    "information-heavy": 6
+  },
+  "collector_process_id": 61032,
+  "child_launches": [
+    {
+      "case": "base",
+      "child_index": 1,
+      "invocation_id": "5665c3dcf23e4e418de705ef95ac3904",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "base",
+        "--timed",
+        "--invocation-id",
+        "5665c3dcf23e4e418de705ef95ac3904"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 65232
+    },
+    {
+      "case": "base",
+      "child_index": 2,
+      "invocation_id": "8a25e66f2bd54e26b7bcc04190a34660",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "base",
+        "--timed",
+        "--invocation-id",
+        "8a25e66f2bd54e26b7bcc04190a34660"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 17592
+    },
+    {
+      "case": "base",
+      "child_index": 3,
+      "invocation_id": "f05e78d7307f44a3a7f56e19d2a25b8c",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "base",
+        "--timed",
+        "--invocation-id",
+        "f05e78d7307f44a3a7f56e19d2a25b8c"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 56180
+    },
+    {
+      "case": "base",
+      "child_index": 4,
+      "invocation_id": "c0068a6cebe24cc2a1e6d198c0db4b06",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "base",
+        "--timed",
+        "--invocation-id",
+        "c0068a6cebe24cc2a1e6d198c0db4b06"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 63100
+    },
+    {
+      "case": "base",
+      "child_index": 5,
+      "invocation_id": "59a4901d14c24d379b4aee80eebe588d",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "base",
+        "--timed",
+        "--invocation-id",
+        "59a4901d14c24d379b4aee80eebe588d"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 49232
+    },
+    {
+      "case": "information-heavy",
+      "child_index": 1,
+      "invocation_id": "57b18f64c29e4310a95a52e568809520",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "information-heavy",
+        "--timed",
+        "--invocation-id",
+        "57b18f64c29e4310a95a52e568809520"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 38368
+    },
+    {
+      "case": "information-heavy",
+      "child_index": 2,
+      "invocation_id": "806f3549fb4742138008eb441c9682f6",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "information-heavy",
+        "--timed",
+        "--invocation-id",
+        "806f3549fb4742138008eb441c9682f6"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 59208
+    },
+    {
+      "case": "information-heavy",
+      "child_index": 3,
+      "invocation_id": "2c26706ae74f4ea7a4cbca1bf8886cfe",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "information-heavy",
+        "--timed",
+        "--invocation-id",
+        "2c26706ae74f4ea7a4cbca1bf8886cfe"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 68824
+    },
+    {
+      "case": "information-heavy",
+      "child_index": 4,
+      "invocation_id": "5c7bcc4bc929423f93d23d3bf1cccdfc",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "information-heavy",
+        "--timed",
+        "--invocation-id",
+        "5c7bcc4bc929423f93d23d3bf1cccdfc"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 27804
+    },
+    {
+      "case": "information-heavy",
+      "child_index": 5,
+      "invocation_id": "1f20d3472b6a436c83fdd82b83fde4bf",
+      "command": [
+        "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "-m",
+        "tools.performance.inventory",
+        "--child",
+        "information-heavy",
+        "--timed",
+        "--invocation-id",
+        "1f20d3472b6a436c83fdd82b83fde4bf"
+      ],
+      "cwd": "F:\\GitHubRepositories\\NamiSync",
+      "returncode": 0,
+      "launched_process_id": 40796
+    }
+  ],
+  "samples": [
+    {
+      "case": "base",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 120000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 0,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1266337200,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "5665c3dcf23e4e418de705ef95ac3904",
+      "process_id": 35776,
+      "parent_process_id": 65232,
+      "child_index": 1
+    },
+    {
+      "case": "base",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 120000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 0,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1255007400,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "8a25e66f2bd54e26b7bcc04190a34660",
+      "process_id": 30904,
+      "parent_process_id": 17592,
+      "child_index": 2
+    },
+    {
+      "case": "base",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 120000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 0,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1274320500,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "f05e78d7307f44a3a7f56e19d2a25b8c",
+      "process_id": 45752,
+      "parent_process_id": 56180,
+      "child_index": 3
+    },
+    {
+      "case": "base",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 120000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 0,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1286896600,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "c0068a6cebe24cc2a1e6d198c0db4b06",
+      "process_id": 6388,
+      "parent_process_id": 63100,
+      "child_index": 4
+    },
+    {
+      "case": "base",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 120000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 0,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1294695900,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "59a4901d14c24d379b4aee80eebe588d",
+      "process_id": 38560,
+      "parent_process_id": 49232,
+      "child_index": 5
+    },
+    {
+      "case": "information-heavy",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 240000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 120000,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1707805300,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "57b18f64c29e4310a95a52e568809520",
+      "process_id": 43868,
+      "parent_process_id": 38368,
+      "child_index": 1
+    },
+    {
+      "case": "information-heavy",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 240000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 120000,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1714668300,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "806f3549fb4742138008eb441c9682f6",
+      "process_id": 43432,
+      "parent_process_id": 59208,
+      "child_index": 2
+    },
+    {
+      "case": "information-heavy",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 240000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 120000,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1625082000,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "2c26706ae74f4ea7a4cbca1bf8886cfe",
+      "process_id": 67496,
+      "parent_process_id": 68824,
+      "child_index": 3
+    },
+    {
+      "case": "information-heavy",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 240000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 120000,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1735910200,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "5c7bcc4bc929423f93d23d3bf1cccdfc",
+      "process_id": 62092,
+      "parent_process_id": 27804,
+      "child_index": 4
+    },
+    {
+      "case": "information-heavy",
+      "fixture_seed": 1312902473,
+      "correctness": {
+        "public_rows": 240000,
+        "domain_rows": 100000,
+        "synthetic_folders": 20000,
+        "warning_rows": 120000,
+        "evidence_rows": 20000,
+        "known_bytes": 700000,
+        "warning_domain_exclusion": true,
+        "raw_evidence_retained": true
+      },
+      "elapsed_ns": 1668715700,
+      "source_hashes": {
+        "tools/performance/inventory.py": "f4b1f4e745f9cd73ad081b3a6108363967eb7c227014aa291d9a8f30c17cea7a",
+        "tools/performance/validate_inventory.py": "2ffee49c33a0c918503269c8b239ad35c1e438cbfa952df87129446fa5036d3a",
+        "namisync/workflows/inventory_projection.py": "bd203e515f00446dc87d81c95875a5312e559df3b199d8333d3fda8f96cf1476",
+        "namisync/workflows/node_tree.py": "db55169d0d74134c66f4876f3979086bfe3c6d4df125dd65145c537933be71b5",
+        "namisync/core/models.py": "78f92507b336d104794484e31e68652316f475c6ff1621ddc818a81223323525",
+        "namisync/core/evidence.py": "b75f89c0b2bea5d31ad498c15fa171bc6deeec646aff2cd7481543ca95adbd63",
+        "namisync/core/integrity.py": "d301531fe71322ba00ba967343e88591f92cb14dc32ce57c023492e08aec545b",
+        "namisync/core/pathing.py": "2fa1f7504124138b921f6cfcae8729ab3a92b0a05ccfe7bdcc414af45ea1e320",
+        "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+        "namisync/core/review.py": "d020dc1c1bc0c73f4990bc8275a9928b675ce520619b43895ab9e5254f43a8f8",
+        "namisync/db/repositories.py": "a408f5086d11a7cbaf6cab454177e98d64e61a10086d491c0a1f43b3f75a99bd"
+      },
+      "runtime": {
+        "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+        "executable": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+        "sqlite": "3.53.4",
+        "platform": "Windows-11-10.0.26300-SP0",
+        "machine": "AMD64",
+        "gc_enabled": true,
+        "gc_thresholds": [
+          2000,
+          10,
+          10
+        ]
+      },
+      "invocation_id": "1f20d3472b6a436c83fdd82b83fde4bf",
+      "process_id": 6420,
+      "parent_process_id": 40796,
+      "child_index": 5
+    }
+  ],
+  "collection_complete": true,
+  "maximum_seconds": {
+    "base": 1.2946959,
+    "information-heavy": 1.7359102
+  },
+  "dispersion_seconds": {
+    "base": {
+      "minimum": 1.2550074,
+      "maximum": 1.2946959
+    },
+    "information-heavy": {
+      "minimum": 1.625082,
+      "maximum": 1.7359102
+    }
+  }
+}

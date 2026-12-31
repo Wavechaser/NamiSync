@@ -13,6 +13,7 @@ from namisync.core.scalars import MAX_SIGNED_64
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
 from namisync.workflows import (
     InventoryProjectionPopulationLimitError,
+    InventoryRollup,
     PlanSortColumn,
     SortDirection,
     build_inventory_projection,
@@ -108,6 +109,25 @@ def test_inventory_acknowledged_missing_rows_remain_in_complete_rollups() -> Non
     assert root.rollup.missing == root.rollup.acknowledged == 1
     assert root.rollup.size == 30
     assert set(projection.domain_row_ids(root.node_id)) == {"1", "2"}
+
+
+def test_inventory_rollups_read_only_requested_leaves_and_keep_file_ancestors(monkeypatch) -> None:
+    rows = (_row("1", "old", size=11), _row("2", r"old\child"), _row("3", "other"))
+    projection = build_inventory_projection(1, rows)
+    root, folder, leaf, _ = projection.nodes
+    read = []
+    counters = projection_module._row_counters
+
+    def observe(row):
+        read.append(row.row_id)
+        return counters(row)
+
+    monkeypatch.setattr(projection_module, "_row_counters", observe)
+    assert root.rollup == InventoryRollup(3, 3, present=3, unverified=3, size=25)
+    assert folder.rollup == InventoryRollup(2, 2, present=2, unverified=2, size=18)
+    assert read == []
+    assert leaf.rollup == InventoryRollup(1, 1, present=1, unverified=1, size=7)
+    assert read == ["2"]
 
 
 def test_inventory_overflow_propagates_and_keeps_siblings_exact() -> None:
@@ -214,6 +234,30 @@ def test_inventory_rejects_wrong_location_duplicate_subjects_and_invalid_sort() 
         sort_inventory_projection(projection, PlanSortColumn.PATH, SortDirection.DESCENDING)
     with pytest.raises(TypeError, match="enums"):
         sort_inventory_projection(projection, "size", SortDirection.ASCENDING)
+
+
+def test_inventory_projection_validates_complete_indexes_and_warning_facts() -> None:
+    projection = build_inventory_projection(1, (_row("1", "a"), _row("2", "b")),
+        (ScanWarning(ScanWarningCode.ACCESS_DENIED, None),))
+    root, a, b, notice = projection.nodes
+    paths, rows = dict(projection.position_by_path_key), dict(projection.node_id_by_row_id)
+    copy = replace(projection, position_by_path_key=paths, node_id_by_row_id=rows)
+    paths["A"], rows["1"] = b.position, b.node_id
+    assert copy == projection
+    for changes in (
+        dict(position_by_path_key=paths), dict(node_id_by_row_id=rows),
+        dict(position_by_path_key={**projection.position_by_path_key, "EXTRA": notice.position}),
+        dict(node_id_by_row_id={**projection.node_id_by_row_id, "3": notice.node_id}),
+        dict(nodes=(root, a, replace(b, rel_path_key=a.rel_path_key), notice)),
+        dict(nodes=(root, a, replace(b, row=a.row), notice)),
+        dict(warning_count=0),
+    ):
+        with pytest.raises(ValueError):
+            replace(projection, **changes)
+    for bad in (replace(notice, stored_rollup=None), replace(notice, stored_rollup=a.rollup),
+                replace(notice, row=a.row), replace(notice, is_container=True)):
+        with pytest.raises(ValueError, match="warning has domain facts"):
+            replace(projection, nodes=(root, a, b, bad))
 
 
 def test_inventory_admits_source_populations_separately_before_retaining_first_excess(monkeypatch) -> None:

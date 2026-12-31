@@ -471,6 +471,34 @@ The shared table still settles each update.
 on one list read, 32 count reads and 33 visible states. Both row
 decorations and renderer CPU fell. The process peaks include startup.
 
+### Inventory rollups — 2026-12-31
+
+For O33 add only Inventory projection to the preceding O32 repository
+variant. Each [registry pair](../evidence/EV-0082/o33.json) retained
+14,400,000 fewer bytes with identical projected row digests. Leaf totals
+cost an extra 0.24–0.43 ms per 256-row window at the median.
+
+| Median (range) | Stored | On demand |
+| --- | ---: | ---: |
+| Fresh retained bytes | 133,778,495 | 119,378,495 |
+| Private MiB | 209.06 (208.13–209.29) | 190.53 (190.34–190.63) |
+| Peak commit MiB | 248.84 (248.49–249.49) | 217.97 (217.76–218.46) |
+| Elapsed s | 9.10 (8.96–10.47) | 9.20 (8.95–9.64) |
+| 100 windows ms | 183.7 (174.5–195.4) | 226.2 (216.2–232.5) |
+| With checksums retained bytes | 155,478,544 | 141,078,544 |
+| Private MiB | 230.96 (230.85–231.89) | 212.76 (212.59–214.39) |
+| Peak commit MiB | 271.66 (271.22–272.33) | 223.15 (222.35–224.26) |
+| Elapsed s | 9.32 (9.31–9.72) | 9.40 (8.85–10.08) |
+| 100 windows ms | 205.3 (194.4–221.2) | 229.5 (227.9–237.4) |
+
+[Cold process peak commit](../evidence/EV-0082/peak-validation.json)
+through projection return fell on both fixtures. Base fell from
+224.22 (224.10–224.47) to 168.02 (167.69–169.89) MiB and
+information-heavy from 307.44 (305.68–307.68) to 212.17
+(212.09–212.20) MiB. All counts and row digests matched. The separate
+[cold gate](../evidence/EV-0082/o33-cold/validation.json) passed at
+1.295 s and 1.736 s maximum.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

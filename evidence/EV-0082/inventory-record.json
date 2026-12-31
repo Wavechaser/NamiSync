@@ -1,0 +1,10 @@
+{
+  "method": "PERFORMANCE.md, Row and navigation method. CPython 3.15.2 Windows x64 26300, host details in the two cold profiles. F: real trees. Shared host with concurrent Segment O jobs. Times here are diagnostic except the separate cold gate.",
+  "recipe": [
+    "Place the EV-0081 and EV-0082 drivers together under a fresh build/ folder. Use seed.py large 100000 and run.py freeze for each product in o32.json and o33.json, with the named overlays from the corresponding Git commits. Hash LF-normalized overlay bytes.",
+    "Use run.py large seed initial initial A checked for the common Baseline. Seeded reads back up its closed ledger and history using SQLite. An early setup attempt with only the ledger could not adopt the pair and produced no accepted samples.",
+    "For N=32,33 use run.py large sN A B ABBAAB inventory then seeded.py sN A B, replacing A and B with the product names in order. Run inventory_run.py oN A B. Rerun inventory_check.py under -O for oN.json. O32 validation was reissued from the unchanged samples to avoid a filename collision with a field census.",
+    "Run peak.py then check_peak.py under -O for the separate process peak comparison. Each cold gate used tools.performance.inventory and tools.performance.validate_inventory on the integrated checkout with the matching projection and repository. Each cold raw file binds the required dependencies."
+  ],
+  "observations": "Both independent reviews passed with no product blockers. Raw snapshots and detail readback covered by focused tests. Constructor keyword for an InventoryProjectionNode is stored_rollup. No project callers used the old keyword. External construction is unverified. Repeated window overhead and peak results in PERFORMANCE.md."
+}
