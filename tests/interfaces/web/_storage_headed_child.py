@@ -24,12 +24,27 @@ _STEPS = (
       const small = [...chart.querySelectorAll("g")].find(g => g.textContent.includes("Exports"));
       const compact = !small.querySelector("span").checkVisibility() && small.querySelector("title").textContent.includes("24.00 KiB");
       const labels = [...day().querySelectorAll("span")].map(el => el.checkVisibility());
+      const name = day().querySelector("span");
+      const box = day().querySelector("rect").getBoundingClientRect();
+      const wrapped = name.clientHeight === 2 * parseFloat(getComputedStyle(name).lineHeight)
+        && name.getBoundingClientRect().top > box.top && name.nextElementSibling.getBoundingClientRect().bottom < box.bottom;
       const gap = chart.getBoundingClientRect().top - find(".nami-storage .nami-plan-review__plan").getBoundingClientRect().bottom;
       const root = chart.querySelector("g");
       const fill = g => getComputedStyle(g.querySelector("rect")).fill;
       const opacity = g => Number(getComputedStyle(g.querySelector("rect")).fillOpacity);
-      return {linked, compact, labels, gap, root:root.textContent, opacity:opacity(day()),
-        stepped:opacity(root) > opacity(small) && opacity(small) > opacity(day()),
+      const levels = [root, ...[1,2,3,4].map(n => chart.querySelector('g[data-distance="' + n + '"]'))];
+      const inks = (accent, background) => {
+        chart.style.setProperty("--color-accent-fill", accent);
+        chart.style.setProperty("--color-card-background-solid", background);
+        const values = levels.map(g => getComputedStyle(g.querySelector("span")).color);
+        chart.style.removeProperty("--color-accent-fill");
+        chart.style.removeProperty("--color-card-background-solid");
+        return values;
+      };
+      return {linked, compact, labels, wrapped, gap, root:root.textContent, opacity:opacity(day()),
+        stepped:levels.map(opacity), contrast:CSS.supports("color", "contrast-color(currentColor)"),
+        fallback:getComputedStyle(name).backgroundColor === fill(day()),
+        light:inks("#0067C0", "#FFFFFF"), dark:inks("#4CC2FF", "#292929"),
         wider:chart.clientWidth > chart.parentElement.clientWidth * 0.4,
         accent:fill(root) === fill(day()) && fill(day()) !== fill(chart.querySelector('[data-kind="other"]'))};
     """, "storage-chart"),
@@ -44,6 +59,7 @@ _STEPS = (
       const table = find(".nami-storage .nami-plan-review__table-card").getBoundingClientRect();
       return {fits:rect.width > 0 && rect.right < table.left && table.right <= innerWidth && rect.bottom <= innerHeight,
         hidden:chart.ariaHidden, path:chart.querySelectorAll(".on-path").length,
+        muted:Number(getComputedStyle(chart.querySelector("[data-node-id]:not(.on-path) rect")).fillOpacity),
         opacity:Number(style.fillOpacity), sameEdge:style.stroke === before[0] && style.strokeWidth === before[1],
         depths:new Set([...chart.querySelectorAll("g")].map(el => el.dataset.depth)).size,
         match:find(".nami-storage__match")?.textContent};
@@ -54,6 +70,8 @@ _STEPS = (
     """, None),
     ("deep", """
       await until(() => rows().length === 1 && !control("Rescan").disabled);
+      find(".nami-icicle .is-current").dispatchEvent(new PointerEvent("pointerenter"));
+      await until(() => Number(getComputedStyle(find('.nami-icicle [data-kind="root"] rect')).fillOpacity) === 1);
       return {path:find(".nami-storage .nami-comparison__crumbs").textContent, first:text()[0],
         root:find('.nami-icicle [data-kind="root"] span').textContent,
         depth:find(".nami-icicle .is-current").dataset.depth};
@@ -130,6 +148,8 @@ _STEPS = (
       folder.dispatchEvent(new PointerEvent("pointerenter"));
       const focus = getComputedStyle(folder.querySelector("rect"));
       return {outlined:style.stroke !== "none" && style.stroke !== style.fill,
+        opaque:Number(focus.fillOpacity) === 1 && Number(style.fillOpacity) === 1
+          && getComputedStyle(folder.querySelector("span")).backgroundColor === "rgba(0, 0, 0, 0)",
         legend:key.backgroundColor === other.fill,
         contrast:focus.stroke !== focus.fill && parseFloat(focus.strokeWidth) > parseFloat(style.strokeWidth)};
     """, "storage-forced"),
@@ -159,7 +179,14 @@ _STEPS = (
     ("replace", "return await scan(paths.other);", None),
     ("replacement", """
       await until(() => text().some(t => t.includes("new.bin")));
-      return {rows:text(), notice:find(".nami-storage .nami-plan-review__status").innerText,
+      const cell = rows()[0].querySelector(".nami-file-row__name");
+      const hint = cell.querySelector(".nami-field__hint");
+      const right = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+      const header = find('.nami-storage [data-sort-column="filename"] span');
+      return {rows:text(), notice:find(".nami-storage .nami-plan-review__plan .nami-plan-review__status").innerText,
+        aligned:Math.abs(right - hint.getBoundingClientRect().right) < 1 && hint.scrollWidth <= hint.clientWidth
+          && Math.abs(header.getBoundingClientRect().left - cell.firstElementChild.getBoundingClientRect().left) < 1,
+        tooltip:cell.title,
         cards:[...document.querySelectorAll(".nami-task-card__title")].map(el => el.textContent)};
     """, None),
     ("first_back", 'return {disabled:control("Back").disabled};', None),

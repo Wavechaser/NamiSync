@@ -581,7 +581,11 @@ def test_sh_g_11_tokens_route_authored_lights_only_to_new_semantic_roles() -> No
     }
 
     assert palette == AUTHORED_PALETTE
-    assert not re.search(r"\bcolor-mix\s*\(", source, re.IGNORECASE)
+    # The chart samples its actual composited fill solely to choose black or white ink.
+    ink = ("--storage-ink: contrast-color(color-mix(in srgb, var(--color-accent-fill) "
+           "calc(100% * var(--storage-opacity)), var(--color-card-background-solid)));")
+    assert ink in _block(source, ".nami-icicle g")
+    assert not re.search(r"\bcolor-mix\s*\(", source.replace(ink, "", 1), re.IGNORECASE)
     assert not re.search(r"\b(?:hsl|hsla|hwb|lab|lch|oklab|oklch)\(", source)
 
     actual_literals = {
@@ -734,17 +738,21 @@ def test_sh_g_11_fluent_table_matches_pinned_source_transcription() -> None:
 
 def test_storage_uses_the_control_accent_with_readable_labels() -> None:
     css = APP_LAYOUT.read_text(encoding="utf-8")
-    opacities = re.findall(r'^\.nami-icicle \[data-node-id\](?:\[data-depth="\d+"\])? rect { fill-opacity: ([\d.]+); }', css, re.M)
-    assert opacities
-    alpha = f"{round(min(map(float, opacities)) * 255):02X}"
+    assert "background: var(--color-card-background-solid);" in _block(css, ".nami-icicle svg")
+    assert "fill-opacity: var(--storage-opacity);" in _block(css, ".nami-icicle [data-node-id] rect")
     light, dark, automatic_dark = _theme_variables(TOKENS.read_text(encoding="utf-8"))
     for theme in (light, dark, automatic_dark):
         expected = SystemAppearance(theme is not light, False, "#0078D4", 26100)
         assert _resolve("--color-accent-fill", theme) == expected.accent_fill
-        # The deepest resting block has the weakest fill behind button text.
         background = _resolve("--color-card-background-solid", theme)
-        assert _contrast(expected.accent_fill_foreground,
-                         _composite_over(expected.accent_fill + alpha, background)) >= 4.5
+        levels = ("full", "1", "2", "3", "4", "muted")
+        opacities = [float(theme["--storage-opacity-" + level]) for level in levels]
+        assert opacities == [1, 0.9, 0.8, 0.7, 0.6, 0.5]
+        white = (True, True, False, False, False, False) if theme is light else (False,) * 5 + (True,)
+        for opacity, light_ink in zip(opacities, white, strict=True):
+            alpha = f"{round(opacity * 255):02X}"
+            fill = _composite_over(expected.accent_fill + alpha, background)
+            assert _contrast("#FFFFFF" if light_ink else "#000000", fill) >= 4.5
 
 
 def test_sh_g_11_channel_semantic_aliases_are_complete_and_disjoint() -> None:

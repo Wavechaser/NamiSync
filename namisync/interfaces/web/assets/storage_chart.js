@@ -109,10 +109,15 @@ export function createStorageChart(rows, navigate) {
   let rowParent = null;
   let hint;
 
-  function highlight() {
-    const current = hovered ?? folders.get(active);
+  function pathTo(current) {
     const path = [];
     for (let node = current; node; node = folders.get(node.item.parent_id)) path.unshift(node);
+    return path;
+  }
+
+  function highlight() {
+    const current = hovered ?? folders.get(active);
+    const path = pathTo(current);
     for (const node of blocks) node.group.classList.toggle("on-path", path.includes(node));
     const id = path.find(node => node.item.parent_id === rowParent)?.item.node_id;
     if (highlighted !== id) {
@@ -141,14 +146,21 @@ export function createStorageChart(rows, navigate) {
     const items = layout(view, path);
     const levels = Math.max(...items.map(item => item.depth)) + 1;
     blocks = items.map(item => block(item, levels));
+    for (const node of blocks) {
+      if (node.item.kind === "folder") folders.set(node.item.node_id, node);
+    }
+    const current = folders.get(open);
+    const lineage = pathTo(current);
+    const depth = current?.item.depth ?? items.find(item => item.kind === "root").depth;
     hint = (view.chart_root ?? view).volume ? "Drive and folder sizes use separate scales."
       : items.some(item => item.node_id) ? "Select a folder to open it." : "Folder size";
     for (const node of blocks) {
       const {group, item} = node;
-      if (item.kind === "folder") folders.set(item.node_id, node);
       if (item.kind === "root" || item.kind === "ancestor" || item.kind === "folder") {
         if (item.node_id === open) group.classList.add("is-current");
         else {
+          const outside = current && item.kind === "folder" && !lineage.includes(node) && !pathTo(node).includes(current);
+          group.dataset.distance = outside ? "outside" : String(Math.abs(item.depth - depth));
           group.dataset.nodeId = item.node_id ?? "";
           group.addEventListener("click", () => navigate(item.node_id));
         }

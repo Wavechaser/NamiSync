@@ -177,7 +177,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     (wide / "Zebra" / "end.bin").write_bytes(b"end")
     studio = root.parent / "Studio"
     for name, kib in {
-        "Projects/Film/Camera/Day 01": 220, "Projects/Film/Camera/Day 02": 100,
+        "Projects/Film/Camera/Day 01 extended recordings": 220, "Projects/Film/Camera/Day 02": 100,
         "Projects/Film/Audio": 90, "Projects/Film": 35, "Projects/Posters": 80,
         "Photos/2026/Coast/Originals": 120, "Photos/2026/City": 45, "Photos/2025": 75,
         "Music/Sessions/Mix": 110, "Music": 15, "Reference material and notes": 65,
@@ -194,7 +194,13 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert 0 < icicle["gap"] < 25, icicle
     assert "nested" in report["keyboard"]["path"]
     assert "Studio" in icicle["root"] and icicle["accent"], icicle
-    assert icicle["stepped"] and icicle["wider"] and chart["sameEdge"] and chart["opacity"] > icicle["opacity"]
+    assert icicle["stepped"] == [1, 0.9, 0.8, 0.7, 0.6] and icicle["wrapped"], icicle
+    black, white = "rgb(0, 0, 0)", "rgb(255, 255, 255)"
+    if icicle["contrast"]:
+        assert icicle["light"] == [white, white, black, black, black] and icicle["dark"] == [black] * 5, icicle
+    else:
+        assert icicle["fallback"], icicle
+    assert icicle["wider"] and chart["sameEdge"] and chart["opacity"] > icicle["opacity"] > chart["muted"] == 0.5, chart
     assert chart["fits"] and chart["hidden"] == "true" and chart["depths"] == 5, chart
     assert chart["path"] == 4 and "Projects" in chart["match"], chart
     assert "Day 01" in report["deep"]["path"] and "sample.dat" in report["deep"]["first"]
@@ -213,7 +219,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         assert "nested" in folder_row and "256.00 KiB" in folder_row
         assert "direct.bin" in file_row and "64.00 KiB" in file_row
     assert report["minimum"]["collapsed"]
-    assert report["forced_chart"] == {"outlined": True, "legend": True, "contrast": True}
+    assert report["forced_chart"] == {"outlined": True, "opaque": True, "legend": True, "contrast": True}
     assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]
     assert "nested" in report["folder"]["path"] and len(report["folder"]["rows"]) == 1
     assert "direct.bin" in report["sorted"]["rows"][0] and "nested" in report["sorted"]["rows"][1]
@@ -221,6 +227,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     replaced = report["replacement"]
     assert replaced["cards"] == ["Storage ready"] and len(replaced["rows"]) == 2, replaced
     assert "Not scanned" in replaced["rows"][0] and "new.bin" in replaced["rows"][1]
+    assert replaced["aligned"] and replaced["tooltip"] == "link Not scanned", replaced
     assert "Some entries were skipped" in replaced["notice"]
     assert report["first_back"]["disabled"]
     assert report["setup"] == {"path": str(other), "a": str(root / "nested")}

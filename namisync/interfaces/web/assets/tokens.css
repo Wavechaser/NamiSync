@@ -74,6 +74,12 @@
   --storage-column-size-default: 7rem;
   --storage-column-modified-default: 10rem;
   --storage-column-contents-default: 11rem;
+  --storage-opacity-full: 1;
+  --storage-opacity-1: 0.9;
+  --storage-opacity-2: 0.8;
+  --storage-opacity-3: 0.7;
+  --storage-opacity-4: 0.6;
+  --storage-opacity-muted: 0.5;
   --setup-recent-columns: minmax(0, 1fr) 8rem;
   --setup-batch-columns: minmax(0, 1fr) 8rem 6rem 3rem;
   --setup-presets-columns: 10rem minmax(0, 1fr) 8rem;
@@ -614,6 +620,28 @@
     --progress-paused-fill: Highlight;
     --progress-canceled-fill: Highlight;
     --progress-track-background: Canvas;
+  }
+}
+
+/* Keep the ink in sync with the animated accent over the solid plot. */
+@property --storage-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@supports (color: contrast-color(currentColor)) {
+  .nami-icicle g {
+    --storage-ink: contrast-color(color-mix(in srgb, var(--color-accent-fill) calc(100% * var(--storage-opacity)), var(--color-card-background-solid)));
+  }
+}
+
+@media (forced-colors: none) {
+  @supports not (color: contrast-color(currentColor)) {
+    /* Keep the button's opaque background immediately under its text. */
+    .nami-icicle [data-node-id] .nami-icicle__label span {
+      background: var(--color-accent-fill);
+    }
   }
 }
 

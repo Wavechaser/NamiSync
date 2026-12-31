@@ -202,9 +202,12 @@ Stored evidence, live progress and latest ordinary results remain separate.
 
 Native appearance supplies observed Accent, AccentLight1–3 and AccentDark1–3;
 the page receives semantic accent-fill/text-fill roles through appearance v5.
-The icicle uses the theme's control accent and button text color at
-decreasing fill opacity for deeper folders. Highlight the current folder
-and hovered branch with opacity. Animate hover and press with opaque text.
+The icicle uses the theme's control accent at 100% for the open folder,
+then 90%, 80%, 70% and 60% by distance. Dim unrelated branches to 50%.
+Hover restores full emphasis along the branch. Press uses 80%.
+Choose black or white text against the animated fill over the solid plot.
+On engines without `contrast-color`, keep the button's opaque fill and
+ink together under each label.
 Reserve focus outlines in the chart for forced colors.
 Neutral/scales use the
 pinned Fluent token subset, independently tested from the authored palette.
@@ -2031,7 +2034,9 @@ and release. **Compare folder** puts the focused path in A on Browse home.
 Review the other path and the recording switch before choosing Compare.
 
 A completed scan with a snapshot shows **Storage ready**. Coverage gaps
-get a notice on the page and markers in the table. They and unavailable
+get a notice in the path card alongside the other scan messages.
+Align coverage markers at the right of Name and separate them from
+the filename in tooltips. Coverage gaps and unavailable
 drive accounting leave the card in Finished. **Close finished tasks**
 can include released ready and canceled scans. Failed or refused scans stay open.
 
@@ -2043,8 +2048,8 @@ can include released ready and canceled scans. Failed or refused scans stay open
   Click another folder to enter it. Neutral **Other** blocks group files
   and omitted folders. Hover highlights the branch and shows its path,
   size and share of the column total. Tooltips give estimated bytes
-  and logical sizes. As blocks
-  shrink, omit the size and then the name without changing the proportions.
+  and logical sizes. Allow a second line for folder names when it fits.
+  As blocks shrink, omit the size and then the name without changing the proportions.
 - The chart and table share Back, Forward and the focused folder. Hover
   or activate a charted table row to highlight its block. A deep block
   highlights the direct child's row when visible, without moving the
@@ -2080,7 +2085,7 @@ can include released ready and canceled scans. Failed or refused scans stay open
 - At a volume root, show the [drive column](PRESENTATION.md#storage-icicle)
   beside the folder chart. Report known scanned, other used, free, used
   and total space in text. If the split is unavailable, omit unknown
-  figures and explain why in the page status even with the chart hidden.
+  figures and explain why in the path card even with the chart hidden.
   Distinguish missing file IDs from the hard-link tracking memory limit.
   At the limit, remind the user that folder totals remain available.
   Explain missing drive counters or an estimate above reported usage.

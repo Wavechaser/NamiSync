@@ -98,8 +98,9 @@ function storageRow(node, row, view) {
   const coverage = row.kind === "skipped" ? "Not scanned"
     : !row.unread ? null : row.size !== null ? "Partial" : row.is_container ? "Unreadable" : "Size unknown";
   const notes = [row.owned && "NamiSync", row.cloud && "Cloud", coverage].filter(Boolean);
-  if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
-  name.title = name.textContent;
+  const hint = notes.join(" · ");
+  name.title = hint ? name.textContent + " " + hint : name.textContent;
+  if (hint) name.append(element("span", "nami-field__hint", hint));
   const bytes = element("div", "nami-file-row__cell nami-storage__size", size(row.size));
   const share = row.size !== null && Number(view.size) > 0
     ? Math.round(Number(row.size) / Number(view.size) * 100) + "% of scanned folder" : null;
@@ -165,7 +166,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   if (storage) actions.append(compare);
   else actions.append(adopt, send);
   top.append(paths, actions);
-  const summary = element("div", "nami-card nami-plan-review__summary");
+  const summary = element("div", storage ? "nami-plan-review__summary" : "nami-card nami-plan-review__summary");
   const message = element("p", "nami-plan-review__status");
   message.setAttribute("role", "status");
   const blocker = button("", "nami-button nami-hyperlink-button");
@@ -220,7 +221,10 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const details = storage ? null : createReviewDetails();
   const facts = element("p", "nami-field__hint");
   details?.task.append(facts);
-  root.append(top, summary, content);
+  root.append(top);
+  if (storage) top.append(summary);
+  else root.append(summary);
+  root.append(content);
   if (details) root.append(details.element);
   const menu = createRowMenu(root);
   const choices = element("div", "nami-execution-confirmation__choices");

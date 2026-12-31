@@ -444,7 +444,8 @@ cases.set("storage-view", async () => {
     assert.match(totals, figures);
     assert.doesNotMatch(totals, /—|other used/);
     assert.equal(note.getAttribute("role"), "status");
-    assert.ok(!sample.element.querySelector(".nami-plan-review__summary").hidden);
+    const summary = sample.element.querySelector(".nami-plan-review__plan").querySelector(".nami-plan-review__summary");
+    assert.ok(!summary.hidden && summary.contains(note));
     assert.match(note.textContent, reason);
     if (patch.link_error !== "id-limit") assert.doesNotMatch(note.textContent, /memory limit/);
     sample.suspend();
@@ -505,11 +506,12 @@ cases.set("storage-view", async () => {
   button("Show chart").dispatch("click");
   assert.ok(!chart.hidden && chart.ariaHidden === "true");
   assert.match(chart.textContent, /phot⟦U\+202E⟧os/);
-  assert.match(rows.textContent, /photosPartial/);
-  assert.match(rows.textContent, /linkNot scanned.*deniedUnreadable/);
+  assert.deepEqual(rows.querySelectorAll(".nami-file-row__name").map(cell => cell.title),
+    ["photos Partial", "temp NamiSync · Cloud", "link Not scanned", "denied Unreadable", "sparse"]);
   assert.match(rows.querySelectorAll(".nami-storage__size").at(-1).title, /0 bytes on disk.*Logical size: 16 B/);
   assert.ok(button("Back").disabled);
   const [drive, folderBlock, otherBlock, scanned, gap, free] = chart.querySelectorAll("g");
+  assert.equal(folderBlock.dataset.distance, "1");
   assert.match(drive.textContent, /C:.*100 B/);
   assert.match(folderBlock.textContent, /Logical size: 16 B/);
   assert.deepEqual([drive, folderBlock, otherBlock, scanned, gap, free].map(item => item.querySelector("rect").style.height),
@@ -541,7 +543,7 @@ cases.set("storage-view", async () => {
   await turns();
   assert.ok(sizeSort.disabled);
   assert.match(chart.querySelector(".is-current").textContent, /photos.*80 B/);
-  assert.match(panel.element.textContent, /Changed since scan.*only descending size order/);
+  assert.match(panel.element.querySelector(".nami-plan-review__plan").textContent, /Changed since scan.*only descending size order/);
   assert.match(rows.textContent, /10 other files.*21 B/);
   button("Rescan").dispatch("click");
   assert.deepEqual(scans, ["C:\\photos"]);
@@ -610,10 +612,11 @@ cases.set("storage-view", async () => {
   const nested = {...root, volume:false, scanned:null, capacity:null, used:null, size:"60", chart_root:root, crumbs,
     chart:[{...root.chart[0], ...crumbs[0]}, root.chart[1],
       {...root.chart[0], ...crumbs[1], depth:1, size:"60", parent_id:"album"},
-      {...root.chart[1], depth:1, offset:"60", parent_id:"album"},
+      {...root.chart[0], node_id:"sibling", name:"Sibling", depth:1, offset:"60", size:"20", parent_id:"album"},
       {...root.chart[0], node_id:"item", name:"Item", parent_id:"day", depth:2, size:"60"}]};
   context.render(nested, {nodeId:"item"}, "C:\\");
-  const [scan, album, , day, , item, driveSpace] = context.card.querySelectorAll("g");
+  const [scan, album, , day, sibling, item, driveSpace] = context.card.querySelectorAll("g");
+  assert.deepEqual([scan, album, sibling, item].map(g => g.dataset.distance), ["2", "1", "outside", "1"]);
   assert.equal(driveSpace.dataset.kind, "scanned");
   assert.equal(day.querySelector("rect").style.height, "60%");
   assert.ok(day.classList.contains("is-current") && item.classList.contains("on-path"));
