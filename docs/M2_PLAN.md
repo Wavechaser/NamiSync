@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-31).** Reopen [D for Storage](#storage-follow-up)
-with D11–D14 proposed in order. Segment S is closed. S1–S53 are complete,
+with D11–D14 accepted in order. Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O8, O27 and O28](#segment-o--optimization) are complete.
 The first [bugfix pass](#first-bugfix-pass) is complete.
@@ -1018,7 +1018,18 @@ and a whole system drive, including the first usable review. Treat 90 s
 as exploratory. Confirm that no second traversal or unused guard remains.
 Renew affected [verification](TESTS.md) at segment close.
 
-- **M2-D11 Open each Storage directory once** (proposed, after D10).
+**Delivery.** One reviewed commit per row, in order. Use the existing
+scope and stop rules throughout. D11–D13 cover the scanner and Storage
+workflow, their three Storage test modules including web composition,
+SCANNER, WORKFLOWS, INTERFACES, DEFENSE and README. D12 owns census
+retention and D13 owns both byte counters and the drive adjustment.
+D14 adds Storage review, bridge and desktop assets, their command,
+browser and installed Browse and Plan checks, PRESENTATION, BRIDGE,
+DESKTOP_UI, FEATURES and the segment measurements in PERFORMANCE.
+Recheck direct consumers and assumptions as each predecessor lands.
+Keep the D13 and D14 commits together for delivery.
+
+- **M2-D11 Open each Storage directory once** (active, accepted 2026-12-31, after D10).
   Replace repeated ancestor probes with one `CreateFileW` open per folder,
   following the [single-open](PERFORMANCE.md#single-open-storage-census--2026-12-31)
   and [one-traversal](PERFORMANCE.md#one-storage-traversal--2026-12-31) trials.
@@ -1039,7 +1050,19 @@ Renew affected [verification](TESTS.md) at segment close.
     folder, mount anchors, malformed listings, cancellation and handle
     release. Test refusal without stable identity when redirection is
     possible or its support is unknown. Trial FAT32 or document the limit.
-- **M2-D12 Include Windows and scale the folder census** (proposed, after D11).
+  - **Boundary at `3b6e69d3`.** One commit for the Storage section of
+    `modules/scanner.py`, its workflow caller if needed, and the scanner,
+    workflow and web `test_storage.py` cases. Update SCANNER, INTERFACES,
+    DEFENSE and README. The scanner owns format selection from admitted
+    volume facts, native record decoding and child checks. Keep D6's
+    listing semantics and D10's error reasons. Migrate the old scandir
+    injections and the changed ancestor expectation. Challenge ID and
+    timestamp interpretation against complete reference snapshots and
+    test truncation, final root failure and handle lifetime. Require
+    the gate above, affected departments and independent diff and
+    integrated review under the existing scope and stop rules.
+    Leave Windows exclusion, the count wall and logical totals for now.
+- **M2-D12 Include Windows and scale the folder census** (active, accepted 2026-12-31, after D11).
   Remove the Windows exception from drive scans, with its folder lookup.
   Count ordinary hidden, system and application folders under normal
   permissions. Fold subtree totals in place by walking the census backwards
@@ -1052,7 +1075,7 @@ Renew affected [verification](TESTS.md) at segment close.
   including queued, skipped and unreadable folders. Verify the exact limit,
   a clear refusal on the first excess without publication, cancellation
   and release.
-- **M2-D13 Measure local allocation** (proposed, after D12).
+- **M2-D13 Measure local allocation** (active, accepted 2026-12-31, after D12).
   Estimate size on disk from the same listing. Count both logical size
   and size on disk by name so folder rows add up. Use logical size for a
   nonempty file listed with zero allocation, except for cloud, sparse and
@@ -1072,7 +1095,7 @@ Renew affected [verification](TESTS.md) at segment close.
     folder and across siblings, missing IDs, the tracking limit and overflow.
     Conflicting sizes of 4 and 6 KiB for one ID must give 4 KiB repeated
     in either order.
-- **M2-D14 Show what occupies the drive** (proposed, after D13).
+- **M2-D14 Show what occupies the drive** (active, accepted 2026-12-31, after D13).
   Release with D13 so the chart and table never mix units. Use estimated
   size on disk by name for the folder [icicle](PRESENTATION.md#storage-icicle),
   table, ranking and shares. Base percentages on the folder's by-name total.
