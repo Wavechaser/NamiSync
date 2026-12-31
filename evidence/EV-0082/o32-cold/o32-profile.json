@@ -1,0 +1,15 @@
+{
+  "captured_at": "2026-12-31T14:50:10.3566704Z",
+  "os_name": "Microsoft Windows 11 Pro",
+  "os_build": "26300",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700K",
+  "physical_cores": 16,
+  "logical_processors": 24,
+  "memory_gib": 63.7,
+  "repository_device": "WD_BLACK SN850X 4000GB",
+  "repository_bus": "NVMe",
+  "ac_power": true,
+  "reference_profile_confirmed": true,
+  "no_unrelated_sustained_workload": true,
+  "workload_basis": "Pre-collection CPU check over eight seconds. No unrelated compute load observed. Shared host with other Segment O fixture runs."
+}

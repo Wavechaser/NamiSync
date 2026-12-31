@@ -424,6 +424,31 @@ median private memory was 229.50 → 230.73 MiB, peak commit 247.04 →
 247.06 MiB and construction time 21.29 → 19.12 s. Only retention and
 equivalence decide this comparison.
 
+### Inventory evidence — 2026-12-31
+
+For O32 compare `6695deb0` with only repository reads changed. Start
+each 100,000-file Inventory with an empty ledger or copies of the
+same closed database pair after Baseline. Each published 101,000-row
+projection matched on path, kind, position, size, rollup and recall.
+[All samples](../evidence/EV-0082/o32.json) use the registry method
+from O35. The `windows` field records elapsed seconds for 100 repeated
+reads of the first 256 rows. The cold profiles identify the host.
+
+| Median (range) | Earlier | Shared |
+| --- | ---: | ---: |
+| Fresh retained bytes | 150,948,325 | 133,778,495 |
+| Private MiB | 227.16 (227.05–227.20) | 209.00 (208.73–209.22) |
+| Peak commit MiB | 267.14 (265.98–267.99) | 248.55 (248.50–251.00) |
+| Elapsed s | 15.81 (14.66–16.80) | 16.92 (14.60–17.30) |
+| With checksums retained bytes | 210,448,325 | 155,478,544 |
+| Private MiB | 290.86 (290.48–291.21) | 231.46 (230.34–232.12) |
+| Peak commit MiB | 331.02 (330.61–331.07) | 271.23 (270.70–271.60) |
+| Elapsed s | 17.18 (17.13–17.38) | 15.89 (12.08–15.92) |
+
+Retention fell in both cases. No elapsed-time claim follows from these
+shared-host runs. The separate [cold gate](../evidence/EV-0082/o32-cold/validation.json)
+passed with maxima of 1.592 s and 2.276 s for base and information-heavy.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

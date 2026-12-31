@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 82,
+  "next_id": 83,
   "records": [
     {
       "id": "EV-0001",
@@ -3047,6 +3047,54 @@
           "path": "validate.py",
           "bytes": 2336,
           "sha256": "8d82845eec6b5ee0a83b2bb8ccf0ba6648977a9babcaf8853d72746bd3a753b8"
+        }
+      ]
+    },
+    {
+      "id": "EV-0082",
+      "title": "Inventory snapshot retention and cold construction",
+      "date": "2026-12-31",
+      "origin": "Segment O, O32 and O33. Real 100,000-file registry and cold Inventory on the reference machine.",
+      "files": [
+        {
+          "path": "inventory_check.py",
+          "bytes": 1855,
+          "sha256": "1d842d29b1b0ae9dd78f8f37472ee81e5ab7ddc1fff1f4d7d12b73447dc7b64d"
+        },
+        {
+          "path": "inventory_run.py",
+          "bytes": 588,
+          "sha256": "e477991fe766082bdd9ecc89031f081d2daaf67ed960e7274a14c2aea86573e3"
+        },
+        {
+          "path": "o32-cold/o32-profile.json",
+          "bytes": 584,
+          "sha256": "fa4c32e19d8458c77b49cd72bb30c2681595734250fe072a5f8e3cc3f087e164"
+        },
+        {
+          "path": "o32-cold/raw.json",
+          "bytes": 31560,
+          "sha256": "1c683f7ce93e622f0fb7151d37305339df9d5009ca115d79456f4dbb328290d7"
+        },
+        {
+          "path": "o32-cold/validation.json",
+          "bytes": 411,
+          "sha256": "4b1eeaa3a7fc6b39856b7bec0004a64d0006d2e414612f59a694fcb435da0a02"
+        },
+        {
+          "path": "o32-validation.json",
+          "bytes": 2018,
+          "sha256": "7212e228e9d1684a5f406daa31353a2e807be7aa6d8ba1eda6fd760c17fdd1ca"
+        },
+        {
+          "path": "o32.json",
+          "bytes": 7643,
+          "sha256": "63bea472658be668faa28526469ed84441410e4436135cfa2ed99cfcd3064249"
+        },
+        {
+          "path": "seeded.py",
+          "bytes": 1909,
+          "sha256": "aca67b80d865c0b2bd99ab41c4da43e053e0ad74e7a9212cea5b705a08b5118f"
         }
       ]
     }

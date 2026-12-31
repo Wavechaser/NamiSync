@@ -417,8 +417,30 @@ def _recent_location(row: sqlite3.Row, role: str) -> LocationSnapshot:
     )
 
 
-def _optional_time(value: str | None) -> datetime | None:
-    return None if value is None else decode_utc(value)
+class _InventoryScalars:
+    """Keep just the last value per repeated column in this read batch."""
+
+    def __init__(self) -> None:
+        self._text: dict[str, str] = {}
+        self._times: dict[str, datetime] = {}
+
+    def text(self, column: str, value: str) -> str:
+        if self._text.get(column) != value:
+            self._text[column] = value
+        return self._text[column]
+
+    def serial(self, value: str | None) -> str | None:
+        return None if value is None else self.text("volume_serial", value)
+
+    def time(self, column: str, raw: str) -> datetime:
+        value = decode_utc(raw)
+        if self._times.get(column) != value:
+            self._times[column] = value
+        return self._times[column]
+
+    def optional_time(self, row: sqlite3.Row, column: str) -> datetime | None:
+        raw = row[column]
+        return None if raw is None else self.time(column, raw)
 
 
 def _identity(serial: str | None, index: str | None) -> FileIdentity | None:
@@ -491,7 +513,7 @@ def _mapping_pair(row: sqlite3.Row) -> MappingPair:
     )
 
 
-def _observed_stat(row: sqlite3.Row) -> FileStat | None:
+def _observed_stat(row: sqlite3.Row, scalars: _InventoryScalars) -> FileStat | None:
     if row["presence"] == InventoryPresence.UNSUPPORTED.value:
         return None
     if row["observed_size"] is None or row["observed_mtime_ns"] is None:
@@ -501,7 +523,8 @@ def _observed_stat(row: sqlite3.Row) -> FileStat | None:
         int(row["observed_size"]),
         int(row["observed_mtime_ns"]),
         _identity(
-            row["file_identity_volume_serial"], row["file_identity_file_index"]
+            scalars.serial(row["file_identity_volume_serial"]),
+            row["file_identity_file_index"],
         ),
         int(row["observed_nlink"]),
         MetadataSnapshot(
@@ -510,7 +533,9 @@ def _observed_stat(row: sqlite3.Row) -> FileStat | None:
     )
 
 
-def _attestation(row: sqlite3.Row) -> Attestation | None:
+def _attestation(
+    row: sqlite3.Row, observed: FileStat | None, scalars: _InventoryScalars,
+) -> Attestation | None:
     if row["content_algorithm"] is None:
         return None
     subject = FileStat(
@@ -518,7 +543,7 @@ def _attestation(row: sqlite3.Row) -> Attestation | None:
         int(row["attested_size"]),
         int(row["attested_mtime_ns"]),
         _identity(
-            row["attested_file_identity_volume_serial"],
+            scalars.serial(row["attested_file_identity_volume_serial"]),
             row["attested_file_identity_file_index"],
         ),
         int(row["attested_nlink"]),
@@ -527,16 +552,23 @@ def _attestation(row: sqlite3.Row) -> Attestation | None:
         ),
     )
     content = ContentEvidence(
-        str(row["content_algorithm"]),
+        scalars.text("content_algorithm", str(row["content_algorithm"])),
         bytes(row["content_digest"]),
         int(row["content_size"]),
         Provenance(row["hash_provenance"]),
-        decode_utc(row["content_observed_at"]),
+        scalars.time("content_observed_at", row["content_observed_at"]),
     )
+    # Verification ignores some metadata. Sharing requires the entire stat.
+    if observed is not None and subject == observed:
+        subject = observed
     return Attestation(content, subject)
 
 
-def _inventory_snapshot(row: sqlite3.Row) -> InventorySnapshot:
+def _inventory_snapshot(
+    row: sqlite3.Row, scalars: _InventoryScalars | None = None,
+) -> InventorySnapshot:
+    if scalars is None:
+        scalars = _InventoryScalars()
     kind = None if row["entry_kind"] == "unsupported" else EntryKind(row["entry_kind"])
     return InventorySnapshot(
         row_id=str(row["id"]),
@@ -545,14 +577,14 @@ def _inventory_snapshot(row: sqlite3.Row) -> InventorySnapshot:
         rel_path_key=str(row["rel_path_key"]),
         entry_kind=kind,
         presence=InventoryPresence(row["presence"]),
-        observed=_observed_stat(row),
-        attestation=_attestation(row),
-        last_observed_at=_optional_time(row["last_observed_at"]),
-        last_verified_at=_optional_time(row["last_verified_at"]),
-        scope_token=str(row["scope_token"]),
-        missing_since=_optional_time(row["missing_since"]),
-        acknowledged_at=_optional_time(row["acknowledged_at"]),
-        reappeared_at=_optional_time(row["reappeared_at"]),
+        observed=(observed := _observed_stat(row, scalars)),
+        attestation=_attestation(row, observed, scalars),
+        last_observed_at=scalars.optional_time(row, "last_observed_at"),
+        last_verified_at=scalars.optional_time(row, "last_verified_at"),
+        scope_token=scalars.text("scope_token", str(row["scope_token"])),
+        missing_since=scalars.optional_time(row, "missing_since"),
+        acknowledged_at=scalars.optional_time(row, "acknowledged_at"),
+        reappeared_at=scalars.optional_time(row, "reappeared_at"),
         unsupported_reason=row["unsupported_reason"],
         hardlink_group=row["hardlink_group"],
         observed_attributes=row["observed_attributes"],
@@ -561,7 +593,9 @@ def _inventory_snapshot(row: sqlite3.Row) -> InventorySnapshot:
             None
             if row["verification_invalidated_at"] is None
             else VerificationInvalidation(
-                decode_utc(row["verification_invalidated_at"]),
+                scalars.time(
+                    "verification_invalidated_at", row["verification_invalidated_at"]
+                ),
                 VerificationInvalidationReason(
                     row["verification_invalidated_reason"]
                 ),
@@ -578,6 +612,7 @@ def _append_inventory_snapshots(
     snapshots: list[InventorySnapshot],
     rows: Iterable[sqlite3.Row],
 ) -> None:
+    scalars = _InventoryScalars()
     for row in rows:
         if exceeds_population_wall(
             len(snapshots) + 1,
@@ -585,7 +620,7 @@ def _append_inventory_snapshots(
             field_name="inventory returned rows",
         ):
             raise InventoryPopulationLimitError()
-        snapshots.append(_inventory_snapshot(row))
+        snapshots.append(_inventory_snapshot(row, scalars))
 
 
 def _key_scope_clauses(path_key: str) -> list[tuple[str, tuple[str, ...]]]:
@@ -637,6 +672,7 @@ def _append_integrity_candidates(
     candidates: list[InventorySnapshot],
     rows: Iterable[sqlite3.Row],
 ) -> None:
+    scalars = _InventoryScalars()
     for row in rows:
         if exceeds_population_wall(
             len(candidates) + 1,
@@ -644,7 +680,7 @@ def _append_integrity_candidates(
             field_name="integrity returned rows",
         ):
             raise _integrity_row_limit_error()
-        candidates.append(_inventory_snapshot(row))
+        candidates.append(_inventory_snapshot(row, scalars))
 
 
 class LedgerRepository:
@@ -834,8 +870,9 @@ class LedgerRepository:
             inventory: tuple[InventorySnapshot, ...] = ()
             if target_location_id is not None:
                 target_placeholders = ",".join("?" for _ in target_keys)
+                scalars = _InventoryScalars()
                 inventory = tuple(
-                    _inventory_snapshot(row)
+                    _inventory_snapshot(row, scalars)
                     for row in self._connection.execute(
                         f"""SELECT * FROM inventory
                               WHERE location_id = ?
@@ -928,6 +965,7 @@ class LedgerRepository:
 
         rows_by_id: dict[str, InventorySnapshot] = {}
         if requested:
+            scalars = _InventoryScalars()
             self._connection.execute("BEGIN")
             try:
                 for start in range(0, len(requested), QUERY_SUBJECT_BATCH_SIZE):
@@ -946,7 +984,7 @@ class LedgerRepository:
                             field_name="inventory returned rows",
                         ):
                             raise InventoryPopulationLimitError()
-                        snapshot = _inventory_snapshot(row)
+                        snapshot = _inventory_snapshot(row, scalars)
                         rows_by_id[snapshot.row_id] = snapshot
             finally:
                 self._connection.rollback()
@@ -1031,6 +1069,7 @@ class LedgerRepository:
         row_ids: tuple[str, ...],
     ) -> tuple[InventorySnapshot, ...]:
         rows_by_id: dict[str, InventorySnapshot] = {}
+        scalars = _InventoryScalars()
         for start in range(0, len(row_ids), QUERY_SUBJECT_BATCH_SIZE):
             chunk = row_ids[start : start + QUERY_SUBJECT_BATCH_SIZE]
             placeholders = ",".join("?" for _ in chunk)
@@ -1045,7 +1084,7 @@ class LedgerRepository:
                     raise RuntimeError(
                         "saved integrity selection references another inventory location"
                     )
-                rows_by_id[str(row["id"])] = _inventory_snapshot(row)
+                rows_by_id[str(row["id"])] = _inventory_snapshot(row, scalars)
         return tuple(rows_by_id[row_id] for row_id in row_ids if row_id in rows_by_id)
 
     def _stale_integrity_candidates(
@@ -1458,9 +1497,10 @@ class LedgerRepository:
             ).fetchall()
         finally:
             self._connection.rollback()
+        scalars = _InventoryScalars()
         return InventoryPage(
             location,
-            tuple(_inventory_snapshot(row) for row in rows[:limit]),
+            tuple(_inventory_snapshot(row, scalars) for row in rows[:limit]),
             len(rows) > limit,
         )
 

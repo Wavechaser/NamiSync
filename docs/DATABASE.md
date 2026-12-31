@@ -760,6 +760,11 @@ inventory aliases do not disqualify current scan identities.
 Inventory reads distinguish current observation from retained attested baseline
 and derive unverified/verified/modified/mismatched state from the baseline,
 current stat, last verified time, and sticky invalidation.
+The reader validates both stats independently and shares one immutable
+value only when every field matches, including nullable identity, link
+count and metadata. Within a read it reuses the last matching volume
+serial, scope token, algorithm and decoded UTC time per timestamp column.
+This sharing has no bearing on verification state or eligibility.
 Inventory Details and adoption preview read requested ids by integer primary
 key. `NOT INDEXED` excludes secondary indexes so a batch cannot repeat a
 whole location scan via the identity index. The location predicate still

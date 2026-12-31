@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 import re
 import sqlite3
@@ -18,7 +19,7 @@ from namisync.core.integrity import (
     InventoryState,
     RecordDisposition,
 )
-from namisync.core.models import FileIdentity, VolumeId
+from namisync.core.models import FileIdentity, MetadataSnapshot, VolumeId
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.planning import OperationKind, OperationReason
 from namisync.core.recording import InventoryCommand
@@ -480,7 +481,7 @@ def test_integrity_candidate_reader_enforces_complete_population_row_wall(
     monkeypatch.setattr(
         repository_module,
         "_inventory_snapshot",
-        lambda row: str(row["id"]),
+        lambda row, scalars: str(row["id"]),
     )
     paths = tuple(f"candidate-{index:06d}.bin" for index in range(limit))
     try:
@@ -1404,9 +1405,105 @@ def test_readonly_repository_can_browse_during_active_writer_lifetime(tmp_path: 
         setup.recorder.close()
 
 
+def test_inventory_shares_only_exact_stats_and_read_local_scalars(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.db"
+    setup = setup_recorder(path, plan(()))
+    setup.recorder.close()
+    location = setup.source_location_id
+    _insert_minimal_inventory_rows(path, location, start=0, count=8)
+    writer = connect_ledger_writer(path)
+    try:
+        writer.execute(
+            """UPDATE inventory SET
+                   observed_size = 7, observed_mtime_ns = 11, observed_nlink = 1,
+                   observed_attributes = 0, observed_created_ns = 3,
+                   file_identity_volume_serial = 'source-serial',
+                   file_identity_file_index = CAST(id AS TEXT),
+                   last_observed_at = ?, last_verified_at = ?,
+                   content_algorithm = 'xxh3_128', content_size = 7,
+                   content_digest = ?, hash_provenance = 'copy', content_observed_at = ?,
+                   attested_kind = 'file', attested_size = 7, attested_mtime_ns = 11,
+                   attested_file_identity_volume_serial = 'source-serial',
+                   attested_file_identity_file_index = CAST(id AS TEXT),
+                   attested_nlink = 1, attested_attributes = 0, attested_created_ns = 3""",
+            (NOW.isoformat(), NOW.isoformat(), b"\x01" * 16, NOW.isoformat()),
+        )
+        writer.execute(
+            "UPDATE inventory SET attested_nlink = 2, last_observed_at = ? WHERE id = 2",
+            (NOW.isoformat().replace("+00:00", "Z"),),
+        )
+        writer.execute("UPDATE inventory SET attested_attributes = 32 WHERE id = 3")
+        writer.execute("UPDATE inventory SET attested_created_ns = NULL WHERE id = 4")
+        writer.execute(
+            """UPDATE inventory SET attested_file_identity_volume_serial = NULL,
+                   attested_file_identity_file_index = NULL WHERE id IN (5, 6)"""
+        )
+        writer.execute(
+            """UPDATE inventory SET file_identity_volume_serial = NULL,
+                   file_identity_file_index = NULL WHERE id = 6"""
+        )
+        writer.execute(
+            """UPDATE inventory SET verification_invalidated_at = ?,
+                   verification_invalidated_reason = 'hash-mismatch' WHERE id = 7""",
+            (NOW.isoformat(),),
+        )
+        writer.execute(
+            """UPDATE inventory SET verification_invalidated_at = ?,
+                   verification_invalidated_reason = 'metadata-drift',
+                   file_identity_volume_serial = 'other-serial',
+                   last_observed_at = ?, scope_token = 'new-scope' WHERE id = 8""",
+            (NOW.isoformat(), (NOW + timedelta(seconds=1)).isoformat()),
+        )
+        writer.commit()
+    finally:
+        writer.close()
+
+    with LedgerRepository(path) as repository:
+        rows = repository.get_inventory(location)
+        candidates = repository.get_integrity_candidates(location, IntegrityMode.VERIFY)
+        assert rows == candidates == repository.get_inventory_page(location, limit=8).rows
+    assert rows[0].last_observed_at is not candidates[0].last_observed_at
+    assert rows[0].scope_token is rows[1].scope_token
+    assert rows[0].last_observed_at is rows[1].last_observed_at
+    assert (
+        rows[0].observed.file_identity.volume_serial
+        is rows[1].observed.file_identity.volume_serial
+    )
+    assert rows[0].attestation.content.algorithm is rows[1].attestation.content.algorithm
+    assert rows[7].scope_token == "new-scope"
+    assert rows[7].last_observed_at == NOW + timedelta(seconds=1)
+
+    observed = [file_stat(identity_index=i) for i in range(1, 9)]
+    observed[5] = replace(observed[5], file_identity=None)
+    expected = observed.copy()
+    observed[7] = file_stat(identity_index=8, volume_serial="other-serial")
+    expected[1] = replace(expected[1], nlink=2)
+    expected[2] = replace(expected[2], metadata=MetadataSnapshot(32, 3))
+    expected[3] = replace(expected[3], metadata=MetadataSnapshot(0, None))
+    expected[4] = replace(expected[4], file_identity=None)
+    for row, stat, subject in zip(rows, observed, expected, strict=True):
+        assert row.observed == stat
+        assert row.attestation == attestation(subject)
+        assert (row.attestation.subject is row.observed) == (subject is stat)
+    states = [row.verification_state.value for row in rows]
+    assert states == ["verified"] * 6 + ["mismatched", "modified"]
+
+
 @pytest.mark.parametrize(
     ("column", "corrupt_value", "error"),
     [
+        pytest.param(
+            "attested_attributes",
+            1 << 53,
+            "file attributes is outside the SafeInt domain",
+            id="invalid-attested-metadata",
+        ),
+        pytest.param(
+            "content_observed_at",
+            "2026-01-02T04:04:05.123456+01:00",
+            "stored timestamp is not UTC",
+            id="non-utc-content-time",
+        ),
         pytest.param(
             "content_algorithm",
             "sha256",
