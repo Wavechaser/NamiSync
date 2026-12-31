@@ -45,6 +45,13 @@ class ComparisonReview:
         self.visible = self._derive(self.order, "", self.filters, self.focus, self.collapsed)
 
     def _sort(self, column, descending):
+        if column == "filename" and not descending:
+            # The workflow tree already visits siblings in folded filename order.
+            nodes = self.snapshot.tree.nodes
+            positions = range(len(nodes))
+            _validate_order(nodes, positions)
+            order = CompactUnsignedIntegers(positions)
+            return order, order
         positions, ranks = self.snapshot.order(column, descending)
         _validate_order(self.snapshot.tree.nodes, positions)
         return CompactUnsignedIntegers(positions), CompactUnsignedIntegers(ranks)

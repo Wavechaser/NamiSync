@@ -7,7 +7,7 @@ import pytest
 
 from namisync.core.models import DirRecord, MetadataSnapshot
 from namisync.core.pathing import normalize_relative_path
-from namisync.interfaces.web.comparison_review import ComparisonReview
+from namisync.interfaces.web.comparison_review import COLUMNS, ComparisonReview
 from namisync.workflows import comparison
 from _db_fixtures import _file, _scan
 
@@ -19,6 +19,7 @@ def review():
 
     a = replace(_scan(None, (
         _file(r"scope\inner\Straße", 1), _file(r"scope\inner\other", 2),
+        _file(r"scope\inner\Éclair", 7), _file(r"scope\inner\äpfel", 8),
         _file(r"scope\same", 3), _file("outside", 4), _file(r"scope\zero", 5, size=0),
     )), directories=(folder("scope"), folder(r"scope\inner")))
     b = replace(_scan(None, (_file(r"scope\same", 3), _file(r"scope\right", 6))),
@@ -35,6 +36,26 @@ def _update(view, revision, **changes):
 
 def _window(view, revision, anchor, *, offset=0, limit=256):
     return view.window(expected_revision=revision, offset=offset, limit=limit, anchor_node_id=anchor)
+
+
+def test_default_order_matches_folded_sibling_sort_on_open_and_return(review):
+    view, ids = review
+    initial = view.snapshot.order("filename", False)
+    assert tuple(map(list, view.order)) == initial
+    inner, anchor = ids[r"scope\inner"], ids[r"scope\inner\äpfel"]
+    _update(view, 0, focus_node_id=inner)
+    visible = view.visible
+    for column in COLUMNS:
+        for direction in ("ascending", "descending"):
+            _update(view, view.revision, sort_column=column, sort_direction=direction, focus_node_id=inner)
+            assert tuple(map(list, view.order)) == view.snapshot.order(column, direction == "descending")
+    _update(view, view.revision, focus_node_id=inner)
+    assert tuple(map(list, view.order)) == initial
+    assert view.visible == visible
+    page = _window(view, view.revision, anchor)
+    assert [r["display"] for r in page["rows"]] == ["other", "Straße", "äpfel", "Éclair"]
+    assert page["anchor_visible_index"] == 2
+    assert view.detail(expected_revision=view.revision, node_id=anchor)["a"]["path"] == r"scope\inner\äpfel"
 
 
 def test_comparison_match_retains_ancestors_and_honours_focus_and_collapse(review):

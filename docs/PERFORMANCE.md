@@ -355,6 +355,22 @@ excludes runtime objects, array storage, concrete Windows paths and
 ordered receipt dictionaries including start responses and close receipts.
 The totals describe this population only.
 
+### Comparison opening — 2026-12-31
+
+O42 changes only the comparison review at `a8718eba`. On the
+[150,000-row tree](#comparison-view--2026-12-26), time construction
+after collection in six fresh processes, ABBAAB. Median opening fell
+from 273.7 ms (263.9–309.4) to 201.6 ms (192.9–215.6). Across ten states
+the summaries, both orders, four visible buffers, filtered counts,
+sampled windows and details and last source anchor matched through
+search, filtering, A-size sort, returning to filename, collapse, focus
+and expansion. The [record](../evidence/EV-0080/o42/summary.md)
+includes the superseded check and replacement collection.
+
+The loaded snapshot and review held 96.3 → 95.8 MiB. Median private
+memory was 205.4 → 204.7 MiB and peak commit including inputs was
+241.4 → 237.7 MiB. Only median opening gates this shared-host comparison.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,
