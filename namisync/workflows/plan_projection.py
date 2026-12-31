@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from array import array
 from collections.abc import Callable, Iterator, Sequence
+from copy import copy
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from hashlib import blake2b
@@ -633,41 +634,31 @@ def apply_plan_projection_selection(
         node_id: operation_id
         for operation_id, node_id in projection.operation_node_id_by_id.items()
     }
-    nodes = tuple(
-        replace(
-            node,
-            selected_operation_count=selected_counts[node.position],
-            selection=(
-                "disabled"
-                if node.row_kind.startswith("prior-") or node.row_kind == "notice"
-                else _selection_state(
-                    node.selectable_operation_count,
-                    selected_counts[node.position],
-                    node.operation_count,
-                )
-            ),
-            selection_exclusion_reason=(
-                reasons.get(operation_ids_by_node_id[node.node_id])
-                if node.node_id in operation_ids_by_node_id
-                and operation_ids_by_node_id[node.node_id]
-                not in selected_operation_ids
-                else None
-            ),
+    nodes = []
+    for node in projection.nodes:
+        count = selected_counts[node.position]
+        state = (
+            "disabled"
+            if node.row_kind.startswith("prior-") or node.row_kind == "notice"
+            else _selection_state(node.selectable_operation_count, count, node.operation_count)
         )
-        for node in projection.nodes
-    )
-    return PlanProjection(
-        projection.request_id,
-        nodes,
-        projection.position_by_node_id,
-        projection.operation_node_id_by_id,
-        selected_operation_ids,
-        projection.preflight_ready,
-        projection.preflight_refusal_count,
-        projection.warning_count,
-        projection.source_recall, projection.target_recall,
-        projection.insufficient_space, projection.roots,
-    )
+        operation_id = operation_ids_by_node_id.get(node.node_id)
+        reason = (
+            reasons.get(operation_id)
+            if operation_id is not None and operation_id not in selected_operation_ids
+            else None
+        )
+        if (count != node.selected_operation_count or state != node.selection
+                or reason != node.selection_exclusion_reason):
+            node = replace(node, selected_operation_count=count, selection=state,
+                           selection_exclusion_reason=reason)
+        nodes.append(node)
+
+    # Only selection changed. Both immutable indexes still address these nodes.
+    updated = copy(projection)
+    object.__setattr__(updated, "nodes", tuple(nodes))
+    object.__setattr__(updated, "selected_operation_ids", frozenset(selected_operation_ids))
+    return updated
 
 
 def _parent_path(path: str) -> str:

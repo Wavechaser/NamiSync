@@ -400,6 +400,30 @@ The loaded snapshot and review held 96.3 → 95.8 MiB. Median private
 memory was 205.4 → 204.7 MiB and peak commit including inputs was
 241.4 → 237.7 MiB. Only median opening gates this shared-host comparison.
 
+### Plan selection — 2026-12-31
+
+For O36 change only Plan selection and sequence rebinding from
+`23099d38`. On the first Sync plan with 101,000 operations the registry
+after deselecting one copy retained 167,330,061 then 163,485,157 bytes.
+The [six runs](../evidence/EV-0081/o36.json) matched on selected counts,
+revisions and projected row digests after each command. The separate
+[selection exercise](../evidence/EV-0081/selection.py) with hash seed 7
+matched whole projections, orders and windows for folders, highlighted
+moves and filtered selection.
+
+| Full command under tracing | Earlier s (range) | Shared s (range) | Earlier → shared peak MiB |
+| --- | ---: | ---: | ---: |
+| Deselect one | 4.70 (4.70–7.42) | 1.09 (1.01–2.05) | 69.11 → 30.17 |
+| Reselect it | 4.67 (4.49–7.36) | 1.06 (1.04–1.94) | 69.11 → 30.17 |
+| Clear all | 4.89 (4.80–7.92) | 5.04 (4.66–8.11) | 82.98 → 73.90 |
+| Select all | 5.49 (4.83–7.73) | 4.59 (4.53–7.66) | 69.88 → 60.80 |
+
+Traced peaks had the same rounded values across repetitions. Clear all
+replaces most rows and its time ranges overlap. Before the commands,
+median private memory was 229.50 → 230.73 MiB, peak commit 247.04 →
+247.06 MiB and construction time 21.29 → 19.12 s. Only retention and
+equivalence decide this comparison.
+
 ## Segment O design diagnostics
 
 On 2026-12-28 at `75e1334d`, Windows, CPython 3.15.2, shared host,

@@ -3009,6 +3009,16 @@
           "sha256": "f3bf1bd5cb255b1b0f1b7258c423d5abd24feef447962aeb6b2bfc3182105dec"
         },
         {
+          "path": "o36-checked.json",
+          "bytes": 1046,
+          "sha256": "c00c361267786fd11137e14e9d4efa75d7bf7991016d3e10083d775072b2597f"
+        },
+        {
+          "path": "o36.json",
+          "bytes": 8653,
+          "sha256": "9ef509c9fb9161d73e93dd3a7fc705946f845ad55bc91e7b7b1a5525a6dc8993"
+        },
+        {
           "path": "plan-fields.json",
           "bytes": 23982,
           "sha256": "1cbf242d8a765500a56473b7e190763198801f8df2cd1705b403faf86b1c8272"
@@ -3027,6 +3037,11 @@
           "path": "seed.py",
           "bytes": 530,
           "sha256": "3764e38ec15ce60a011c67d9109dd4805262d22723fb6fe50d695204eadf8ca7"
+        },
+        {
+          "path": "selection.py",
+          "bytes": 2490,
+          "sha256": "b57565339140e2a690936198ad07d8750e138288ee95e9cc8fc19992dfddfc74"
         },
         {
           "path": "validate.py",

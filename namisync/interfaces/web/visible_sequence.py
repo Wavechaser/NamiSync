@@ -215,7 +215,7 @@ class VisibleSequence(Generic[_VisibleNodeT]):
         for name, value in (
             ("nodes", nodes),
             ("visible_source_positions", self.visible_source_positions),
-            ("source_position_by_node_id", MappingProxyType(dict(source_position_by_node_id))),
+            ("source_position_by_node_id", source_position_by_node_id),
             ("visible_index_by_source_position", self.visible_index_by_source_position),
             ("sibling_ordinals", self.sibling_ordinals),
             ("retained_direct_child_counts", self.retained_direct_child_counts),

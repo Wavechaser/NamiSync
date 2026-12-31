@@ -978,6 +978,7 @@ def test_plan_review_state_refreshes_selection_without_resetting_view_gestures()
         collapse_node_id="folder",
         collapsed=True,
     )
+    original = state.projection
     state.replace_selection(
         selected_operation_ids=frozenset({"1" * 32}),
         exclusion_reasons={"2" * 32: "user-deselected"},
@@ -993,6 +994,11 @@ def test_plan_review_state_refreshes_selection_without_resetting_view_gestures()
     summary = state.summary()
     assert summary["view_revision"] == 2
     assert summary["selection_revision"] == 1
+    assert state.projection.position_by_node_id is original.position_by_node_id
+    assert state.current_sequence.source_position_by_node_id is original.position_by_node_id
+    assert state.projection.operation_node_id_by_id is original.operation_node_id_by_id
+    assert state.projection.node_for_id("copy") is original.node_for_id("copy")
+    assert original.node_for_id("delete").selection == "selected"
     assert summary["search_query"] == "alpha"
     assert summary["filters"] == ["delete"]
     assert summary["sort_column"] == "filename"

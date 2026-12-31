@@ -980,6 +980,10 @@ Real sorts derive siblings from canonical order, stable-sort available raw
 primary values and append unavailable siblings in their canonical tie order.
 Internally generated orders use trusted publication; public construction still
 validates malformed topology and permutations. No extra per-sort cache is kept.
+Selection updates check operation membership and availability, then reuse
+nodes whose selected count, state and exclusion reason all match. The new
+projection shares both immutable indexes. The rebound visible sequence
+uses the projection's position index directly.
 Selection-only updates rebind orders to the new projection under the owner's
 structural/key guarantee, so old
 projection nodes are not kept alive by cached order references. Fresh acquisition

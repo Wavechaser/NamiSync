@@ -593,6 +593,17 @@ def test_plan_projection_separates_safety_eligibility_from_current_selection() -
     assert dependent_node.selection_exclusion_reason == "blocked-dependency"
     assert dependent_node.risk == "reversible"
 
+    # The outcome changes from inherited exclusion to explicit exclusion
+    # without changing the selected count or state of either operation.
+    direct = apply_plan_projection_selection(
+        projection, selected_operation_ids=frozenset(),
+        exclusion_reasons={str(op.op_id): "user-deselected" for op in (dependency, dependent)},
+    )
+    assert direct.node_for_id(dependency_node.node_id) is dependency_node
+    assert direct.node_for_id(dependent_node.node_id).selection_exclusion_reason == "user-deselected"
+    assert dependent_node.selection_exclusion_reason == "blocked-dependency"
+    assert all(node.selection == "disabled" for node in direct.nodes if node.row_kind.startswith("prior-"))
+
     selected = frozenset({str(dependency.op_id), str(dependent.op_id)})
     updated = apply_plan_projection_selection(
         projection,
