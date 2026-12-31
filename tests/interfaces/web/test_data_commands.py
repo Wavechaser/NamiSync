@@ -20,10 +20,11 @@ import pytest
 
 from namisync.core.models import VolumeId
 from namisync.core.recovery import RecoveryFolder, RecoveryQueue, RecoveryTask
-from namisync.core.scalars import MAX_SAFE_INTEGER
+from namisync.core.scalars import MAX_SAFE_INTEGER, MAX_SIGNED_64
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
 from namisync.db.maintenance import (
+    CurrentDatabaseFiles,
     DatabaseArchive, DatabaseCheckState, DatabaseLeftovers, DatabaseTemporary, MaintenanceBackup, MigrationBackup,
     rotate_backups,
 )
@@ -404,6 +405,13 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
         dispatcher = _dispatcher(service)
         # Both databases open, and another session's shared claim held.
         assert _call(dispatcher, "list_locations", {"after": None})["state"] == "listed"
+        for database, main in zip(found["databases"], (ledger, history)):
+            wal = Path(f"{main}-wal")
+            database["current"] = {
+                "size": str(main.stat().st_size),
+                "mtime_ns": str(main.stat().st_mtime_ns),
+                "wal_size": str(wal.stat().st_size) if wal.exists() else "missing",
+            }
         with acquire_database_claim(ledger, exclusive=False):
             assert _call(dispatcher, "list_database_leftovers", {}) == found
         # Whoever holds the exclusive claim may be writing a temporary now.
@@ -411,7 +419,7 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
             listed = _call(dispatcher, "list_database_leftovers", {})["databases"]
         assert listed == [
             {**empty, "role": "ledger", "state": "maintenance-active", "folder": str(tmp_path),
-             "name": "ledger.db"},
+             "name": "ledger.db", "current": None},
             found["databases"][1],
         ]
         assert _call(dispatcher, "list_database_leftovers", {}) == found
@@ -438,6 +446,8 @@ def test_a_folder_that_cannot_be_listed_is_unavailable_never_clean(
         monkeypatch.undo()
     assert [(entry["role"], entry["state"]) for entry in listed] == [
         ("ledger", "unavailable"), ("history", "listed")]
+    assert listed[0]["current"] is None
+    assert listed[1]["current"] == {"size": "missing", "mtime_ns": None, "wal_size": "missing"}
 
 
 # --- the databases' own actions (M2-B3b) -----------------------------------------
@@ -1185,6 +1195,7 @@ def test_location_query_bound_before_dispatch_independent_of_the_envelope_wall()
 def test_the_largest_replies_fit_the_response_wall() -> None:
     path = "\\".join(["\u4e00" * 254] * 129)[:32_767].rstrip("\\")
     name = "\u4e00" * 255
+    current = CurrentDatabaseFiles(MAX_SIGNED_64, MAX_SIGNED_64, MAX_SIGNED_64)
     location = LedgerLocationView(MAX_SAFE_INTEGER, VolumeId("\u4e00" * 260, "NTFS"), "\u4e00" * 260, path, None,
                                   None, NOW, NOW)
     files = DatabaseLeftovers(
@@ -1199,7 +1210,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
         ("review_purge", {"location_id": "1"}, PurgeReviewView(
             1, location.volume_id, path, None, path, 1, 1, 1, "\u4e00" * 1024, TOKEN, "\u4e00" * 1024)),
         ("list_database_leftovers", {}, tuple(
-            DatabaseLeftoverListing(role, Path(path), "listed", files, name) for role in ("ledger", "history"))),
+            DatabaseLeftoverListing(role, Path(path), "listed", files, name, current) for role in ("ledger", "history"))),
     ):
         result = _call(_dispatcher(_Registry(value)), command, payload)
         assert "error" not in result, (command, result)

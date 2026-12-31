@@ -1991,7 +1991,7 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion,shell_id:HexId}],backup_count,backups:[{name,version,archive,at,size,deletion,shell_id:HexId}]}`,
+`{role,state,folder,name,current,temporary_count,temporaries:[{name,kind,size,deletion,shell_id:HexId}],backup_count,backups:[{name,version,archive,at,size,deletion,shell_id:HexId}]}`,
 `name` the database's own file name and `backups` its maintenance backups, reset archives and update backups.
 Maintenance backups come first in [rotation order](DATABASE.md#data-protection).
 Archives follow, then update backups. Each of these groups is newest first.
@@ -2000,6 +2000,12 @@ Only update backups have a version. An archive ends in
 count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or
 `unavailable` (its claim could not be taken or its folder not listed).
+
+For a listed role, `current` is exactly `{size,mtime_ns,wal_size}`. Else it
+is null. Main and WAL sizes independently carry nonnegative signed-64
+decimal byte strings, `missing` or `unavailable`. The main file's modified
+time is a nonnegative signed-64 decimal string of Unix nanoseconds, null
+for an unknown main size or an unrepresentable timestamp.
 
 A listed backup or temporary file's `deletion` is null when protected, otherwise the 32 lowercase
 hex digits identifying the reviewed file for deletion. The command takes no

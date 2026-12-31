@@ -427,6 +427,11 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Database file cards (2026-12-31)
+
+Ledger and History show their last check, main file modification time,
+main and WAL sizes and total above individual backup cards.
+
 #### Background task feedback (2026-12-30 – 2026-12-31)
 
 The Windows taskbar follows active runs across tabs, shows a pause or

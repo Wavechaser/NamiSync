@@ -1069,11 +1069,20 @@ body {
   margin: 0;
 }
 
+.nami-data__database-head,
+.nami-data__backup {
+  color: var(--color-neutral-foreground-secondary);
+  padding: var(--space-2) var(--space-3);
+}
+
 .nami-data__database-head {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
+  display: grid;
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-1);
+}
+
+.nami-data__database-head h4 {
+  color: var(--color-neutral-foreground);
 }
 
 .nami-data__retention {

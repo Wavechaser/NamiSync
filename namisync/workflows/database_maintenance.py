@@ -19,6 +19,7 @@ from namisync.db.claims import (
 from namisync.db.contracts import DATABASE_UNAVAILABLE_DIRECTION
 from namisync.db.maintenance import (
     BACKUP_KEEP,
+    CurrentDatabaseFiles,
     DatabaseCheck,
     DatabaseCheckState,
     DatabaseArchive,
@@ -32,6 +33,7 @@ from namisync.db.maintenance import (
     ResetReview,
     backup_database,
     check_database,
+    current_database_files,
     database_is_older,
     delete_database_file,
     find_database_leftovers,
@@ -80,7 +82,7 @@ class DatabaseLeftoverListing:
     ``state`` is "listed", "maintenance-active" (another operation holds the
     database exclusively, and may still be writing a temporary) or
     "unavailable" (its claim could not be taken or its folder not listed);
-    ``files`` only when listed. ``name`` is the database's own file name.
+    ``files`` and ``current`` only when listed. ``name`` is the database's own file name.
     """
 
     role: str
@@ -88,6 +90,7 @@ class DatabaseLeftoverListing:
     state: str
     files: DatabaseLeftovers | None
     name: str
+    current: CurrentDatabaseFiles | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,7 +293,7 @@ def list_pair_leftovers(
     ledger_path: str | Path, history_path: str | Path,
     *, settings: SemanticSettingsStore | None = None,
 ) -> tuple[DatabaseLeftoverListing, ...]:
-    """The abandoned temporaries and the backups beside each database, ledger first.
+    """Current files, abandoned temporaries and backups for each database, ledger first.
 
     Each role is listed under its own shared claim, held only while its folder
     is read. Every writer of a temporary holds that database's exclusive claim
@@ -302,18 +305,19 @@ def list_pair_leftovers(
     ledger, history = resolve_database_pair(ledger_path, history_path, settings)
     listings = []
     for role, main, other in (("ledger", ledger, history), ("history", history, ledger)):
-        state, files = "unavailable", None
+        state, files, current = "unavailable", None, None
         try:
             with acquire_database_claim(main, exclusive=False) as claim:
                 found = find_database_leftovers(
                     main, history=role == "history", claim=claim, other=other, for_deletion=True,
                 )
-            state, files = "listed", found
+                observed = current_database_files(main)
+            state, files, current = "listed", found, observed
         except DatabaseClaimRefused:
             state = "maintenance-active"
         except OSError:
             pass
-        listings.append(DatabaseLeftoverListing(role, main.parent, state, files, main.name))
+        listings.append(DatabaseLeftoverListing(role, main.parent, state, files, main.name, current))
     return tuple(listings)
 
 

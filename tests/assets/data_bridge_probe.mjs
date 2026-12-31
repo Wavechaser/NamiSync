@@ -128,6 +128,10 @@ for (const history of ["partial", "not-recorded"]) {
     { location_id: id, token });
 }
 await accepts(() => bridge.listDatabaseLeftovers(), replies.files, "list_database_leftovers", {});
+const partial = structuredClone(replies.files);
+partial.databases[0].current = {size: "missing", mtime_ns: null, wal_size: "unavailable"};
+partial.databases[1].current = {size: "0", mtime_ns: "9223372036854775807", wal_size: "missing"};
+await accepts(() => bridge.listDatabaseLeftovers(), partial, "list_database_leftovers", {});
 for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
   await accepts(() => bridge.readLocationCounts(id, instance), { state: "unreadable", reason, counts: null },
     "read_location_counts", { location_id: id, ledger_instance: instance });
@@ -270,7 +274,16 @@ await refuses(() => bridge.listDatabaseLeftovers(), replies.files, {
   "one database": (value) => { value.databases.pop(); },
   "the roles exchanged": (value) => { value.databases.reverse(); },
   "a count its list does not hold": (value) => { value.databases[0].temporary_count = 2; },
-  "files listed under maintenance": (value) => { value.databases[0].state = "maintenance-active"; },
+  "files listed under maintenance": value => Object.assign(value.databases[0], {state: "maintenance-active", current: null}),
+  "no current files when listed": value => value.databases[0].current = null,
+  "facts without a listing": value => Object.assign(value.databases[0], {
+    state: "unavailable", temporary_count: 0, temporaries: [], backup_count: 0, backups: [],
+  }),
+  "unknown current fact": value => value.databases[0].current.deletion = token,
+  "timestamp without a file": value => value.databases[0].current.size = "missing",
+  "unbounded timestamp": value => value.databases[0].current.mtime_ns = "9223372036854775808",
+  "numeric current size": value => value.databases[0].current.size = 3,
+  "noncanonical WAL size": value => value.databases[0].current.wal_size = "00",
   "an unknown kind": (value) => { value.databases[0].temporaries[0].kind = "copy"; },
   "deletable archive": v => Object.assign(v.databases[0].backups[0], {name: archive, archive: true}),
   "bad deletion token": (value) => { value.databases[0].backups[0].deletion = "bad"; },

@@ -124,6 +124,9 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     ledger_files, history_files = (" ".join(group) for group in databases_shown["files"])
     assert "1 leftover file, safe to delete" in ledger_files and "Before update" in ledger_files
     assert "No backups" in history_files
+    for group, title in zip(databases_shown["files"], ("Ledger", "History"), strict=True):
+        assert group[0].startswith(title) and "Main modified " in group[0]
+        assert " total · Main " in group[0] and "WAL" in group[0]
     assert all(group[0].endswith("Not checked") for group in databases_shown["files"])
 
     checked = report["checked"]

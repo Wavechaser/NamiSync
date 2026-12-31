@@ -2305,6 +2305,15 @@ and `tests/interfaces/test_cli.py`.
   Tasks take the same shared claims and are never refused by it; an exclusive
   request from another process in that moment (`check`, a forget) refuses as in
   use and succeeds when repeated.
+  Under each listing's shared claim, `current_database_files` also reads
+  the main file's size and modified time and the WAL's size. It uses
+  non-following metadata reads on the resolved paths and opens no SQLite
+  connection. A missing file differs from one with zero bytes. An unreadable
+  or nonregular entry yields unavailable metadata for that file alone.
+  A modified time outside the supported [scalar domain](DEFENSE.md) leaves
+  the size available. Writers can change either file during a listing.
+  These observations supply display information only and never establish
+  database health or change eligibility for maintenance.
 - **Delete one listed file** on the Database page uses the same listing
   and maintenance claim. An abandoned temporary identified as above can
   be deleted individually, including a listed temporary sidecar. Selecting

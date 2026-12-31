@@ -384,6 +384,24 @@ const backupWords = ({ archive, at, version, size }) => [
 ];
 const backupFacts = (backup) => backupWords(backup).join(" · ");
 
+function currentDatabaseFacts({ size, mtime_ns, wal_size }) {
+  const main = size === "missing" ? "Main file missing" : size === "unavailable" ? "Main file unavailable"
+    : `Main ${formatByteCount(size)}`;
+  const wal = wal_size === "missing" ? "No WAL" : wal_size === "unavailable" ? "WAL unavailable"
+    : `WAL ${formatByteCount(wal_size)}`;
+  const sizes = [main, wal];
+  const lines = [];
+  if (size !== "missing" && size !== "unavailable") {
+    lines.push(mtime_ns === null ? "Modified time unavailable"
+      : `Main modified ${formatLocalDateTime(Number(BigInt(mtime_ns) / 1000000n), true)}`);
+    if (wal_size !== "unavailable") {
+      const total = BigInt(size) + (wal_size === "missing" ? 0n : BigInt(wal_size));
+      sizes.unshift(`${formatByteCount(total)} total`);
+    }
+  }
+  return [...lines, sizes.join(" · ")];
+}
+
 const more = (files, count) => count > files.length ? `${numeral(count - files.length)} more not shown` : null;
 
 // What a database's listing says of itself, its backups and its temporaries. A
@@ -872,8 +890,10 @@ export function createDataPage(createCommands, confirmations) {
       if (rest !== null) value.append(element("li", "", rest));
       return value;
     };
-    const head = element("div", "nami-data__database-head");
-    head.append(element("h4", "", TITLES[role]), line(findingText(found), "nami-data__finding"));
+    const head = element("div", "nami-card nami-data__database-head");
+    head.append(element("h4", "", TITLES[role]));
+    if (database?.current) head.append(...currentDatabaseFacts(database.current).map(text => line(text)));
+    head.append(line(findingText(found), "nami-data__finding"));
     group.replaceChildren(head, ...guidanceLines(found?.guidance ?? []));
     delete group.dataset.state;
     if (found !== null && found.state !== "restored") group.dataset.state = found.state === "ok" ? "ok" : "attention";
@@ -908,7 +928,7 @@ export function createDataPage(createCommands, confirmations) {
   }
 
   function backupRow(role, file) {
-    const item = element("li", "nami-data__backup");
+    const item = element("li", "nami-card nami-data__backup");
     const name = visibleFilesystemText(file.name);
     const words = element("span", "nami-data__backup-words");
     words.title = name;

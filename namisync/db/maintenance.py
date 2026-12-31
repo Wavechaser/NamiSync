@@ -23,7 +23,9 @@ import re
 import secrets
 import sqlite3
 import stat
-from typing import Callable, Collection, TypeVar
+from typing import Callable, Collection, Literal, TypeVar
+
+from namisync.core.scalars import MAX_SIGNED_64
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
 from .connections import DEFAULT_BUSY_TIMEOUT_MS, is_sqlite_busy, sqlite_uri, validate_database_path
@@ -752,6 +754,37 @@ class DatabaseArchive:
     path: Path
     at: datetime
     size: int
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentDatabaseFiles:
+    """Separate file observations. A running writer may change either one."""
+
+    size: int | Literal["missing", "unavailable"]
+    mtime_ns: int | None
+    wal_size: int | Literal["missing", "unavailable"]
+
+
+def current_database_files(main: Path) -> CurrentDatabaseFiles:
+    """Read only metadata for the Database page, independently of any check."""
+
+    def observe(path: Path) -> os.stat_result | Literal["missing", "unavailable"]:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return "missing"
+        except OSError:
+            return "unavailable"
+        return info if _regular_file(info) else "unavailable"
+
+    file = observe(main)
+    wal = observe(_sidecar(main, "-wal"))
+    modified = None if isinstance(file, str) else file.st_mtime_ns
+    return CurrentDatabaseFiles(
+        file if isinstance(file, str) else file.st_size,
+        modified if modified is not None and 0 <= modified <= MAX_SIGNED_64 else None,
+        wal if isinstance(wal, str) else wal.st_size,
+    )
 
 
 @dataclass(frozen=True, slots=True)

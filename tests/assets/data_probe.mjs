@@ -95,6 +95,7 @@ const done = (rows, history = "recorded") => ({ state: "done", refusal: null, ta
   result: { rows, history, history_direction: history === "recorded" ? null : DIRECTION } });
 const refused = (refusal, patch = {}) => ({ state: "refused", refusal, task_ids: [], other_tasks: 0, result: null, ...patch });
 const database = (role, patch = {}) => ({ role, state: "listed", folder: "C:\\Data", name: `${role}.db`,
+  current: patch.state ? null : { size: "4096", mtime_ns: "1767225600000000000", wal_size: "2048" },
   temporary_count: 0, temporaries: [], backup_count: patch.backups?.length ?? 0, backups: [], ...patch });
 const backupOf = (role, day, patch = {}) => ({ name: `${role}.db.backup-202612${day}T010203456789Z`, version: null,
   at: `2026-12-${day}T01:02:03.456789Z`, size: 4096, ...patch });
@@ -178,7 +179,7 @@ function dataApp() {
         ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ")
           || item.children[0]?.textContent || item.textContent)
         : value.tagName === "DETAILS" ? { details: value.children.map(words) } : value.textContent;
-      return [head.children[1].textContent, ...rest.map(words)];
+      return [byClass(head, "nami-data__finding").textContent, ...rest.map(words)];
     },
     details: (role = "ledger") => walk(byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1])
       .find(({ tagName }) => tagName === "DETAILS"),
@@ -1053,8 +1054,13 @@ const cases = {
     assert.equal(view.looking(), null);
     const bare = (role) => ["Not checked", "No backups", { details: ["File details", `${role}.db in C:\\Data`] }];
     assert.deepEqual([view.database("ledger"), view.database("history")], [bare("ledger"), bare("history")]);
-    assert.deepEqual(byClass(view.root, "nami-data__file-groups").children.map((group) => byClass(group, "nami-data__database-head").children[0].textContent),
-      ["Ledger", "History"]);
+    const cards = () => byClass(view.root, "nami-data__file-groups").children.map(group => {
+      const head = group.children[0].children[0];
+      assert.ok(head.classList.contains("nami-card"));
+      return head.children.map(item => item.textContent);
+    });
+    assert.deepEqual(cards(), ["Ledger", "History"].map(title => [title, "Main modified 2026-01-01 00:00:00",
+      "6.00 KiB total · Main 4.00 KiB · WAL 2.00 KiB", "Not checked"]));
     assert.equal(view.button("Back up databases").title,
       "Keeps the newest 3 backups of each and removes older ones, except archives and backups kept by updates");
     view.button("Refresh").click();
@@ -1064,6 +1070,7 @@ const cases = {
     assert.deepEqual(view.database(), bare("ledger"), "the last listing stays until the next one");
     files.resolve({ databases: [
       database("ledger", {
+        current: {size: "0", mtime_ns: null, wal_size: "missing"},
         temporary_count: 2, temporaries: [{ name: "ledger.db.migration-0123456789abcdef.tmp", kind: "migration", size: 2048 },
           { name: "ledger.db.backup-0123456789abcdef.tmp", kind: "backup", size: 0 }],
         backup_count: 300, backups: [backupOf("ledger", "19"),
@@ -1072,6 +1079,14 @@ const cases = {
       database("history", { state: "maintenance-active", folder: "D:\\History" }),
     ] });
     await flush();
+    assert.deepEqual(cards(), [["Ledger", "Modified time unavailable", "0 B total · Main 0 B · No WAL", "Not checked"],
+      ["History", "Not checked"]]);
+    const [first, second, more] = byClass(view.root, "nami-data__backups").children;
+    for (const item of [first, second]) {
+      assert.ok(item.classList.contains("nami-card") && item.tagName === "LI");
+      assert.ok(!(item.tabIndex >= 0));
+    }
+    assert.ok(!more.classList.contains("nami-card"));
     assert.deepEqual(view.database().slice(1), [
       ["2026-12-19 01:02:03 · 4.00 KiB", "2026-12-18 01:02:03 · 4.00 KiB · Before update", "298 more not shown"],
       { details: ["File details · 2 leftover files, safe to delete", "ledger.db in C:\\Data",
@@ -1093,6 +1108,13 @@ const cases = {
     assertSameNode(document.activeElement, view.details().children[0]);
     assert.equal(view.details().children[0].textContent, "File details · 1 leftover file, safe to delete");
     assert.equal(view.database("history")[1], "Its files could not be listed. Check access to D:\\History, then select Refresh.");
+    view.button("Refresh").click();
+    await answer("files", { databases: [
+      database("ledger", { current: {size: "missing", mtime_ns: null, wal_size: "0"} }),
+      database("history", { current: {size: "27", mtime_ns: "0", wal_size: "unavailable"} }),
+    ] });
+    assert.deepEqual(cards(), [["Ledger", "Main file missing · WAL 0 B", "Not checked"],
+      ["History", "Main modified 1970-01-01 00:00:00", "Main 27 B · WAL unavailable", "Not checked"]]);
     view.button("Refresh").click();
     await fail("files");
     assert.equal(view.looking(), "The backups could not be listed. Select Refresh to try again.");

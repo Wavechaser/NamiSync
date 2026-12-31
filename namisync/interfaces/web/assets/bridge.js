@@ -2692,12 +2692,20 @@ function validateLocationCommit(value) {
       : isHistoryText(value.result.history_direction, 1024));
 }
 
+function isCurrentDatabase(value) {
+  const size = bytes => isScalar64(bytes) || bytes === "missing" || bytes === "unavailable";
+  return isExactObject(value, ["size", "mtime_ns", "wal_size"])
+    && size(value.size) && size(value.wal_size)
+    && (value.mtime_ns === null || (isScalar64(value.size) && isScalar64(value.mtime_ns)));
+}
+
 function validateDatabaseLeftovers(value) {
   return isExactObject(value, ["databases"]) && Array.isArray(value.databases) && value.databases.length === 2
     && value.databases.every((database, index) => {
-      if (!isExactObject(database, ["role", "state", "folder", "name", "temporary_count", "temporaries",
+      if (!isExactObject(database, ["role", "state", "folder", "name", "current", "temporary_count", "temporaries",
         "backup_count", "backups"])
           || database.role !== DATABASE_ROLES[index] || !isOneOf(database.state, LEFTOVER_STATES)
+          || (database.state === "listed" ? !isCurrentDatabase(database.current) : database.current !== null)
           || !isBoundedPath(database.folder) || !isHistoryText(database.name, 255)) return false;
       const bounded = (rows, count) => Array.isArray(rows) && isNonnegativeInteger(count)
         && rows.length === Math.min(count, LEFTOVER_LIMIT) && (database.state === "listed" || count === 0);

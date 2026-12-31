@@ -3729,6 +3729,7 @@ def _backup_to_wire(backup) -> dict[str, object]:
 def _leftovers_to_wire(listing: DatabaseLeftoverListing, shell_rows) -> dict[str, object]:
     folder = ShellPath.local_folder(listing.folder)
     files = listing.files
+    current = listing.current
     temporaries = () if files is None else files.temporaries
     backups = () if files is None else (
         *files.maintenance_backups,
@@ -3740,6 +3741,11 @@ def _leftovers_to_wire(listing: DatabaseLeftoverListing, shell_rows) -> dict[str
         "state": listing.state,
         "folder": str(listing.folder),
         "name": listing.name,
+        "current": None if current is None else {
+            "size": str(current.size),
+            "mtime_ns": None if current.mtime_ns is None else str(current.mtime_ns),
+            "wal_size": str(current.wal_size),
+        },
         "temporary_count": len(temporaries),
         "temporaries": [
             {"name": item.path.name, "kind": item.kind, "size": item.size, "deletion": item.deletion,

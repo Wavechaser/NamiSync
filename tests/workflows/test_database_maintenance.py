@@ -1632,6 +1632,40 @@ def test_killed_history_restore_mid_copy_leaves_the_old_history(tmp_path: Path) 
 # --- leftovers listed beside running work --------------------------------------
 
 
+def test_listing_reports_main_and_wal_independently_without_opening_a_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = tmp_path / "l.db", tmp_path / "h.db"
+    wal = tmp_path / "l.db-wal"
+    ledger.write_bytes(b"main")
+    wal.write_bytes(b"wal")
+    (tmp_path / "h.db-wal").touch()
+    backup = tmp_path / "l.db.backup-20261219T010203456789Z"
+    backup.write_bytes(b"backup")
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: pytest.fail("opened a database"))
+    modified = ledger.stat().st_mtime_ns
+    first, second = list_pair_leftovers(ledger, history)
+    assert first.current == maintenance.CurrentDatabaseFiles(4, modified, 3)
+    assert second.current == maintenance.CurrentDatabaseFiles("missing", None, 0)
+    assert not history.exists()
+
+    wal.unlink()
+    (tmp_path / "h.db-wal").unlink()
+    (tmp_path / "h.db-wal").mkdir()
+    lstat = Path.lstat
+
+    def deny_main(path):
+        if path == ledger:
+            raise PermissionError("unavailable")
+        return lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", deny_main)
+    first, second = list_pair_leftovers(ledger, history)
+    assert first.current == maintenance.CurrentDatabaseFiles("unavailable", None, "missing")
+    assert first.files.maintenance_backups[0].path == backup
+    assert second.current == maintenance.CurrentDatabaseFiles("missing", None, "unavailable")
+
+
 def _temporaries(ledger: Path, history: Path) -> list[tuple[str, list[str]]]:
     return [
         (listing.state, [entry.kind for entry in listing.files.temporaries] if listing.files else [])

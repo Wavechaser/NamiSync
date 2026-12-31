@@ -78,7 +78,8 @@ removing the portable app to remove its per-user notification registration.
 Deleting the app while enabled leaves that entry behind.
 The desktop's History page and the CLI show retained runs, and Locations
 lists the folders the ledger tracks. Database checks, backs up and restores both
-databases. It can also delete one confirmed maintenance backup or
+databases. It shows each main file's modified time and size alongside the
+WAL size and backups. It can also delete one confirmed maintenance backup or
 abandoned temporary file at a time, and prune old file details from History
 while every run keeps its outcome and counts.
 The desktop and CLI use the same

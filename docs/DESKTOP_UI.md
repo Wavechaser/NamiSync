@@ -2412,15 +2412,19 @@ Confirm is "could not be confirmed", never a success or a failure, and the
 locations are read again to show which. Leaving the page drops a review that has
 not asked yet; a commit runs on and its result shows on return.
 
-Database (M2-B3b) shows the ledger and History side by side, in rows rather than
-sentences. Beside each name stands what the last check in this window found:
+Database (M2-B3b) shows Ledger and History side by side. Each column
+starts with a static card headed by its role. Show the main file's local
+modified time, main and WAL sizes and their combined size when known.
+Distinguish a missing WAL from zero bytes and from an unreadable file.
+Inside the card, show what the last check in this window found:
 "Passed check · 2026-12-20 10:02", a finding that needs action in full with its
 steps and command below it, "Not checked", or "Not checked since restore"; never a
-word on health without a check. Each backup is one row, its time to the second, its
+word on health without a check. Each backup has its own static card below,
+with its time to the second, its
 size, “Before update” for an update or “Archive” for a reset, and Restore.
 Archives never offer Delete. The page keeps
 [the listing order](BRIDGE.md) without recommending any copy. "N more not shown" counts those beyond the
-listed ones, "No backups" stands for none. The row's tooltip gives the file name.
+listed ones, "No backups" stands for none. The backup tooltip gives the file name.
 Restore (History icon) and Delete (Delete icon) have accessible action names
 and tooltips identifying the action and file. Back up databases' tooltip says
 how many backups it keeps.
