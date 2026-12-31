@@ -22,12 +22,12 @@ def test_directory_limit_charged_on_enqueue_including_unreadable(tmp_path, monke
         if path == str(tmp_path / "denied"):
             raise PermissionError
         assert path == str(tmp_path)
-        yield "denied", True, None, 0, False, False, None
+        yield "denied", True, None, None, 0, False, False, None
         for i in range(999_998):
-            yield str(i), True, None, 0, False, True, None
+            yield str(i), True, None, None, 0, False, True, None
 
     monkeypatch.setattr(scanner._StorageReader, "entries", entries)
-    result = scanner.walk_storage(root, lambda: None)
+    result, _ = scanner.walk_storage(root, lambda: None)
     assert len(result) == 1_000_000
     assert all(d.incomplete for d in result if d.parent is not None)
     assert not result[1].skipped and result[-1].skipped
@@ -66,7 +66,7 @@ def test_unreadable_and_linked_folders_are_retained_without_entering_links(tmp_p
 
     monkeypatch.setattr(scanner._StorageReader, "_open", guarded)
     root = scanner.storage_root(str(chosen))
-    parent, *children = scanner.walk_storage(root, lambda: None)
+    (parent, *children), _ = scanner.walk_storage(root, lambda: None)
     assert parent.direct_files == 1 and parent.direct_bytes == 2
     assert {child.name for child in children} == {"denied", "link"}
     assert all(not child.listed and child.incomplete for child in children)
@@ -96,7 +96,7 @@ def test_walk_checks_root_only_at_boundaries_even_on_child_failure(tmp_path, mon
 
     monkeypatch.setattr(scanner, "admit_root", admission)
     monkeypatch.setattr(scanner._StorageReader, "_open", listing)
-    walk = scanner.walk_storage(root, lambda: None)
+    walk, _ = scanner.walk_storage(root, lambda: None)
     assert events == ["check", str(tmp_path), str(parent), str(denied), "check"]
     assert walk[2].incomplete and not walk[2].listed
 
@@ -134,7 +134,7 @@ def test_walk_checks_child_itself_after_replacement(tmp_path, monkeypatch, chang
                     child.mkdir()
 
     monkeypatch.setattr(scanner._StorageReader, "entries", listing)
-    _, parent_row, child_row = scanner.walk_storage(scanner.storage_root(str(chosen)), lambda: None)
+    (_, parent_row, child_row), _ = scanner.walk_storage(scanner.storage_root(str(chosen)), lambda: None)
     assert parent_row.listed
     if change in {"parent", "redirect"}:
         assert child_row.listed and child_row.direct_bytes == 3 and not child_row.incomplete
@@ -153,7 +153,7 @@ def test_repeated_identity_is_not_listed_twice(tmp_path, monkeypatch):
         return original(self, path)
 
     monkeypatch.setattr(scanner._StorageReader, "_open", only_root)
-    parent, child = scanner.walk_storage(root, lambda: None)
+    (parent, child), _ = scanner.walk_storage(root, lambda: None)
     assert parent.listed and child.incomplete and not child.listed
 
 
@@ -164,9 +164,9 @@ def test_invalid_absolute_component_never_reaches_create_file(tmp_path, monkeypa
     create = reader.create
     original = scanner._storage_page
 
-    def page(buffer, stable):
-        yield "bad?", 0x10, 0, 0, root.identity.file_index + 1
-        yield from original(buffer, stable)
+    def page(buffer, stable, file_ids):
+        yield "bad?", 0x10, 0, 0, 0, root.identity.file_index + 1
+        yield from original(buffer, stable, file_ids)
 
     def only_root(path, *args):
         assert path == scanner.to_extended_length_path(str(tmp_path))
@@ -175,7 +175,7 @@ def test_invalid_absolute_component_never_reaches_create_file(tmp_path, monkeypa
     reader.create = only_root
     monkeypatch.setattr(scanner, "_StorageReader", lambda *args: reader)
     monkeypatch.setattr(scanner, "_storage_page", page)
-    parent, child = scanner.walk_storage(root, lambda: None)
+    (parent, child), _ = scanner.walk_storage(root, lambda: None)
     assert parent.listed and parent.direct_bytes == 4
     assert child.name == "bad?" and child.incomplete and not child.listed
 
@@ -185,25 +185,42 @@ def test_missing_listed_directory_id_cannot_weaken_the_open_check(tmp_path, monk
     (tmp_path / "folder").mkdir()
     (tmp_path / "folder" / "hidden").touch()
     monkeypatch.setattr(scanner, "file_index_128_from_bytes", lambda raw: 0)
-    parent, child = scanner.walk_storage(root, lambda: None)
+    (parent, child), _ = scanner.walk_storage(root, lambda: None)
     assert parent.listed and not child.listed and child.incomplete and not child.direct_files
 
 
 def test_storage_ownership_uses_windows_name_matching(tmp_path):
     (tmp_path / ".ſynctrash").mkdir()
     (tmp_path / ".SyncTrash").mkdir()
-    _, *folders = scanner.walk_storage(scanner.storage_root(str(tmp_path)), lambda: None)
+    (_, *folders), _ = scanner.walk_storage(scanner.storage_root(str(tmp_path)), lambda: None)
     assert {d.name: d.owned for d in folders} == {".ſynctrash": False, ".SyncTrash": True}
 
 
-@pytest.mark.parametrize("attributes, cloud", [(0x20, False), (0x400400, True)])
-def test_listing_metadata_includes_cloud_without_per_file_stat(tmp_path, monkeypatch, attributes, cloud):
+@pytest.mark.parametrize("attributes, size, allocation, cloud, logical, expected", [
+    (0x20, 123, 0, False, 123, 123),  # Ordinary resident file.
+    (0x20, 0, 0, False, 0, 0),
+    (0x20, 0, 4096, False, 0, 4096),
+    (0x200, 123, 0, False, 123, 0),  # Sparse.
+    (0x800, 123, 0, False, 123, 0),  # Compressed.
+    (0x800, 8192, 4096, False, 8192, 4096),
+    (0x1000, 123, 0, True, 123, 0),  # Offline.
+    (0x40000, 123, 0, True, 123, 0),  # Recall on open.
+    (0x400400, 123, 0, True, 123, 0),  # Recall on data access, reparse.
+    (0x400400, 123, 4096, True, 123, 4096),
+    (0x400, 123, 4096, False, None, None),
+    (0x20, 123, -1, False, 123, None),
+    (0x20, -1, 4096, False, None, 4096),
+])
+def test_listing_measures_both_sizes_without_per_file_stat(
+    tmp_path, monkeypatch, attributes, size, allocation, cloud, logical, expected,
+):
     root = scanner.storage_root(str(tmp_path))
     (tmp_path / "cloud").touch()
 
-    def page(buffer, stable):
-        yield "cloud", attributes, 123, 1, None
-        yield "recall", 0x400010, 0, 1, 1
+    def page(buffer, stable, file_ids):
+        assert not file_ids
+        yield "file", attributes, size, allocation, 1, None
+        yield "recall", 0x400010, 0, 0, 1, 1
 
     monkeypatch.setattr(scanner, "_storage_page", page)
     lstat = scanner.NativeScannerBackend.lstat
@@ -215,12 +232,79 @@ def test_listing_metadata_includes_cloud_without_per_file_stat(tmp_path, monkeyp
     monkeypatch.setattr(scanner.NativeScannerBackend, "lstat", directories_only)
     with monkeypatch.context() as census:
         census.setattr(scanner, "StorageEntry", lambda *a: pytest.fail("made a file row"))
-        walk = scanner.walk_storage(root, lambda: None)
-    assert walk[0].direct_bytes == 123 and not walk[0].incomplete
+        walk, _ = scanner.walk_storage(root, lambda: None)
+    assert (walk[0].direct_bytes, walk[0].direct_allocated) == (logical or 0, expected or 0)
+    assert walk[0].incomplete == (logical is None or expected is None)
     assert walk[1].cloud and walk[1].skipped
     file, folder = scanner.list_storage(root, walk[:1], lambda: None)
-    assert file.size == 123 and file.cloud is cloud and not file.directory
-    assert folder.directory and folder.cloud
+    assert (file.size, file.allocated) == (logical, expected)
+    assert file.cloud is cloud and not file.directory
+    assert folder.directory and folder.cloud and folder.allocated is None
+
+
+@pytest.mark.parametrize("first, second", [(4096, 6144), (6144, 4096)])
+def test_drive_correction_keeps_largest_per_full_id_after_fallback(tmp_path, monkeypatch, first, second):
+    (tmp_path / "file").touch()
+    root = scanner.storage_root(str(tmp_path))
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
+
+    def page(buffer, stable, file_ids):
+        assert stable and file_ids
+        yield "a", 0, first, 0, 1, 7
+        yield "b", 0, 8192, second, 1, 7
+        yield "other", 0, 8192, 8192, 1, (1 << 127) + 7
+        yield "redirect", 0x400, 1, 1, 1, None
+
+    monkeypatch.setattr(scanner, "_storage_page", page)
+    (folder,), repeated = scanner.walk_storage(root, lambda: None)
+    assert folder.incomplete and folder.direct_allocated == 4096 + 6144 + 8192
+    assert repeated == 4096
+
+
+@pytest.mark.parametrize("last_id, expected", [(1, 10), (None, None), (0, None), (3, None)])
+def test_drive_id_failure_abandons_only_the_correction(tmp_path, monkeypatch, last_id, expected):
+    root = scanner.storage_root(str(tmp_path))
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
+    monkeypatch.setattr(scanner, "STORAGE_FILE_ID_LIMIT", 2)
+
+    def entries(self, path, identity):
+        for i, (identifier, allocated) in enumerate(((1, 6), (2, 1), (1, 4), (last_id, 0), (1, 9))):
+            yield str(i), False, 9, allocated, 1, False, False, identifier
+        assert self.file_ids == (expected is not None)
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", entries)
+    (folder,), repeated = scanner.walk_storage(root, lambda: None)
+    assert (folder.direct_files, folder.direct_bytes, folder.direct_allocated) == (5, 45, 20)
+    assert not folder.incomplete and repeated == expected
+
+
+def test_drive_distinct_id_ceiling_includes_zero_byte_files():
+    links = scanner._DriveLinks()
+    assert scanner.STORAGE_FILE_ID_LIMIT == 1_250_000
+    for identifier in range(1, 1_250_001):
+        assert links.add(identifier, 0)
+    assert links.add(1, 7) and links.add(1, 3) and links.repeated == 3
+    assert not links.add(1_250_001, 0)
+    assert len(links.largest) == 1_250_000
+
+
+@pytest.mark.parametrize("drive, hardlinks, expected", [(False, True, None), (True, False, 0)])
+def test_only_hardlink_drives_decode_file_ids(tmp_path, monkeypatch, drive, hardlinks, expected):
+    (tmp_path / "file").write_bytes(b"abc")
+    root = scanner.storage_root(str(tmp_path))
+    admit = scanner.admit_root
+
+    def admission(authority):
+        return replace(admit(authority), filesystem_flags=scanner.FILE_SUPPORTS_HARD_LINKS if hardlinks else 0)
+
+    monkeypatch.setattr(scanner, "admit_root", admission)
+    monkeypatch.setattr(scanner.StorageRoot, "volume", drive)
+    monkeypatch.setattr(scanner, "file_index_128_from_bytes", lambda raw: pytest.fail("decoded file ID"))
+    walk, repeated = scanner.walk_storage(root, lambda: None)
+    assert repeated == expected and walk[0].direct_bytes == 3
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
+    file, = scanner.list_storage(root, walk, lambda: None)
+    assert file.size == 3
 
 
 @pytest.mark.parametrize("name, reason", [("CON", "unsupported-name"), ("a/b", "unsupported-name"),
@@ -230,16 +314,16 @@ def test_entry_gap_keeps_safe_siblings_but_invalidates_live_ranking(tmp_path, mo
     (tmp_path / "ok").write_bytes(b"safe")
     original = scanner._storage_page
 
-    def page(buffer, stable):
-        yield name, 0x10, 0, 0, 123
-        yield from original(buffer, stable)
+    def page(buffer, stable, file_ids):
+        yield name, 0x10, 0, 0, 0, 123
+        yield from original(buffer, stable, file_ids)
 
     def too_long(*args):
         raise ValueError("too long")
 
     monkeypatch.setattr(scanner, "_storage_page", page)
     monkeypatch.setattr(scanner, "require_utf16_path", too_long)
-    walk = scanner.walk_storage(root, lambda: None)
+    walk, _ = scanner.walk_storage(root, lambda: None)
     assert walk[0].incomplete and walk[0].direct_bytes == 4
     with pytest.raises(scanner.StorageEntryError) as failure:
         list(scanner.list_storage(root, walk, lambda: None))
@@ -248,18 +332,22 @@ def test_entry_gap_keeps_safe_siblings_but_invalidates_live_ranking(tmp_path, mo
 
 @pytest.mark.parametrize("stable", [False, True])
 def test_native_records_keep_full_id_and_exact_ticks(stable):
-    raw = bytes(range(16))
+    raw = bytes(range(15)) + b"\x80"
     name = "文件🐾".encode("utf-16-le")
     prefix = struct.pack("<IIqqqqqqIII", 0, 9, 1, 2, 116444736000000001, 3, 4, 5, 0x10, len(name), 0)
     extra = bytes(4) + raw if stable else b""
     record = prefix + extra + name
-    assert list(scanner._storage_page(record, stable)) == [
-        ("文件🐾", 0x10, 4, 100, int.from_bytes(raw, "little") if stable else None),
+    assert list(scanner._storage_page(record, stable, False)) == [
+        ("文件🐾", 0x10, 4, 5, 100, int.from_bytes(raw, "little") if stable else None),
+    ]
+    file = record[:56] + struct.pack("<I", 0x20) + record[60:]
+    assert list(scanner._storage_page(file, stable, True)) == [
+        ("文件🐾", 0x20, 4, 5, 100, int.from_bytes(raw, "little") if stable else None),
     ]
     for invalid in (record[:60], record[:-1], record[:60] + struct.pack("<I", 3) + record[64:],
                     struct.pack("<I", 8) + record[4:], struct.pack("<I", 512) + record[4:]):
         with pytest.raises(scanner.StorageEntryError, match="incomplete"):
-            list(scanner._storage_page(invalid, stable))
+            list(scanner._storage_page(invalid, stable, False))
 
 
 @pytest.mark.parametrize("flags", [None, 0x80, 0])
@@ -282,7 +370,7 @@ def test_no_identity_requires_known_absence_of_reparse_support(tmp_path, monkeyp
     (tmp_path / "folder").mkdir()
     (tmp_path / "folder" / "hello").write_bytes(b"123")
     monkeypatch.setattr(scanner, "file_identity_from_windows_handle", lambda *a: pytest.fail("queried ID"))
-    walk = scanner.walk_storage(root, lambda: None)
+    walk, _ = scanner.walk_storage(root, lambda: None)
     assert walk[1].direct_bytes == 3 and walk[1].identity is None
     entry, = scanner.list_storage(root, walk, lambda: None)
     assert entry.name == "hello" and entry.size == 3
@@ -292,7 +380,7 @@ def test_no_identity_requires_known_absence_of_reparse_support(tmp_path, monkeyp
 def test_reader_closes_one_handle_without_weaker_retry(tmp_path, monkeypatch, failure):
     (tmp_path / "folder").mkdir()
     root = scanner.storage_root(str(tmp_path))
-    walk = scanner.walk_storage(root, lambda: None)
+    walk, _ = scanner.walk_storage(root, lambda: None)
     init = scanner._StorageReader.__init__
     opens, closes, pages = [], [], []
 
@@ -366,7 +454,7 @@ def test_native_listing_matches_stat_across_multiple_pages(tmp_path, monkeypatch
     os.utime(parent, ns=(1700000000000000000, 1700000000123456700))
     root = scanner.storage_root(str(tmp_path))
     monkeypatch.setattr(scanner, "storage_chain", lambda *a: pytest.fail("census rebuilt a chain"))
-    walk = scanner.walk_storage(root, lambda: None)
+    walk, _ = scanner.walk_storage(root, lambda: None)
     assert len(walk) == 2 and walk[1].identity.file_index == parent.stat().st_ino
     assert walk[1].modified == parent.stat().st_mtime_ns
     assert walk[1].direct_bytes == sum(range(180)) and walk[1].direct_files == 180

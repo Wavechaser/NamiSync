@@ -1039,44 +1039,21 @@ Keep the D13 and D14 commits together for delivery.
   After restoring absolute path validation, 177 affected tests and the
   native comparisons passed.
 - **M2-D12 Include Windows and scale the folder census** (complete, 2026-12-31).
-  Drive scans include Windows. The [in-place fold](WORKFLOWS.md#disk-usage)
+  Drive scans include Windows in `8760c366`. The [in-place fold](WORKFLOWS.md#disk-usage)
   and [million-folder ceiling](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
   passed the exact and first-excess cases, cancellation, partial results,
   release and independent diff and workflow reviews. The isolated ordinary
   run passed 12,519 cases with six skips. [Measurements](PERFORMANCE.md#integrated-storage-scan--2026-12-31)
   cover Windows, C:, extreme fan-out, limited listings and repeated sort.
   No cross-task memory limit.
-- **M2-D13 Measure local allocation** (active, accepted 2026-12-31, after D12).
-  Estimate size on disk from the same listing. Count both logical size
-  and size on disk by name so folder rows add up. Use logical size for a
-  nonempty file listed with zero allocation, except for cloud, sparse and
-  compressed files. This can overstate
-  [WOF files](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
-  and needs no query per file.
-  - **Drive correction.** Track file IDs only during a whole-drive scan
-    on a volume that supports hard links. For each volume and file ID,
-    subtract the largest observed size on disk from the sum across its
-    names, after applying the same fallback to each name. Sum those
-    differences to get repeated bytes, then discard the file IDs. Folder
-    scans and focused reads need no such tracking.
-  - **Limits.** Repeated bytes are zero on volumes without hard links.
-    If a required ID is missing or the file tracking limit is exceeded,
-    leave the correction unknown and keep the folder sums.
-  - **Gate.** Check resident, sparse and compressed files, links within one
-    folder and across siblings, missing IDs, the tracking limit and overflow.
-    Conflicting sizes of 4 and 6 KiB for one ID must give 4 KiB repeated
-    in either order.
-  - **Boundary after D12.** Decode both formats in the scanner. One
-    measurement rule feeds both the census and focus. Keep D12's
-    in-place fold and check both byte sums, including a mid-listing
-    failure and drift in either sum. Keep ranking and display together
-    for D14. During a drive walk on a hard-link volume, keep at most
-    1,250,000 distinct IDs, above the [985,747 observed](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
-    This is a count bound, with no memory guarantee. Use the admitted
-    volume and require a nonzero ID for each measured file. Test a
-    duplicate at capacity, first distinct excess, high ID bits and
-    order independence. No per-file probes, retained map or new UI.
-    Verify scanner, workflow and web consumers plus both reviews.
+- **M2-D13 Measure local allocation** (complete, 2026-12-31).
+  The [scanner](SCANNER.md#disk-usage-walk) estimates allocation by
+  name and tracks repeated bytes for hard-link drives under a
+  [distinct ID ceiling](DEFENSE.md#13-stage-6-scalar-and-retention-walls).
+  Both sums survive [aggregation and focus](WORKFLOWS.md#disk-usage).
+  [Native observations](PERFORMANCE.md#integrated-storage-scan--2026-12-31),
+  independent diff and workflow reviews, 92 focused and 12,545 ordinary
+  passes with six skips. Deliver with D14, including the ranking change.
 - **M2-D14 Show what occupies the drive** (active, accepted 2026-12-31, after D13).
   Release with D13 so the chart and table never mix units. Use estimated
   size on disk by name for the folder [icicle](PRESENTATION.md#storage-icicle),
@@ -1101,6 +1078,17 @@ Keep the D13 and D14 commits together for delivery.
     [bridge replies](BRIDGE.md#implemented-command-map), changing listings,
     overflow, unknown or negative remainders and installed navigation from
     Browse and Plan.
+  - **Boundary after D13.** Switch the workflow's heap and omitted group
+    with the web Storage review, bridge validator, comparison panel,
+    icicle and styling. Replace the drive remainder row with accessible
+    drive figures even when the chart is hidden. Keep checked decimal
+    counters and one unit per ranking, partition and share. Verify
+    different orderings, zero and unknown sizes and tooltip values.
+    Exercise the three Storage modules, interactive bridge and Setup
+    probes, installed Browse and task-shell Plan link. Keep the existing
+    refusal, replacement, coverage and shell rules. One commit with
+    matching docs, no release build. Require both reviews, native
+    measurements and the serial ordinary, import and private desktop gates.
 
 ### Segment G — GUI Polish
 

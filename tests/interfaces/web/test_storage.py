@@ -328,8 +328,8 @@ def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
         _finish(registry, run)
         snapshot = service.get_task_storage(run.task_id, run.request_id)
         listing = StorageListing((), (
-            StorageFile("unknown", None, None, False, False),
-            StorageFile("large", 100, 1, True, True),
+            StorageFile("unknown", None, None, None, False, False),
+            StorageFile("large", 100, 100, 1, True, True),
         ), limited=True, omitted_files=23, omitted_bytes=27)
         monkeypatch.setattr(StorageSnapshot, "listing", lambda *_: listing)
         monkeypatch.setattr(StorageSnapshot, "volume", True)
@@ -366,7 +366,7 @@ def test_late_native_listing_cannot_replace_a_timed_out_view(tmp_path, monkeypat
 
         def stalled(*_):
             assert proceed.wait(10)
-            return StorageListing((), (StorageFile("late", 10, 1, False, False),))
+            return StorageListing((), (StorageFile("late", 10, 10, 1, False, False),))
 
         monkeypatch.setattr(storage_review, "Thread", TimedOutRead)
         monkeypatch.setattr(StorageSnapshot, "listing", stalled)

@@ -281,7 +281,24 @@ attributes, even when the file is a reparse point. Directory listings can lag
 closed writes, particularly for hard links
 ([measurements](PERFORMANCE.md#disk-usage-study)). Include and label
 directories named `.synctrash` and files matching the exact generated temp
-grammar. The walk keeps no file population.
+grammar. Keep no file rows in the census.
+
+Use the same listing's logical length and allocation for each file name.
+Keep zero allocation for sparse, compressed, offline and recall files.
+For other nonempty files with zero allocation estimate the logical length.
+This can overstate [WOF files](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
+An unknown field leaves coverage incomplete. Keep the other measurement
+when available. A non-cloud reparse file contributes neither measurement.
+
+Only a whole-drive scan on a volume advertising hard links reads file IDs
+for accounting. The handle check binds every listing to one volume. Keep
+the largest estimate seen for each full ID. On another name, add the
+smaller of that maximum and the new estimate to repeated bytes and
+update the maximum. The result is the sum less the largest observation
+for each ID, independent of order. A missing or zero ID for a measured
+allocation or the [first excess ID](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
+discards the map and leaves repeated bytes unknown. Without hard-link
+support the drive correction is zero. No IDs for files survive the walk.
 
 A [focused listing](WORKFLOWS.md#disk-usage) repeats root admission before
 and after enumeration and applies the same handle checks to the chosen

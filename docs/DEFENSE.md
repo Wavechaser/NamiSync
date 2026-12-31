@@ -178,7 +178,11 @@ The following population and process-live admission walls are active now:
 - Storage admits 1,000,000 directories per scan including root, queued, skipped and unreadable
   entries. The scanner refuses the first excess before append. No partial
   tree is published on refusal. File visits do not accumulate file rows in
-  the snapshot. A focused listing admits up to 32,768 direct entries in
+  the snapshot. On hard-link volumes a whole-drive scan retains at most
+  1,250,000 distinct file IDs for the [drive correction](SCANNER.md#disk-usage-walk).
+  A duplicate at the limit still contributes. Discard tracking on the
+  next distinct ID and keep counting by name. A focused listing admits
+  up to 32,768 direct entries in
   full, counting both live entries and the combination of snapshot children
   with live files. On either excess it keeps the snapshot children and at
   most 4,096 live files. The workflow finishes counting or discards the live

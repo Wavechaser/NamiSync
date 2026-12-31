@@ -191,7 +191,8 @@ than letting execution reinterpret filename spelling.
 
 The [Storage workflow](../namisync/workflows/storage.py) reserves its one
 volume for a [scanner walk](SCANNER.md#disk-usage-walk). Check cancellation
-between entries and during aggregation. Roll direct file counts and bytes
+between entries and during aggregation. Roll direct file counts, logical
+bytes and [estimated allocation by name](SCANNER.md#disk-usage-walk)
 backwards through parent indexes to obtain subtree bytes, file and folder
 counts. Replace parents in the private queue, then publish its frozen
 records as a tuple. Propagate incomplete coverage and any bytes measured
@@ -200,14 +201,15 @@ unknown size, and its readable ancestors report partial sums. Publish only
 after the final cancellation check. Runtime releases the in-memory result
 on task retirement or close. This path uses no ledger, History or recents.
 
-A drive root retains capacity and used space from the caller's total and free counters.
+A drive root retains repeated bytes when known, plus capacity and used
+space from the caller's total and free counters.
 Subtract scanned logical bytes for the remainder. A negative difference
 or unavailable counters leave it unknown. Allocation, compression and
 multiple names for a file can all affect the difference.
 
 Focusing a folder keeps the snapshot child directories and reads only
-direct file rows again, without volume custody. Compare direct file counts
-and bytes and the set of child names to indicate drift. The comparison
+direct file rows again, without volume custody. Compare direct file counts,
+both byte sums and the set of child names to indicate drift. The comparison
 cannot detect all changes, including a same-size file rename. It never
 rewrites the census. The cooperative three-second deadline is checked
 between probes and entries. One native call may outlast the deadline.

@@ -1492,8 +1492,10 @@ def scan(
 # Disk usage consumes listing metadata only. It has no sync ignore policy,
 # per-file identity fallback, sorted file population or persistent records.
 STORAGE_DIRECTORY_LIMIT = 1_000_000
+STORAGE_FILE_ID_LIMIT = 1_250_000
 _STORAGE_TRASH = IgnoreSet(exact_names=frozenset(), exclude_owned_temps=False)
 _CLOUD = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+_KEEP_ZERO_ALLOCATION = _CLOUD | stat_module.FILE_ATTRIBUTE_SPARSE_FILE | stat_module.FILE_ATTRIBUTE_COMPRESSED
 _FILE_SUPPORTS_REPARSE_POINTS = 0x80
 _FILE_ID_EXTD_DIRECTORY_INFO = 19
 _FILE_FULL_DIRECTORY_INFO = 14
@@ -1532,10 +1534,12 @@ class StorageDirectory:
     identity: FileIdentity | None = None
     direct_files: int = 0
     direct_bytes: int = 0
+    direct_allocated: int = 0
     listed: bool = False
     incomplete: bool = False
     skipped: bool = False
     size: int | None = None
+    allocated: int | None = None
     files: int = 0
     folders: int = 0
     unread: bool = False
@@ -1546,6 +1550,7 @@ class StorageEntry:
     name: str
     directory: bool
     size: int | None
+    allocated: int | None
     modified: int | None
     owned: bool
     cloud: bool
@@ -1588,11 +1593,12 @@ def storage_chain(directories: Sequence[StorageDirectory], index: int) -> list[S
     return chain
 
 
-def _check_storage_root(root: StorageRoot, check: Callable[[], None]) -> None:
+def _check_storage_root(root: StorageRoot, check: Callable[[], None]) -> NativeVolumeInfo:
     check()
-    _, current = _admit_storage_root(root.authority)
+    volume, current = _admit_storage_root(root.authority)
     if current != root.identity:
         raise OSError("Root folder changed")
+    return volume
 
 
 class _HandleInfo(ctypes.Structure):
@@ -1608,11 +1614,11 @@ class _HandleInfo(ctypes.Structure):
     ]
 
 
-# NextEntryOffset, LastWriteTime, EndOfFile, FileAttributes, FileNameLength. Skip EaSize.
-_DIRECTORY_PREFIX = struct.Struct("<I20xq8xq8xII4x")
+# NextEntryOffset, LastWriteTime, EndOfFile, AllocationSize, FileAttributes, FileNameLength. Skip EaSize.
+_DIRECTORY_PREFIX = struct.Struct("<I20xq8xqqII4x")
 
 
-def _storage_page(buffer, stable: bool):
+def _storage_page(buffer, stable: bool, file_ids: bool):
     """Decode one FILE_FULL_DIR_INFO or FILE_ID_EXTD_DIR_INFO chain."""
     offset = 0
     header = 88 if stable else _DIRECTORY_PREFIX.size
@@ -1620,17 +1626,17 @@ def _storage_page(buffer, stable: bool):
         start = offset + header
         if start > len(buffer):
             raise StorageEntryError("incomplete")
-        step, ticks, size, attributes, length = _DIRECTORY_PREFIX.unpack_from(buffer, offset)
+        step, ticks, size, allocated, attributes, length = _DIRECTORY_PREFIX.unpack_from(buffer, offset)
         end = start + length
         if not length or length % 2 or end > len(buffer) or (step and (step % 8 or offset + step < end)):
             raise StorageEntryError("incomplete")
         name = buffer[start:end].decode("utf-16-le", "surrogatepass")
         if name not in (".", ".."):
             identifier = None
-            if stable and attributes & FILE_ATTRIBUTE_DIRECTORY:
+            if stable and (file_ids or attributes & FILE_ATTRIBUTE_DIRECTORY):
                 identifier = file_index_128_from_bytes(buffer[start - 16:start])
             modified = (ticks - 116444736000000000) * 100
-            yield name, attributes, size, modified if 0 <= modified <= MAX_SIGNED_64 else None, identifier
+            yield name, attributes, size, allocated, modified if 0 <= modified <= MAX_SIGNED_64 else None, identifier
         if not step:
             return
         offset += step
@@ -1639,10 +1645,11 @@ def _storage_page(buffer, stable: bool):
 class _StorageReader:
     """One format and scratch buffer for this walk or focused listing."""
 
-    def __init__(self, root: StorageRoot, check: Callable[[], None]):
+    def __init__(self, root: StorageRoot, check: Callable[[], None], file_ids: bool = False):
         self.root = root
         self.check = check
         self.serial = root.authority.expected_volume_id.serial
+        self.file_ids = file_ids
         self.info_class = _FILE_ID_EXTD_DIRECTORY_INFO if root.identity else _FILE_FULL_DIRECTORY_INFO
         self.buffer = ctypes.create_string_buffer(65536)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1699,8 +1706,8 @@ class _StorageReader:
                     if error == 18:  # ERROR_NO_MORE_FILES
                         return
                     raise ctypes.WinError(error)
-                for name, attributes, size, modified, identifier in _storage_page(
-                    self.buffer, self.info_class == _FILE_ID_EXTD_DIRECTORY_INFO
+                for name, attributes, size, allocated, modified, identifier in _storage_page(
+                    self.buffer, self.info_class == _FILE_ID_EXTD_DIRECTORY_INFO, self.file_ids
                 ):
                     self.check()
                     directory = bool(attributes & FILE_ATTRIBUTE_DIRECTORY)
@@ -1717,9 +1724,14 @@ class _StorageReader:
                         continue
                     cloud = bool(attributes & _CLOUD)
                     redirected = bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
-                    if directory or size < 0 or (redirected and not cloud):
-                        size = None
-                    yield name, directory, size, modified, cloud, redirected, identifier
+                    if directory or (redirected and not cloud):
+                        size = allocated = None
+                    elif size < 0 or allocated < 0:
+                        size = size if size >= 0 else None
+                        allocated = allocated if allocated >= 0 else None
+                    elif allocated == 0 and not attributes & _KEEP_ZERO_ALLOCATION:
+                        allocated = size
+                    yield name, directory, size, allocated, modified, cloud, redirected, identifier
         finally:
             self.close(handle)
 
@@ -1737,18 +1749,41 @@ def list_storage(root: StorageRoot, chain: list[StorageDirectory],
         for entry in entries:
             if isinstance(entry, StorageEntryError):
                 raise entry
-            name, directory, size, modified, cloud, _, _ = entry
+            name, directory, size, allocated, modified, cloud, _, _ = entry
             owned = (_STORAGE_TRASH.excludes(name, is_directory=True) if directory
                      else owned_temp_run_id(name) is not None)
-            yield StorageEntry(name, directory, size, modified, owned, cloud)
+            yield StorageEntry(name, directory, size, allocated, modified, owned, cloud)
     _check_storage_root(root, check)
     check()
 
 
-def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDirectory]:
+class _DriveLinks:
+    """Sum by name less the largest allocation for each ID on this one volume."""
+
+    def __init__(self):
+        self.largest: dict[int, int] = {}
+        self.repeated = 0
+
+    def add(self, identifier: int | None, allocated: int) -> bool:
+        if not identifier:
+            return False
+        previous = self.largest.get(identifier)
+        if previous is None:
+            if len(self.largest) >= STORAGE_FILE_ID_LIMIT:
+                return False
+            self.largest[identifier] = allocated
+        else:
+            self.largest[identifier] = max(previous, allocated)
+            self.repeated = checked_add_signed_64(self.repeated, min(previous, allocated), "repeated bytes")
+        return True
+
+
+def walk_storage(root: StorageRoot, check: Callable[[], None]) -> tuple[list[StorageDirectory], int | None]:
     """Append folders in breadth-first order. Pending siblings share their parent path."""
-    _check_storage_root(root, check)
-    reader = _StorageReader(root, check)
+    volume = _check_storage_root(root, check)
+    hardlinks = bool(volume.filesystem_flags & FILE_SUPPORTS_HARD_LINKS)
+    links = _DriveLinks() if root.volume and hardlinks else None
+    reader = _StorageReader(root, check, links is not None)
     path = root.authority.logical_root
     directories = [StorageDirectory(None, path, None, False, False, root.identity)]
     parents: deque[str] = deque()
@@ -1759,7 +1794,7 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
             continue
         if index:
             path = os.path.join(parents.popleft(), directory.name)
-        count = size = 0
+        count = size = allocated = 0
         incomplete = False
         try:
             identity = directory.identity
@@ -1772,11 +1807,17 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
                     if isinstance(entry, StorageEntryError):
                         incomplete = True
                         continue
-                    name, folder, length, modified, cloud, redirected, identifier = entry
+                    name, folder, length, allocation, modified, cloud, redirected, identifier = entry
                     if not folder:
                         count += 1
-                        incomplete |= length is None
+                        incomplete |= length is None or allocation is None
                         size = checked_add_signed_64(size, length or 0, "storage bytes")
+                        if allocation is None:
+                            continue
+                        allocated = checked_add_signed_64(allocated, allocation, "storage allocation")
+                        if links is not None and not links.add(identifier, allocation):
+                            links = None
+                            reader.file_ids = False
                         continue
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
@@ -1797,8 +1838,11 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
             listed = False
         else:
             listed = True
-        directories[index] = replace(directory, listed=listed, incomplete=incomplete,
-                                     direct_files=count, direct_bytes=size, files=count, size=size,
-                                     unread=incomplete)
+        directories[index] = replace(
+            directory, listed=listed, incomplete=incomplete, unread=incomplete,
+            direct_files=count, direct_bytes=size, direct_allocated=allocated,
+            files=count, size=size, allocated=allocated,
+        )
     _check_storage_root(root, check)
-    return directories
+    repeated = 0 if root.volume and not hardlinks else None
+    return directories, links.repeated if links is not None else repeated

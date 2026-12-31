@@ -47,6 +47,7 @@ def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
     assert disk_scheduling.read_disk_scheduling_keys(prepared.checkpoint) == {("disk", 32)}
     snapshot = _scan(runtime, tmp_path)
     assert not snapshot.volume and snapshot.used is None and not snapshot.unread
+    assert snapshot.repeated_bytes is None
     root, child = snapshot.folders
     assert isinstance(snapshot.folders, tuple)
     with pytest.raises(FrozenInstanceError):
@@ -120,6 +121,7 @@ def test_unreadable_child_rolls_up_coverage_and_keeps_partial_bytes(runtime, tmp
     snapshot = _scan(runtime, tmp_path)
     assert snapshot.unread and all(folder.unread for folder in snapshot.folders)
     assert [folder.size for folder in snapshot.folders] == [3, 3, None]
+    assert snapshot.folders[2].allocated is None
     assert snapshot.listing(2).error == "unavailable"
 
 
@@ -132,7 +134,9 @@ def test_failed_listing_passes_measured_files_and_queued_children_to_ancestors(r
     entries = scanner._StorageReader.entries
 
     def listing(self, path, identity):
-        yield from entries(self, path, identity)
+        for entry in entries(self, path, identity):
+            name, directory, size, allocation, *metadata = entry
+            yield name, directory, size, allocation if directory else 4096, *metadata
         if path == str(parent):
             raise PermissionError
 
@@ -140,6 +144,8 @@ def test_failed_listing_passes_measured_files_and_queued_children_to_ancestors(r
     snapshot = _scan(runtime, tmp_path)
     root, failed, listed = snapshot.folders
     assert (root.size, root.files, root.folders) == (7, 2, 2)
+    assert (root.allocated, failed.allocated, listed.allocated) == (8192, None, 4096)
+    assert failed.direct_allocated == 4096
     assert root.unread and not root.incomplete
     assert failed.unread and failed.incomplete and not failed.skipped
     assert failed.size is None and failed.direct_bytes == 3
@@ -212,7 +218,7 @@ def test_cancellation_during_fold_leaves_no_snapshot(runtime, tmp_path, monkeypa
     monkeypatch.setattr(storage, "walk_storage", lambda *_: census)
 
     def cancel():
-        if census[0].folders == 1:
+        if census[0][0].folders == 1:
             raise Canceled
 
     with pytest.raises(Canceled):
@@ -221,15 +227,18 @@ def test_cancellation_during_fold_leaves_no_snapshot(runtime, tmp_path, monkeypa
         runtime.get_storage("read")
 
 
-def test_fold_overflow_refuses_publication(runtime, tmp_path, monkeypatch):
+@pytest.mark.parametrize("fold", [False, True])
+@pytest.mark.parametrize("sizes", [(storage.MAX_SIGNED_64, 1), (1, storage.MAX_SIGNED_64)])
+def test_size_overflow_refuses_publication(runtime, tmp_path, monkeypatch, fold, sizes):
     prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
 
     def entries(self, path, identity):
         if path == str(tmp_path):
-            yield "large", False, storage.MAX_SIGNED_64, 0, False, False, None
-            yield "sub", True, None, 0, False, False, None
-        else:
-            yield "extra", False, 1, 0, False, False, None
+            yield "large", False, *sizes, 0, False, False, None
+            if fold:
+                yield "sub", True, None, None, 0, False, False, None
+                return
+        yield "extra", False, 1, 1, 0, False, False, None
 
     monkeypatch.setattr(scanner._StorageReader, "entries", entries)
     result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
@@ -238,14 +247,32 @@ def test_fold_overflow_refuses_publication(runtime, tmp_path, monkeypatch):
         runtime.get_storage("read")
 
 
+@pytest.mark.parametrize("sizes", [(10, 2), (1, 20)])
+def test_focused_read_checks_each_sum_for_drift_and_overflow(runtime, tmp_path, monkeypatch, sizes):
+    def entries(self, path, identity):
+        yield "first", False, *first, 1, False, False, None
+        yield "second", False, 1, 1, 1, False, False, None
+
+    monkeypatch.setattr(scanner._StorageReader, "entries", entries)
+    first = (1, 2)
+    snapshot = _scan(runtime, tmp_path)
+    assert not snapshot.listing(0).changed
+    first = sizes
+    live = snapshot.listing(0)
+    assert live.changed and (live.files[0].size, live.files[0].allocated) == sizes
+    first = (storage.MAX_SIGNED_64, 2) if sizes[0] == 10 else (1, storage.MAX_SIGNED_64)
+    assert snapshot.listing(0) == storage.StorageListing((), error="incomplete")
+    assert (snapshot.folders[0].size, snapshot.folders[0].allocated) == (2, 3)
+
+
 def test_first_excess_refuses_publication_before_any_child_read(runtime, tmp_path, monkeypatch):
     prepared = runtime.prepare_storage(StorageRequest("read", str(tmp_path)))
 
     def entries(self, path, identity):
         assert path == str(tmp_path)
-        yield "queued", True, None, 0, False, False, None
+        yield "queued", True, None, None, 0, False, False, None
         for i in range(999_999):
-            yield str(i), True, None, 0, False, True, None
+            yield str(i), True, None, None, 0, False, True, None
         pytest.fail("read on past first excess")
 
     monkeypatch.setattr(scanner._StorageReader, "entries", entries)
@@ -274,6 +301,30 @@ def test_volume_summary_includes_windows(runtime, tmp_path, monkeypatch, used, r
     assert not snapshot.listing(0).changed
 
 
+def test_drive_correction_spans_sibling_folders_without_changing_by_name_totals(runtime, tmp_path, monkeypatch):
+    left, right = tmp_path / "left", tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+    original = left / "original"
+    original.write_bytes(b"a" * 8192)
+    (left / "alias").hardlink_to(original)
+    (right / "alias").hardlink_to(original)
+    (right / "other").write_bytes(b"a" * 8192)
+    monkeypatch.setattr(scanner.StorageRoot, "volume", True)
+    monkeypatch.setattr(storage, "drive_info", lambda path: SimpleNamespace(total=None, free=None))
+    snapshot = _scan(runtime, tmp_path)
+    root = snapshot.folders[0]
+    assert root.size == 4 * 8192 and root.direct_allocated == 0
+    by_name = []
+    for i, folder in enumerate(snapshot.folders[1:], 1):
+        listing = snapshot.listing(i)
+        assert not listing.changed and not listing.error
+        assert folder.allocated == folder.direct_allocated == sum(file.allocated for file in listing.files)
+        by_name.extend(file.allocated for file in listing.files if file.name != "other")
+    assert root.allocated == sum(folder.allocated for folder in snapshot.folders[1:])
+    assert len(by_name) == 3 and snapshot.repeated_bytes == sum(by_name) - max(by_name) > 0
+
+
 def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp_path, monkeypatch):
     (tmp_path / "sub").mkdir()
     snapshot = _scan(runtime, tmp_path)
@@ -281,10 +332,10 @@ def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp
 
     def entries(root, chain, check):
         for i in range(32_767, 0, -1):
-            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, 1, False, False)
-        yield scanner.StorageEntry("sub", True, None, 1, False, False)
+            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, i % 4, 1, False, False)
+        yield scanner.StorageEntry("sub", True, None, None, 1, False, False)
         if extra:
-            yield scanner.StorageEntry("largest", False, 9, 1, False, False)
+            yield scanner.StorageEntry("largest", False, 9, 9, 1, False, False)
 
     monkeypatch.setattr(storage, "list_storage", entries)
     extra = False
@@ -306,7 +357,7 @@ def test_incomplete_listing_discards_survivors_and_omitted_totals(runtime, tmp_p
 
     def entries(root, chain, check):
         for i in range(4):
-            yield scanner.StorageEntry(str(i), False, i, 1, False, False)
+            yield scanner.StorageEntry(str(i), False, i, i, 1, False, False)
         if failure == "timeout":
             monkeypatch.setattr(storage, "monotonic", lambda: float("inf"))
         elif failure == "unavailable":

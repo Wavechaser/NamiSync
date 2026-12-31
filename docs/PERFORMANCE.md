@@ -663,6 +663,17 @@ The wide scan, first table and second sort took 11.62, 3.06 and
 Diagnostic SHA-256 prefixes `296813287E75FD93` (scan and review),
 `2ADFAFF3E821435E` (listing handles) and `26DEB1A414FD3865` (retention).
 
+**Allocation check.** On F: compare the listing with independent
+`FileStandardInfo` observations. A one-byte file reported 8 bytes.
+A compressed 1 MiB file and a sparse 64 MiB file with only the first
+64 KiB allocated each reported 65,536. Give one ordinary 65,535-byte
+file three names across two folders. All six rows matched, totaling
+68,354,046 logical and 327,688 allocated bytes. Simulating drive
+classification on that tree gave 131,072 repeated bytes. The exFAT card
+reported 74,973,184 allocated bytes with zero repeated. The files and
+the folder names were stable for these checks. The scanner used listing
+metadata alone.
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:

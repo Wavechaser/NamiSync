@@ -54,6 +54,7 @@ class StorageCheckpoint:
 class StorageFile:
     name: str
     size: int | None
+    allocated: int | None
     modified: int | None
     owned: bool
     cloud: bool
@@ -82,6 +83,7 @@ class StorageSnapshot:
     folders: tuple[StorageFolder, ...]
     used: int | None
     capacity: int | None = None
+    repeated_bytes: int | None = None
 
     @property
     def unread(self) -> bool:
@@ -119,7 +121,7 @@ class StorageSnapshot:
         children = self._children(index)
         missing = {self.folders[i].name for i in children}
         files: list[StorageFile] = []
-        count = size = unknown = 0
+        count = size = allocated = unknown = 0
         changed = limited = False
         try:
             for position, entry in enumerate(list_storage(self.root, chain, check), 1):
@@ -129,6 +131,7 @@ class StorageSnapshot:
                 else:
                     count += 1
                     size = checked_add_signed_64(size, entry.size or 0, "live file bytes")
+                    allocated = checked_add_signed_64(allocated, entry.allocated or 0, "live file allocation")
                     unknown += entry.size is None
                 if not limited and max(position, count + len(children)) > _FULL_LISTING:
                     limited = True
@@ -137,7 +140,7 @@ class StorageSnapshot:
                     heapq.heapify(files)
                 if entry.directory:
                     continue
-                file = StorageFile(entry.name, entry.size, entry.modified, entry.owned, entry.cloud)
+                file = StorageFile(entry.name, entry.size, entry.allocated, entry.modified, entry.owned, entry.cloud)
                 if not limited:
                     files.append(file)
                 elif len(files) < _LARGEST_FILES:
@@ -153,7 +156,9 @@ class StorageSnapshot:
             return StorageListing(children, error="incomplete")
         except (OSError, ValueError):
             return StorageListing(children, error="unavailable")
-        changed |= bool(missing) or (count, size) != (folder.direct_files, folder.direct_bytes)
+        changed |= bool(missing) or (count, size, allocated) != (
+            folder.direct_files, folder.direct_bytes, folder.direct_allocated,
+        )
         omitted = size - sum(file.size or 0 for file in files)
         if unknown > sum(file.size is None for file in files):
             omitted = None
@@ -170,13 +175,14 @@ def _fold(directories: list[StorageFolder], check: Callable[[], None]) -> tuple[
             directories[folder.parent] = replace(
                 parent,
                 size=checked_add_signed_64(parent.size or 0, folder.size or 0, "folder bytes"),
+                allocated=checked_add_signed_64(parent.allocated or 0, folder.allocated or 0, "folder allocation"),
                 files=parent.files + folder.files,
                 folders=parent.folders + 1 + folder.folders,
                 unread=parent.unread or folder.unread,
             )
         # Even a failed listing may have contributed files and queued children.
         if not folder.listed and folder.size is not None:
-            directories[i] = replace(folder, size=None)
+            directories[i] = replace(folder, size=None, allocated=None)
     return tuple(directories)
 
 
@@ -187,8 +193,8 @@ def _snapshot(root: StorageRoot, check: Callable[[], None]) -> StorageSnapshot:
         if info.total is not None and info.free is not None and 0 <= info.total - info.free <= MAX_SIGNED_64:
             used = info.total - info.free
             capacity = info.total
-    folders = _fold(walk_storage(root, check), check)
-    return StorageSnapshot(root, folders, used, capacity)
+    directories, repeated = walk_storage(root, check)
+    return StorageSnapshot(root, _fold(directories, check), used, capacity, repeated)
 
 
 class StorageInvocation:
