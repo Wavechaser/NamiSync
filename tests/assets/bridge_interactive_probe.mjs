@@ -754,7 +754,7 @@ for (const invalid of [
   await assert.rejects(bridge.startStorage(taskId, previous, "C:\\Photos"), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1);
   const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", logical:"7", unread:false};
-  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart:[neutral], trash_node_id:null,
+  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart_root:null, chart:[neutral], trash_node_id:null,
     size:"9007199254740994", logical:"7", scanned:null, files:1, folders:0, used:null, capacity:null,
     volume:false, changed:false, listing_error:null, limited:false, unread:false};
   const drive = {...view, volume:true, scanned:"9007199254740993", used:view.size, capacity:"18446744073709551615"};
@@ -765,9 +765,13 @@ for (const invalid of [
   const tail = {...neutral, offset:parent.size, size:"1"};
   const child = {...parent, node_id:"node-" + "2".repeat(32), name:"old", depth:1, parent_id:parent.node_id};
   const nested = {...view, chart:[parent, tail, child], folders:2, total:2, unread:true, trash_node_id:parent.node_id};
+  const chartRoot = {size:view.size, logical:view.logical, unread:true, volume:true,
+    used:drive.used, capacity:drive.capacity, scanned:drive.scanned};
+  const focused = {...nested, chart_root:chartRoot, size:child.size, trash_node_id:null,
+    crumbs:[parent, child].map(({name, node_id}) => ({name, node_id}))};
   const failures = ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"].map(listing_error =>
     ({...view, listing_error, total:0}));
-  for (const valid of [nested, drive, {...drive, scanned:null}, {...drive, used:"0"},
+  for (const valid of [nested, focused, {...focused, crumbs:focused.crumbs.slice(0, 1)}, drive, {...drive, scanned:null}, {...drive, used:"0"},
     {...drive, used:null, capacity:null}, ...failures, {...view, size:"0", chart:[]}, {...view, size:null, logical:null, chart:[]}]) {
     testWindow.queueResults("update_storage_view", valid);
     assert.deepEqual(await update(), valid);
@@ -782,6 +786,11 @@ for (const invalid of [
     {...view, listing_error:"other"}, {...view, listing_error:false}, {...failures[0], changed:true},
     {...view, limited:true}, {...view, chart:[]}, {...view, size:null}, {...view, trash_node_id:"../root"},
     {...nested, crumbs:[{name:"sub", node_id:child.node_id}]}, {...nested, chart:[parent]},
+    {...focused, chart_root:null}, {...focused, chart_root:{...chartRoot, capacity:"1"}},
+    {...focused, crumbs:[]}, {...focused, crumbs:focused.crumbs.slice(1)},
+    {...focused, crumbs:[{name:"sub", node_id:"node-" + "3".repeat(32)}, ...focused.crumbs]},
+    {...focused, size:view.size}, {...focused, logical:"6"}, {...focused, unread:false},
+    {...focused, chart:[parent, tail, {...child, name:"different"}]},
     {...nested, chart:[parent, {...tail, offset:"9007199254740992"}]},
     {...nested, chart:[parent, {...tail, size:"2"}]}, {...view, chart:[{...neutral, name:"folder"}]},
     {...view, size:"257", chart:oversized},

@@ -20,14 +20,19 @@ export function logicalSize(value) {
 
 function layout(view, path) {
   const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1);
-  const total = BigInt(view.size ?? 0);
-  const depth = view.volume ? 1 : 0;
-  const items = [{kind:"root", name, depth, size:total, logical:view.logical, offset:0n, total, unread:view.unread}];
+  const branch = [{name, node_id:null}, ...view.crumbs].slice(-3);
+  const root = view.chart_root ?? view;
+  const total = BigInt(root.size ?? 0);
+  // A branch outside the chart's density limits still gets parent links.
+  const items = view.chart_root ? [] : branch.slice(0, -1).map((folder, depth) => ({...folder, kind:"ancestor", depth}));
+  const depth = root.volume ? 1 : items.length;
+  items.push({kind:"root", ...(view.chart_root ? branch[0] : branch.at(-1)), depth,
+    size:root.size, logical:root.logical, offset:0n, total, unread:root.unread});
   for (const item of view.chart) {
     items.push({...item, kind:item.node_id ? "folder" : "other", depth:item.depth + depth + 1, total});
   }
-  if (view.volume) {
-    const {capacity, used, scanned, other, free} = driveBreakdown(view);
+  if (root.volume) {
+    const {capacity, used, scanned, other, free} = driveBreakdown(root);
     function segment(kind, name, offset, size) {
       if (size) items.push({kind, name, depth:0, offset, size, total:capacity});
     }
@@ -49,7 +54,6 @@ function block(item, levels) {
   const group = svg("g");
   group.dataset.depth = String(item.depth);
   group.dataset.kind = item.kind;
-  if (item.node_id) group.dataset.nodeId = item.node_id;
   const rect = svg("rect");
   const label = svg("foreignObject");
   const share = item.total ? 100 * Number(item.size) / Number(item.total) : 100;
@@ -63,19 +67,22 @@ function block(item, levels) {
   const name = element("span");
   renderFilesystemText(name, item.name ?? "Other");
   const unscaled = item.kind === "unknown";
-  const size = unscaled ? "Unscaled" : formatByteCount(item.size);
-  body.append(name, element("span", "", size.replaceAll(".00 ", " ")));
+  const size = unscaled ? "Unscaled" : item.kind === "ancestor" ? "Parent folder"
+    : item.size === null ? "Unknown" : formatByteCount(item.size);
+  body.append(name);
+  if (item.kind !== "ancestor") body.append(element("span", "", size.replaceAll(".00 ", " ")));
   label.append(body);
   let info = size;
-  if (item.kind !== "root" && !unscaled) {
+  if (item.kind !== "root" && item.total) {
     const percent = share < 0.1 ? "<0.1" : share >= 99.95 && BigInt(item.size) !== item.total ? ">99.9" : Number(share.toFixed(1));
     info += " · " + percent + "%";
   }
   if (item.unread) info += " · Partial";
   const title = svg("title");
-  const bytes = unscaled ? "Capacity unknown" : item.size + (BigInt(item.size) === 1n ? " byte" : " bytes");
+  const bytes = unscaled ? " · Capacity unknown" : item.size == null ? ""
+    : " · " + item.size + (BigInt(item.size) === 1n ? " byte" : " bytes");
   const logical = item.logical === undefined ? "" : " · " + logicalSize(item.logical);
-  renderFilesystemText(title, (item.name ?? "Files and other folders") + " · " + info + " · " + bytes + logical);
+  renderFilesystemText(title, (item.name ?? "Files and other folders") + " · " + info + bytes + logical);
   group.append(title);
   if (!unscaled) group.append(rect);
   group.append(label);
@@ -99,6 +106,7 @@ export function createStorageChart(rows, navigate) {
   let active = null;
   let hovered = null;
   let highlighted = null;
+  let rowParent = null;
   let hint;
 
   function highlight() {
@@ -106,7 +114,7 @@ export function createStorageChart(rows, navigate) {
     const path = [];
     for (let node = current; node; node = folders.get(node.item.parent_id)) path.unshift(node);
     for (const node of blocks) node.group.classList.toggle("on-path", path.includes(node));
-    const id = path[0]?.item.node_id;
+    const id = path.find(node => node.item.parent_id === rowParent)?.item.node_id;
     if (highlighted !== id) {
       highlighted = id;
       for (const row of rows.querySelectorAll(".nami-tree-row")) {
@@ -128,17 +136,22 @@ export function createStorageChart(rows, navigate) {
     active = selection?.nodeId;
     hovered = highlighted = null;
     blocks = [];
-    if (view.size === null && !view.volume) return;
+    const open = view.crumbs.at(-1)?.node_id ?? null;
+    rowParent = view.chart_root ? open : null;
     const items = layout(view, path);
     const levels = Math.max(...items.map(item => item.depth)) + 1;
     blocks = items.map(item => block(item, levels));
-    hint = view.volume ? "Drive and folder sizes use separate scales."
+    hint = (view.chart_root ?? view).volume ? "Drive and folder sizes use separate scales."
       : items.some(item => item.node_id) ? "Select a folder to open it." : "Folder size";
     for (const node of blocks) {
       const {group, item} = node;
-      if (item.node_id) {
-        folders.set(item.node_id, node);
-        group.addEventListener("click", () => navigate(item.node_id));
+      if (item.kind === "folder") folders.set(item.node_id, node);
+      if (item.kind === "root" || item.kind === "ancestor" || item.kind === "folder") {
+        if (item.node_id === open) group.classList.add("is-current");
+        else {
+          group.dataset.nodeId = item.node_id ?? "";
+          group.addEventListener("click", () => navigate(item.node_id));
+        }
       }
       group.addEventListener("pointerenter", () => { hovered = node; highlight(); });
       group.addEventListener("pointerleave", () => { hovered = null; highlight(); });

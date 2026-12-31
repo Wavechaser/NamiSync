@@ -965,9 +965,24 @@ function storageFolder(item) {
     && ![".", ".."].includes(item.name);
 }
 
-function storageChart(chart, size) {
+function storageTotals(value) {
+  return typeof value.volume === "boolean" && typeof value.unread === "boolean"
+    && storageBytes(value.size) && storageBytes(value.logical) && (value.size === null) === (value.logical === null)
+    && (value.scanned === null || value.volume && value.size !== null && isScalar64(value.scanned)
+      && BigInt(value.scanned) <= BigInt(value.size))
+    && storageBytes(value.used)
+    && (value.used === null ? value.capacity === null : value.volume
+      && driveCounter(value.capacity) && value.capacity !== "0" && BigInt(value.used) <= BigInt(value.capacity));
+}
+
+function storageChart(view) {
+  const {chart, crumbs, chart_root:root} = view;
   // Limit the DOM to one window's worth. StorageReview picks the density.
   if (!Array.isArray(chart) || chart.length > 256) return false;
+  if (root !== null && (!isExactObject(root, ["size", "logical", "volume", "scanned", "used", "capacity", "unread"])
+      || !storageTotals(root) || !crumbs.length || root.volume && crumbs.length > 2
+      || root.size === null || root.size === "0")) return false;
+  const size = (root ?? view).size;
   if (size === null || size === "0") return chart.length === 0;
   const parents = new Map([[null, {depth:-1, start:0n, next:0n, end:BigInt(size)}]]);
   for (const block of chart) {
@@ -983,9 +998,19 @@ function storageChart(chart, size) {
       if (block.name !== null || end !== parent.end || (block.depth && parent.next === parent.start)) return false;
     } else {
       if (!storageFolder(block) || parents.has(block.node_id)) return false;
-      parents.set(block.node_id, {depth:block.depth, start:parent.next, next:parent.next, end});
+      parents.set(block.node_id, {block, depth:block.depth, start:parent.next, next:parent.next, end});
     }
     parent.next = end;
+  }
+  if (root) {
+    let parent = null;
+    for (const crumb of crumbs.slice(-2)) {
+      const block = parents.get(crumb.node_id)?.block;
+      if (!block || block.name !== crumb.name || block.parent_id !== parent) return false;
+      parent = crumb.node_id;
+    }
+    const focus = parents.get(parent).block;
+    if (focus.size !== view.size || focus.logical !== view.logical || focus.unread !== view.unread) return false;
   }
   return chart.length > 0 && [...parents.values()].every(p => p.next === p.start || p.next === p.end);
 }
@@ -993,24 +1018,18 @@ function storageChart(chart, size) {
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
     "folders", "size", "logical", "volume", "scanned", "used", "capacity", "changed", "listing_error", "limited",
-    "unread", "chart", "trash_node_id"])
+    "unread", "chart_root", "chart", "trash_node_id"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
-    && [value.volume, value.changed, value.limited, value.unread].every(v => typeof v === "boolean")
+    && [value.changed, value.limited].every(v => typeof v === "boolean")
     && (value.listing_error === null || !value.changed && !value.limited
       && isOneOf(value.listing_error, ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"]))
-    && storageBytes(value.size) && storageBytes(value.logical) && (value.size === null) === (value.logical === null)
-    && (!value.volume || !value.crumbs?.length)
-    && (value.scanned === null || value.volume && value.size !== null && isScalar64(value.scanned)
-      && BigInt(value.scanned) <= BigInt(value.size))
-    && storageBytes(value.used)
-    && (value.used === null ? value.capacity === null : value.volume
-      && driveCounter(value.capacity) && value.capacity !== "0" && BigInt(value.used) <= BigInt(value.capacity))
+    && storageTotals(value) && (!value.volume || !value.crumbs?.length)
     && storageSort(value.sort_column, value.sort_direction)
     && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
     && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
       && storageFolder(item))
     && (value.trash_node_id === null || !value.crumbs.length && isNodeId(value.trash_node_id))
-    && storageChart(value.chart, value.size);
+    && storageChart(value);
 }
 
 export function openStorageView(taskId) {

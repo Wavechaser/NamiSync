@@ -186,17 +186,20 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert 0 < icicle["gap"] < 25, icicle
     assert "nested" in report["keyboard"]["path"]
     assert "Studio" in icicle["root"] and icicle["accent"], icicle
+    assert icicle["stepped"] and icicle["wider"] and chart["sameEdge"] and chart["opacity"] > icicle["opacity"]
     assert chart["fits"] and chart["hidden"] == "true" and chart["depths"] == 5, chart
     assert chart["path"] == 4 and "Projects" in chart["match"], chart
     assert "Day 01" in report["deep"]["path"] and "sample.dat" in report["deep"]["first"]
+    assert report["deep"]["root"] == "Film" and report["deep"]["depth"] == "2"
     assert ".synctrash" in report["trash"]["path"]
+    assert report["trash"]["ancestor"] == "Studio" and report["trash"]["current"] == ".synctrash"
     assert "Contents" in report["full"]["columns"]
     for size in ("default", "minimum"):
         result = report[size]
-        assert result["fits"] and result["width"] > 0, result
+        assert result["fits"] and not result["bars"] and result["nameWidth"] > result["sizeWidth"] > 0, result
         assert result["columns"][:3] == ["Name", "Size", "Modified"], result
         assert result["disclosure"] and "2 files, 1 folder" in result["totals"], result
-        assert "320.00 KiB" in result["totals"] and int(result["share"]) == 80, result
+        assert "320.00 KiB" in result["totals"] and result["share"] == "80% of scanned folder", result
         assert "262143 bytes" in result["tooltip"], result
         folder_row, file_row = result["rows"]
         assert "nested" in folder_row and "256.00 KiB" in folder_row

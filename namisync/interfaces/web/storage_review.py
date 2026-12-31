@@ -51,12 +51,12 @@ def _number(value):
     return None if value is None else str(value)
 
 
-def _chart(folders, focus):
-    total = folders[focus].allocated
+def _chart(folders, root):
+    total = folders[root].allocated
     if not total:
         return []
     blocks = []
-    parents = {focus: 0}
+    parents = {root: 0}
     for depth in range(CHART_LEVELS):
         # At most 50 disjoint subtrees can meet the 2% threshold. Keep no
         # second index of the census and break cross-parent ties by position.
@@ -78,7 +78,7 @@ def _chart(folders, focus):
         for p, start in parents.items():
             if depth and not children[p]:
                 continue
-            parent_id = None if p == focus else _id(p)
+            parent_id = None if p == root else _id(p)
             offset = start
             logical = folders[p].size
             for i in children[p]:
@@ -173,10 +173,32 @@ class StorageReview:
             rows.append(_Row(start + len(listing.files), "omitted", "Other files",
                              listing.omitted_bytes, listing.omitted_logical, files=listing.omitted_files))
         if index != self.focus:
-            self.chart = _chart(snapshot.folders, index)
+            self.chart_root, self.chart = self._layout(index)
         self.trash_node_id = trash
         self.focus, self.listing, self.rows = index, listing, rows
         self.column, self.direction = column, direction
+
+    def _layout(self, focus):
+        folders = self.snapshot.folders
+        parent = folders[focus].parent
+        if parent is not None and folders[focus].allocated:
+            root = folders[parent].parent if parent else 0
+            chart = _chart(folders, root)
+            # Zoom in only if the level limits would hide the open folder.
+            node_id = _id(focus)
+            if any(block["node_id"] == node_id for block in chart):
+                return self._totals(root), chart
+        return None, _chart(folders, focus)
+
+    def _totals(self, index):
+        folder = self.snapshot.folders[index]
+        volume = index == 0 and self.snapshot.volume
+        return {
+            "size": _number(folder.allocated), "logical": _number(folder.size), "unread": folder.unread,
+            "volume": volume, "scanned": _number(self.snapshot.scanned) if volume else None,
+            "capacity": _number(self.snapshot.capacity) if volume else None,
+            "used": _number(self.snapshot.used) if volume else None,
+        }
 
     def shell_paths(self, node_id):
         index = int(node_id[5:], 16)
@@ -201,16 +223,12 @@ class StorageReview:
             crumbs.append({"node_id": _id(i), "name": d.name})
             i = d.parent
         folder = self.snapshot.folders[self.focus]
-        volume = self.focus == 0 and self.snapshot.volume
         return {
             "view_revision": self.revision, "sort_column": self.column, "sort_direction": self.direction,
             "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
-            "folders": folder.folders, "size": _number(folder.allocated), "logical": _number(folder.size),
-            "volume": volume, "scanned": _number(self.snapshot.scanned) if volume else None,
-            "capacity": _number(self.snapshot.capacity) if volume else None,
-            "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
-            "limited": self.listing.limited, "listing_error": self.listing.error, "unread": folder.unread,
-            "chart": self.chart, "trash_node_id": self.trash_node_id,
+            "folders": folder.folders, **self._totals(self.focus), "changed": self.listing.changed,
+            "limited": self.listing.limited, "listing_error": self.listing.error,
+            "chart_root": self.chart_root, "chart": self.chart, "trash_node_id": self.trash_node_id,
         }
 
     def update(self, *, expected_revision, sort_column, sort_direction, focus_node_id):

@@ -427,6 +427,12 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Storage navigation and sizing (2026-12-31)
+
+The Storage table gives more room to names and the chart by dropping
+row meters. The chart keeps two levels of parent folders where available
+and uses the theme's accent with opacity for depth and focus.
+
 #### Database file cards (2026-12-31)
 
 Ledger and History show their last check, main file modification time,

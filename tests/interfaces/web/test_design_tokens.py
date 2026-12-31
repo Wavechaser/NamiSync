@@ -733,15 +733,18 @@ def test_sh_g_11_fluent_table_matches_pinned_source_transcription() -> None:
 
 
 def test_storage_uses_the_control_accent_with_readable_labels() -> None:
+    css = APP_LAYOUT.read_text(encoding="utf-8")
+    opacities = re.findall(r'^\.nami-icicle \[data-node-id\](?:\[data-depth="\d+"\])? rect { fill-opacity: ([\d.]+); }', css, re.M)
+    assert opacities
+    alpha = f"{round(min(map(float, opacities)) * 255):02X}"
     light, dark, automatic_dark = _theme_variables(TOKENS.read_text(encoding="utf-8"))
     for theme in (light, dark, automatic_dark):
         expected = SystemAppearance(theme is not light, False, "#0078D4", 26100)
         assert _resolve("--color-accent-fill", theme) == expected.accent_fill
-        # The strongest tint is the hovered branch at 36% opacity.
+        # The deepest resting block has the weakest fill behind button text.
         background = _resolve("--color-card-background-solid", theme)
-        for fill in (expected.accent_fill, "#000000", "#FFFFFF"):
-            assert _contrast(_resolve("--color-neutral-foreground", theme),
-                             _composite_over(fill + "5C", background)) >= 4.5
+        assert _contrast(expected.accent_fill_foreground,
+                         _composite_over(expected.accent_fill + alpha, background)) >= 4.5
 
 
 def test_sh_g_11_channel_semantic_aliases_are_complete_and_disjoint() -> None:

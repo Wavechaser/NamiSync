@@ -1465,7 +1465,12 @@ opened. Only non-skipped snapshot folders can be navigation targets.
 In the Storage summary, `trash_node_id` identifies a direct, non-skipped
 `.synctrash` folder at the scan root, otherwise null. Each block of `chart` carries `node_id`, `parent_id`,
 `name`, zero-based `depth`, `offset`, `size`, `logical` and Boolean `unread`.
-The focus is the null parent. A neutral remainder has null id and name.
+The chart root is the null parent. A neutral remainder has null id and name.
+When `chart_root` is null the open folder supplies the scale. Otherwise
+`chart_root` contains exactly `size,logical,unread,volume,scanned,used,capacity`
+for the ancestor up two levels or the scan root if nearer. The same byte
+and drive rules apply. The last one or two breadcrumbs must match the
+branch from there to the open folder, including the open folder's totals.
 Offsets from the top of the whole chart and positive sizes are decimal
 byte strings. The browser checks unique ids, parentage, depth and exact
 partitions using integer bytes before converting to screen coordinates.

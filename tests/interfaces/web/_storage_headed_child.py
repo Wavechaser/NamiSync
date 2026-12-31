@@ -27,17 +27,24 @@ _STEPS = (
       const gap = chart.getBoundingClientRect().top - find(".nami-storage .nami-plan-review__plan").getBoundingClientRect().bottom;
       const root = chart.querySelector("g");
       const fill = g => getComputedStyle(g.querySelector("rect")).fill;
-      return {linked, compact, labels, gap, root:root.textContent,
+      const opacity = g => Number(getComputedStyle(g.querySelector("rect")).fillOpacity);
+      return {linked, compact, labels, gap, root:root.textContent, opacity:opacity(day()),
+        stepped:opacity(root) > opacity(small) && opacity(small) > opacity(day()),
+        wider:chart.clientWidth > chart.parentElement.clientWidth * 0.4,
         accent:fill(root) === fill(day()) && fill(day()) !== fill(chart.querySelector('[data-kind="other"]'))};
     """, "storage-chart"),
     ("chart", """
       const chart = find(".nami-icicle");
       const leaf = day();
+      const style = getComputedStyle(leaf.querySelector("rect"));
+      const before = [style.stroke, style.strokeWidth];
       leaf.dispatchEvent(new PointerEvent("pointerenter"));
+      await until(() => Number(style.fillOpacity) === 1);
       const rect = chart.getBoundingClientRect();
       const table = find(".nami-storage .nami-plan-review__table-card").getBoundingClientRect();
       return {fits:rect.width > 0 && rect.right < table.left && table.right <= innerWidth && rect.bottom <= innerHeight,
         hidden:chart.ariaHidden, path:chart.querySelectorAll(".on-path").length,
+        opacity:Number(style.fillOpacity), sameEdge:style.stroke === before[0] && style.strokeWidth === before[1],
         depths:new Set([...chart.querySelectorAll("g")].map(el => el.dataset.depth)).size,
         match:find(".nami-storage__match")?.textContent};
     """, "storage-hover"),
@@ -47,7 +54,9 @@ _STEPS = (
     """, None),
     ("deep", """
       await until(() => rows().length === 1 && !control("Rescan").disabled);
-      return {path:find(".nami-storage .nami-comparison__crumbs").textContent, first:text()[0]};
+      return {path:find(".nami-storage .nami-comparison__crumbs").textContent, first:text()[0],
+        root:find('.nami-icicle [data-kind="root"] span').textContent,
+        depth:find(".nami-icicle .is-current").dataset.depth};
     """, None),
     ("root", 'return press("Back");', None),
     ("inspect", """
@@ -56,7 +65,9 @@ _STEPS = (
     """, None),
     ("trash", """
       await until(() => rows().length === 1 && !control("Rescan").disabled);
-      return {path:find(".nami-storage .nami-comparison__crumbs").textContent};
+      return {path:find(".nami-storage .nami-comparison__crumbs").textContent,
+        ancestor:find('.nami-icicle [data-kind="ancestor"] span').textContent,
+        current:find(".nami-icicle .is-current span").textContent};
     """, None),
     ("browse", 'return press("Browse");', None),
     ("scan", "return await scan(paths.root);", None),
@@ -115,10 +126,12 @@ _STEPS = (
       const style = getComputedStyle(rect);
       const key = getComputedStyle(find(".nami-icicle__key"), "::before");
       const other = getComputedStyle(find('.nami-icicle [data-kind="other"] rect'));
-      const meter = find('.nami-storage [role="meter"]');
+      const folder = find(".nami-icicle [data-node-id]");
+      folder.dispatchEvent(new PointerEvent("pointerenter"));
+      const focus = getComputedStyle(folder.querySelector("rect"));
       return {outlined:style.stroke !== "none" && style.stroke !== style.fill,
         legend:key.backgroundColor === other.fill,
-        contrast:getComputedStyle(meter).backgroundColor !== getComputedStyle(meter.firstElementChild).backgroundColor};
+        contrast:focus.stroke !== focus.fill && parseFloat(focus.strokeWidth) > parseFloat(style.strokeWidth)};
     """, "storage-forced"),
     ("sort", """
       find('.nami-storage [data-sort-column="size"]').focus();
@@ -212,12 +225,14 @@ def step_script(body: str, paths: dict[str, object]) -> str:
     function layout() {
       const panel = find(".nami-work-panel");
       const rect = control("Rescan").getBoundingClientRect();
-      const meter = find('.nami-storage [data-folder="true"] [role="meter"]');
+      const folder = find('.nami-storage .nami-tree-row[data-folder="true"]');
+      const size = folder.querySelector(".nami-storage__size");
       const list = find(".nami-storage .nami-plan-review__list").getBoundingClientRect();
       return {rows:text(), totals:find(".nami-storage__totals").textContent,
         disclosure:find(".nami-storage").innerText.includes("Listing sizes can lag"),
         columns:[...document.querySelectorAll(".nami-storage [data-sort-column]")].map(b => b.textContent),
-        share:meter.ariaValueNow, tooltip:meter.parentElement.title, width:meter.getBoundingClientRect().width,
+        share:folder.ariaDescription, tooltip:size.title, bars:Boolean(find('.nami-storage .nami-tree-row .nami-progress')),
+        nameWidth:folder.firstElementChild.clientWidth, sizeWidth:size.clientWidth,
         fits:panel.scrollWidth <= panel.clientWidth + 1 && rect.x > 0
           && rect.right <= innerWidth && rect.bottom <= innerHeight && list.bottom <= innerHeight
           && rows().every(row => row.getBoundingClientRect().bottom <= list.bottom)};

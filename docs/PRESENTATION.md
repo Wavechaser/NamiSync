@@ -648,8 +648,9 @@ and snapshot children. Retry rereads only the focused listing under the
 current view revision. Never substitute another folder's files.
 
 Name groups folders first. Size mixes files and folder subtree totals
-using estimated allocation by name. Show the logical length in the
-tooltip. Use the focused folder's by-name estimate for each share.
+using estimated allocation by name. Keep Size numeric. Show logical
+length and any measured share in the tooltip. Use the focused folder's
+by-name estimate for each row share, even when the chart covers more.
 Contents ranks folders by the sum of descendant file and folder counts.
 Missing values follow known ones in either direction. Ties use folded then
 original name. Past the [listing limit](DEFENSE.md#13-stage-6-scalar-and-retention-walls) keep
@@ -660,22 +661,30 @@ has no filesystem actions. Drive figures stay outside the folder rows.
 
 The [icicle](DESKTOP_UI.md#storage-review) uses the folder census alone.
 `StorageReview` caches its layout until focus changes. Sorting the table
-does not move blocks. The server partitions only the focused folder's
-estimated allocation by name. Zero or unknown totals give no server
-blocks. The page adds the focus block. At a drive root it also adds a
-separate column to the left. Subtract [scanned space](WORKFLOWS.md#disk-usage)
+does not move blocks. The chart starts at the open folder's grandparent
+or the scan root, whichever comes first on the way up. The server
+partitions that folder's estimated allocation by name. When the density
+limits below would hide the open folder, partition the open folder
+instead. Keep up to two real ancestors on the left as navigation labels
+without byte shares. Zero or unknown totals give no server blocks.
+The page adds the chart root block. Row highlights follow only direct
+children of the open folder and their branches.
+
+When the chart starts at a drive root, add a separate column to the
+left. Subtract [scanned space](WORKFLOWS.md#disk-usage)
 from usage for other used space and usage from capacity for free space.
 Missing inputs or negative results leave that component unknown. Scale
 only a consistent partition to capacity. Fall back to used and free
 when scanned space is unknown or exceeds usage. With no usable capacity
-leave the column unscaled. Keep the known figures in the table header
-even when the chart is collapsed.
+leave the column unscaled. At the drive root, keep known drive figures
+in the table header even when the chart is collapsed. Entering a folder
+scopes that header to the folder.
 
 Tune `CHART_LEVELS` and `CHART_FOLDERS_PER_LEVEL` together in
 [storage_review.py](../namisync/interfaces/web/storage_review.py).
 At each level, consider children of the folders drawn at the previous
-level, starting with the focus. Keep the largest eligible folders across
-that whole level. Each must reach 2% of the focus. Break ties by folded
+level, starting with the chart root. Keep the largest eligible folders across
+that whole level. Each must reach 2% of the chart root. Break ties by folded
 name, original name and parent position. At most 50 disjoint subtrees
 can qualify at once, so each level needs only a pass over the census.
 
@@ -683,7 +692,7 @@ Each parent with drawn children gets one neutral **Other** block for any
 bytes left after those children, including direct files and omitted folders.
 A branch ends when it has no drawn children. Unknown sizes contribute no invented bytes.
 Unread flags distinguish incomplete totals. At most one remainder for
-the focus and one per drawn parent before the last level brings the
+the chart root and one per drawn parent before the last level brings the
 default layout to at most 36 blocks. Keep the worst case within the
 [bridge limit](BRIDGE.md#browse-values) when tuning.
 

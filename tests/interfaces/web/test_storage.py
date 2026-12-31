@@ -108,7 +108,8 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             assert send("update_storage_view", **go)["view_revision"] == 1
             focused = send("update_storage_view", **(go | {"expected_revision": 1}))
             assert focused["changed"] and focused["size"] == large
-            assert focused["chart"] == [summary["chart"][1] | {"offset": "0", "size": large, "logical": "4"}]
+            assert focused["chart"] == summary["chart"]
+            assert focused["chart_root"]["size"] == summary["size"]
             assert send("get_storage_window", **(window | {"expected_revision": 2}))["rows"][0]["logical"] == "7"
             send("update_storage_view", **(update | {"expected_revision": 2}))
             sub.rename(root / "moved")
@@ -200,6 +201,7 @@ def test_storage_points_to_root_trash_even_when_too_small_to_chart(tmp_path):
         focused = send("update_storage_view", **sort, expected_revision=1, focus_node_id=trash)
         assert focused["crumbs"] == [{"name": ".SyncTrash", "node_id": trash}]
         assert focused["trash_node_id"] is None
+        assert focused["chart_root"] is None and focused["chart"] == []
 
 
 def test_skipped_storage_folders_are_visible_but_cannot_be_focused(tmp_path):
@@ -220,7 +222,7 @@ def test_skipped_storage_folders_are_visible_but_cannot_be_focused(tmp_path):
 
 
 def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch):
-    # One remainder per expanded parent, including the focus. Stay inside
+    # One remainder per expanded parent, including the chart root. Stay inside
     # the bridge's one-window bound even when tuning both dimensions.
     assert 1 + (2 * storage_review.CHART_LEVELS - 1) * storage_review.CHART_FOLDERS_PER_LEVEL <= 256
     unit = 10**16
@@ -266,12 +268,24 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
     with monkeypatch.context() as patch:
         patch.setattr(storage_review, "_chart", lambda *_: pytest.fail("sort rebuilt the chart"))
         assert view.update(expected_revision=0, focus_node_id=None, **sort)["chart"] == chart
-    deeper = view.update(expected_revision=1, focus_node_id=chart[13]["node_id"], **sort)
+    assert summary["chart_root"] is None
+    for revision, block in enumerate((chart[0], chart[6]), 1):
+        child = view.update(expected_revision=revision, focus_node_id=block["node_id"], **sort)
+        assert child["chart"] == chart and child["size"] == block["size"]
+        assert not child["volume"] and child["capacity"] is None
+        assert child["chart_root"]["volume"] and child["chart_root"]["capacity"] == summary["capacity"]
+    deeper = view.update(expected_revision=3, focus_node_id=chart[13]["node_id"], **sort)
     assert deeper["capacity"] is None and deeper["used"] is None and deeper["scanned"] is None
-    assert [b["name"] for b in deeper["chart"]] == ["last", "too deep"]
+    assert deeper["chart_root"] == dict(size=str(43 * unit), logical=str(86 * unit), unread=True,
+                                         volume=False, used=None, capacity=None, scanned=None)
+    assert [b["name"] for b in deeper["chart"]] == [
+        "large", "medium", "small", "sixth", None, "exact", "below", None, "last", "too deep",
+    ]
     assert [c["name"] for c in deeper["crumbs"]] == ["one", "large", "exact"]
-    unknown = view.update(expected_revision=2, focus_node_id=f"node-{11:032x}", **sort)
-    assert unknown["size"] is None and unknown["chart"] == []
+    omitted = view.update(expected_revision=4, focus_node_id=f"node-{5:032x}", **sort)
+    assert omitted["chart_root"] is None and omitted["chart"][0]["name"] == "hidden parent"
+    unknown = view.update(expected_revision=5, focus_node_id=f"node-{11:032x}", **sort)
+    assert unknown["size"] is None and unknown["chart_root"] is None and unknown["chart"] == []
     monkeypatch.setattr(storage_review, "CHART_LEVELS", 5)
     monkeypatch.setattr(storage_review, "CHART_FOLDERS_PER_LEVEL", 2)
     tuned = StorageReview(view.snapshot).summary()["chart"]

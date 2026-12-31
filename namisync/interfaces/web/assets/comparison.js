@@ -17,7 +17,7 @@ const COLUMNS = [
   ["b-size", "B size", 5], ["a-modified", "A modified", 8], ["b-modified", "B modified", 8],
 ];
 const STORAGE_COLUMNS = [
-  ["filename", "Name", 9], ["size", "Size", 9], ["modified", "Modified", 9], ["contents", "Contents", 8],
+  ["filename", "Name", 9], ["size", "Size", 6], ["modified", "Modified", 9], ["contents", "Contents", 8],
 ];
 const FILTERS = [["differences", "Differences"], ["only-a", "Only in A"], ["only-b", "Only in B"]];
 const STATUS = {
@@ -97,22 +97,11 @@ function storageRow(node, row, view) {
   const notes = [row.owned && "NamiSync", row.cloud && "Cloud", coverage].filter(Boolean);
   if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
   name.title = name.textContent;
-  const bytes = element("div", "nami-file-row__cell nami-storage__size");
-  bytes.append(element("span", "", size(row.size)));
-  bytes.title = logicalSize(row.logical);
-  if (row.size !== null && Number(view.size) > 0) {
-    const ratio = Number(row.size) / Number(view.size) * 100;
-    const bar = progressBar();
-    bar.setAttribute("role", "meter");
-    bar.ariaLabel = "Share of scanned folder";
-    bar.ariaValueMin = "0";
-    bar.ariaValueMax = "100";
-    bar.ariaValueNow = String(Math.min(100, Math.round(ratio)));
-    bar.ariaValueText = Math.round(ratio) + "% of scanned folder";
-    bytes.title = row.size + " bytes on disk · " + bar.ariaValueText + " · " + bytes.title;
-    paintProgress(bar, {value:Math.min(100, ratio)});
-    bytes.append(bar);
-  }
+  const bytes = element("div", "nami-file-row__cell nami-storage__size", size(row.size));
+  const share = row.size !== null && Number(view.size) > 0
+    ? Math.round(Number(row.size) / Number(view.size) * 100) + "% of scanned folder" : null;
+  bytes.title = [row.size !== null && row.size + " bytes on disk", share, logicalSize(row.logical)].filter(Boolean).join(" · ");
+  if (share) node.ariaDescription = share;
   node.append(bytes);
   for (const value of [modified(row.modified), row.is_container && row.size !== null ? contents(row) : "—"]) {
     const cell = element("div", "nami-file-row__cell", value);
@@ -245,7 +234,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       chartToggle.ariaExpanded = String(visible);
       renderText(chartToggle, visible ? "Hide chart" : "Show chart");
       const width = list.clientWidth;
-      const count = width < 490 ? 2 : width < 720 ? 3 : 4;
+      const count = width < 458 ? 2 : width < 688 ? 3 : 4;
       if (columns.children.length !== count) {
         header.dispose();
         grid.dataset.columns = String(count);
@@ -309,7 +298,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
     if (storage) {
-      chartToggle.hidden = !view?.volume && view?.size == null;
+      chartToggle.hidden = !view?.volume && !view?.crumbs.length && view?.size == null;
       trash.hidden = !view?.trash_node_id;
       trash.disabled = visit.busy;
       compare.hidden = !view;
@@ -587,7 +576,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
           ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
         crumbs.scrollLeft = crumbs.scrollWidth;
       }
-      chart?.render(next, browse.active, focusedPath());
+      chart?.render(next, browse.active, form(task).setup.root.display);
       paint();
       owner.tree = createRows(owner);
       refreshColumns();

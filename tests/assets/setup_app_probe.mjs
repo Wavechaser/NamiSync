@@ -420,7 +420,7 @@ cases.set("storage-view", async () => {
     initialSummary:{...scanningStorage, session_state:"completed", session_released:true}});
   installFakeDom();
   const {createBrowsePanel} = await importAsset(process.argv[2], "comparison.js");
-  const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[],
+  const root = {view_revision:0, sort_column:"filename", sort_direction:"ascending", crumbs:[], chart_root:null,
     chart:[{node_id:"photos", parent_id:null, name:"phot\u202Eos", depth:0, offset:"0", size:"80", logical:"16", unread:false},
       {node_id:null, parent_id:null, name:null, depth:0, offset:"80", size:"20", logical:"12", unread:false}],
     size:"100", logical:"28", scanned:"90", files:12, folders:3, volume:true, used:"150", capacity:"200", total:5};
@@ -472,7 +472,8 @@ cases.set("storage-view", async () => {
   assert.ok(!rows.textContent.includes("obsolete") && rows.textContent.includes("photos"), panel.element.textContent);
   assert.match(rows.textContent, /NamiSync.*Cloud/);
   assert.match(panel.element.textContent, /100 B on disk.*90 B scanned.*60 B other used.*50 B free.*150 B used of 200 B/);
-  assert.equal(rows.querySelector(".nami-progress").ariaValueNow, "80");
+  assert.ok(!rows.querySelector(".nami-progress"));
+  assert.equal(rows.querySelector(".nami-tree-row").ariaDescription, "80% of scanned folder");
   const chart = panel.element.querySelector(".nami-icicle");
   assert.ok(chart.hidden && !button("Show chart").hidden);
   button("Show chart").dispatch("click");
@@ -513,7 +514,7 @@ cases.set("storage-view", async () => {
   respond(3, ["file", "big", "60"], ["omitted", "Other files", "21", {files:10}]);
   await turns();
   assert.ok(sizeSort.disabled);
-  assert.match(chart.querySelector("g").textContent, /photos.*80 B/);
+  assert.match(chart.querySelector(".is-current").textContent, /photos.*80 B/);
   assert.match(panel.element.textContent, /Changed since scan.*only descending size order/);
   assert.match(rows.textContent, /10 other files.*21 B/);
   button("Rescan").dispatch("click");
@@ -577,6 +578,39 @@ cases.set("storage-view", async () => {
   assert.deepEqual(example.map(g => [g.dataset.kind, g.querySelector("rect").style.height]),
     [["root", "100%"], ["other", "100%"], ["scanned", "60%"], ["gap", "20%"], ["free", "20%"]]);
   assert.match(example[0].textContent, /75.00 GiB/);
+  const travel = [];
+  const context = createStorageChart(rows, id => travel.push(id));
+  const crumbs = [{node_id:"album", name:"Album"}, {node_id:"day", name:"Day"}];
+  const nested = {...root, volume:false, scanned:null, capacity:null, used:null, size:"60", chart_root:root, crumbs,
+    chart:[{...root.chart[0], ...crumbs[0]}, root.chart[1],
+      {...root.chart[0], ...crumbs[1], depth:1, size:"60", parent_id:"album"},
+      {...root.chart[1], depth:1, offset:"60", parent_id:"album"},
+      {...root.chart[0], node_id:"item", name:"Item", parent_id:"day", depth:2, size:"60"}]};
+  context.render(nested, {nodeId:"item"}, "C:\\");
+  const [scan, album, , day, , item, driveSpace] = context.card.querySelectorAll("g");
+  assert.equal(driveSpace.dataset.kind, "scanned");
+  assert.equal(day.querySelector("rect").style.height, "60%");
+  assert.ok(day.classList.contains("is-current") && item.classList.contains("on-path"));
+  const match = document.createElement("div");
+  match.classList.add("nami-tree-row");
+  match.dataset.nodeId = "item";
+  rows.append(match);
+  context.decorate(match, {node_id:"item"});
+  assert.ok(match.classList.contains("nami-storage__match"));
+  album.dispatch("pointerenter");
+  assert.ok(!match.classList.contains("nami-storage__match"));
+  album.dispatch("pointerleave");
+  assert.ok(match.classList.contains("nami-storage__match"));
+  for (const g of [day, scan, album, item]) g.dispatch("click");
+  assert.deepEqual(travel, [null, "album", "item"]);
+  context.render({...nested, chart_root:null, size:"0", chart:[],
+    crumbs:[...crumbs, {node_id:"tiny", name:"Tiny"}]}, null, "C:\\");
+  const tiny = context.card.querySelectorAll("g");
+  assert.deepEqual(tiny.map(g => g.dataset.kind), ["ancestor", "ancestor", "root"]);
+  assert.match(tiny[2].textContent, /Tiny.*0 B/);
+  tiny[0].dispatch("click");
+  tiny[1].dispatch("click");
+  assert.deepEqual(travel.slice(-2), ["album", "day"]);
 });
 
 cases.set("storage-lost", async () => {

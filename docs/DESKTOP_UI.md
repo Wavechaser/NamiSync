@@ -202,8 +202,10 @@ Stored evidence, live progress and latest ordinary results remain separate.
 
 Native appearance supplies observed Accent, AccentLight1–3 and AccentDark1–3;
 the page receives semantic accent-fill/text-fill roles through appearance v5.
-The icicle uses the theme's control accent at decreasing opacity for deeper
-folders. Animate fill opacity on hover and press while keeping text opaque.
+The icicle uses the theme's control accent and button text color at
+decreasing fill opacity for deeper folders. Highlight the current folder
+and hovered branch with opacity. Animate hover and press with opaque text.
+Reserve focus outlines in the chart for forced colors.
 Neutral/scales use the
 pinned Fluent token subset, independently tested from the authored palette.
 Its source is `@fluentui/tokens@1.0.0-alpha.24`, commit
@@ -2027,11 +2029,12 @@ Review the other path and the recording switch before choosing Compare.
 
 - On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
   folders by estimated size on disk. Read deeper levels from left to right
-  and compare heights within a column. The first folder block names the
-  focus. Click a child folder
-  to enter it. Neutral **Other** blocks group files and omitted folders.
-  Only child folders open. Hover shows the path, size and share of the
-  column total and outlines the branch. Tooltips give estimated bytes
+  and compare heights within a column. Keep up to two levels above the
+  open folder visible, stopping at the scan root. For a folder too small
+  to chart in that context, keep the ancestor names as links on the left.
+  Click another folder to enter it. Neutral **Other** blocks group files
+  and omitted folders. Hover highlights the branch and shows its path,
+  size and share of the column total. Tooltips give estimated bytes
   and logical sizes. As blocks
   shrink, omit the size and then the name without changing the proportions.
 - The chart and table share Back, Forward and the focused folder. Hover
@@ -2050,8 +2053,8 @@ Review the other path and the recording switch before choosing Compare.
   view revision. A reply for a previous folder or visit cannot replace
   the visible rows.
 - Name starts with folders first. Size mixes files and folders, using
-  subtree totals for folders. The bar shows the share of the scanned
-  folder, with a percentage available to assistive technology. Modified
+  subtree totals for folders. Show the share of the scanned folder in
+  the size tooltip and row description. Modified
   shows local time. Contents shows file and folder counts when there is
   room. Missing sort values come last. Large listings explain why sorting
   is restricted to descending size and group omitted files in one row.
