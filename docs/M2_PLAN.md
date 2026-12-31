@@ -992,7 +992,8 @@ still opens the listed child, with the same volume and identity. Its
 ancestors may have been replaced. A redirected ancestor is acceptable only
 when it leads to that same folder. Open the child itself without following
 a link and leave out anything else as unreadable. The view can be stale.
-Without stable identity, a replaced ordinary folder can pass, as
+Without stable identity, admit only volumes known to lack support for
+redirection. On those volumes a replaced ordinary folder can pass, as
 [today](SCANNER.md#disk-usage-walk).
 Keep both root checks and discard the census on failed revalidation.
 No result grants authority to a later operation. Other scanners and
@@ -1022,12 +1023,13 @@ Renew affected [verification](TESTS.md) at segment close.
   following the [single-open](PERFORMANCE.md#single-open-storage-census--2026-12-31)
   and [one-traversal](PERFORMANCE.md#one-storage-traversal--2026-12-31) trials.
   Check the opened folder against its parent listing and enumerate that same
-  handle. Choose the record format once per scan from the volume:
-  `FileIdExtdDirectoryInfo` with stable identity, `FileFullDirectoryInfo`
-  without it, including exFAT. Never change format after an error or retry
-  a refusal through weaker checks. Focused reads share the open, check
-  and listing, with root checks before and after. Create file rows only
-  on focus.
+  handle. Choose the record format once per scan. Use
+  `FileIdExtdDirectoryInfo` with stable identity. Without it, use
+  `FileFullDirectoryInfo` only where redirection is unsupported, as on
+  the tested exFAT volume. Otherwise refuse the scan. Never change format
+  after an error or retry a refusal through weaker checks. Focused reads
+  share the open, check and listing, with root checks before and after.
+  Create file rows only on focus.
   - **Retire.** The per-folder ancestor checks and chain rebuilding, the
     visiting mode of the guard and Storage's `scandir` listing.
   - **Keep.** Root admission, name checks, the repeated-directory guard,
@@ -1035,12 +1037,15 @@ Renew affected [verification](TESTS.md) at segment close.
   - **Gate.** Compare full snapshots on stable NTFS and exFAT trees and
     count opens. Test replacements, redirects to the same and to a different
     folder, mount anchors, malformed listings, cancellation and handle
-    release. Decide FAT32 and filesystems with redirects but no stable
-    identity from a trial or document the limit.
+    release. Test refusal without stable identity when redirection is
+    possible or its support is unknown. Trial FAT32 or document the limit.
 - **M2-D12 Include Windows and scale the folder census** (proposed, after D11).
   Remove the Windows exception from drive scans, with its folder lookup.
   Count ordinary hidden, system and application folders under normal
-  permissions. Raise the ceiling to one million folders per scan, against
+  permissions. Fold subtree totals in place by walking the census backwards
+  and adding each folder's totals to its parent by index. Publish the
+  immutable result without building a second full set of folder records.
+  Raise the ceiling to one million folders per scan, against
   [drive and wide-tree measurements](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31).
   Report peak and retained memory for one scan, extreme fan-out, limited
   listings and sorting. Keep [bounded admission](DEFENSE.md#13-stage-6-scalar-and-retention-walls)
@@ -1048,30 +1053,49 @@ Renew affected [verification](TESTS.md) at segment close.
   a clear refusal on the first excess without publication, cancellation
   and release.
 - **M2-D13 Measure local allocation** (proposed, after D12).
-  Add allocation from the same listing to files and folder totals, counted
-  by name like logical size. Rows then add up to their folder. For the
-  scan total alone, use file IDs to find the bytes counted more than once.
-  Release the IDs after that calculation. Past a generous file limit,
-  leave the figure unknown. A volume without hard links has none.
-  Use logical size for a nonempty file listed with zero allocation, except
-  for cloud, sparse and compressed files. This overstates
+  Estimate size on disk from the same listing. Count both logical size
+  and size on disk by name so folder rows add up. Use logical size for a
+  nonempty file listed with zero allocation, except for cloud, sparse and
+  compressed files. This can overstate
   [WOF files](PERFORMANCE.md#system-drive-and-native-directory-listings--2026-12-31)
-  and needs no query per file. Check resident, sparse and compressed files,
-  links within one folder and across siblings, conflicting link metadata,
-  order independence and overflow.
+  and needs no query per file.
+  - **Drive correction.** Track file IDs only during a whole-drive scan
+    on a volume that supports hard links. For each volume and file ID,
+    subtract the largest observed size on disk from the sum across its
+    names, after applying the same fallback to each name. Sum those
+    differences to get repeated bytes, then discard the file IDs. Folder
+    scans and focused reads need no such tracking.
+  - **Limits.** Repeated bytes are zero on volumes without hard links.
+    If a required ID is missing or the file tracking limit is exceeded,
+    leave the correction unknown and keep the folder sums.
+  - **Gate.** Check resident, sparse and compressed files, links within one
+    folder and across siblings, missing IDs, the tracking limit and overflow.
+    Conflicting sizes of 4 and 6 KiB for one ID must give 4 KiB repeated
+    in either order.
 - **M2-D14 Show what occupies the drive** (proposed, after D13).
-  Use size on disk for the [icicle](PRESENTATION.md#storage-icicle), table,
-  ranking and shares, with logical size in the tooltip and no switch. Release
-  with D13 so the chart and table never mix units. Explain that
-  hard-linked files count once per name in folders. At a drive root, subtract
-  the bytes counted more than once before showing other used space. Leave
-  that space unknown when a figure is missing or the result is negative.
-  Keep measurable sums for Partial, unknown sizes for Unreadable and Not
-  scanned, and distinguish the latter two by failed access versus deliberate
-  exclusion. Separate other used space from skipped folders. Never imply
-  reclaimable space. Check [bridge replies](BRIDGE.md#implemented-command-map),
-  changing listings, overflow, unknown or negative remainders and installed
-  navigation from Browse and Plan.
+  Release with D13 so the chart and table never mix units. Use estimated
+  size on disk by name for the folder [icicle](PRESENTATION.md#storage-icicle),
+  table, ranking and shares. Base percentages on the folder's by-name total.
+  Explain that hard links count once per name. Keep logical size in the
+  tooltip with no switch.
+  - **Drive root.** Always show a separate drive column.
+    Scanned space is the by-name total less repeated bytes. Other used
+    space is used space less scanned space. Free space is capacity less
+    used space. Leave a component unknown if an input is missing or the
+    result is negative. Scale the column to capacity only for a consistent
+    breakdown. If scanned space is unknown or exceeds usage, show the
+    used/free split where valid. Show remaining known figures as labels
+    without scaling. Keep the folder breakdown.
+  - **Coverage.** Keep measurable sums for Partial, unknown sizes for
+    Unreadable and Not scanned, and distinguish the latter two by failed
+    access versus deliberate exclusion. Separate other used space from
+    skipped folders. Never imply reclaimable space.
+  - **Gate.** On a 100 GiB drive with 80 GiB used and 75 GiB by name,
+    including 15 GiB repeated, show 60 GiB scanned, 20 GiB other used
+    and 20 GiB free. The folder breakdown still totals 75 GiB. Check
+    [bridge replies](BRIDGE.md#implemented-command-map), changing listings,
+    overflow, unknown or negative remainders and installed navigation from
+    Browse and Plan.
 
 ### Segment G — GUI Polish
 

@@ -213,10 +213,11 @@ traversal, larger scans including Windows, allocation and presentation.
 Recorded the Storage-only ancestor replacement decision and
 [single-open measurements](docs/PERFORMANCE.md#single-open-storage-census--2026-12-31).
 A [second trial](docs/PERFORMANCE.md#one-storage-traversal--2026-12-31)
-simplified the proposal to one traversal for NTFS and exFAT, sizes on disk
-counted by name and a hard-link correction for the drive total alone.
-Parallel reads are set aside. Cloud traversal remains excluded. No
-product changes.
+simplified the proposal to one traversal for NTFS and exFAT. Refined
+volume admission and in-place folder aggregation. The proposed drive
+column corrects for hard links separately from folder estimates by name.
+Parallel reads are set aside. Cloud traversal remains excluded. No product
+changes.
 
 #### Review Browse across tasks and restarts (2026-12-27)
 
