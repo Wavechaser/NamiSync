@@ -147,7 +147,12 @@ _STEPS = (
       const folder = find(".nami-icicle [data-node-id]");
       folder.dispatchEvent(new PointerEvent("pointerenter"));
       const focus = getComputedStyle(folder.querySelector("rect"));
+      const labels = [...find(".nami-icicle .is-current").querySelectorAll("span")];
       return {outlined:style.stroke !== "none" && style.stroke !== style.fill,
+        readable:labels.length === 2 && labels.every(label => {
+          const ink = getComputedStyle(label);
+          return label.checkVisibility() && ink.backgroundColor === style.fill && ink.color !== style.fill;
+        }),
         opaque:Number(focus.fillOpacity) === 1 && Number(style.fillOpacity) === 1
           && getComputedStyle(folder.querySelector("span")).backgroundColor === "rgba(0, 0, 0, 0)",
         legend:key.backgroundColor === other.fill,

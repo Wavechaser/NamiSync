@@ -3253,6 +3253,14 @@ body {
     color: var(--color-accent-fill-foreground);
   }
 
+  /* Keep the HTML labels inside foreignObject on the same system color
+     pair as the current SVG block, including the text backdrop. */
+  .nami-icicle .is-current .nami-icicle__label span {
+    forced-color-adjust: none;
+    background: var(--color-accent-fill);
+    color: var(--color-accent-fill-foreground);
+  }
+
   .nami-file-list__grid .nami-tree-row.nami-storage__match {
     outline: 2px solid var(--color-focus-ring);
     outline-offset: -2px;

@@ -2061,7 +2061,8 @@ can include released ready and canceled scans. Failed or refused scans stay open
   or activate a charted table row to highlight its block. A deep block
   highlights the direct child's row when visible, without moving the
   table. The SVG is hidden from assistive technology. All navigation
-  remains available through the table. Forced colors use system outlines.
+  remains available through the table. Forced colors use system outlines
+  and keep the current folder's name and size on the system highlight.
   **Show chart** and **Hide chart** adjust the split. Start collapsed
   below 860 px of content width. Keep Name and Size in the narrow table,
   then add Modified and Contents as space allows.

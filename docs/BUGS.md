@@ -2789,6 +2789,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Desktop material composition
 
+<a id="bug-0545"></a>
+
+- MINOR - FIXED (2027-01-01). Storage label backdrop mismatch.
+  In the installed Storage journey with forced colors, two black
+  rectangles hid the current folder name and size. The SVG block
+  set the system highlight pair, but the embedded HTML text could
+  still receive a dark backdrop behind dark ink. Both labels now
+  set the same system pair directly. The journey checks their
+  visibility and colors alongside the neighboring blocks and outlines.
+  The forced-color screenshot showed both labels again.
+
 <a id="bug-0513"></a>
 
 - MODERATE - OPEN (2026-12-27). Switch thumb color override.

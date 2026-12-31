@@ -219,7 +219,9 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         assert "nested" in folder_row and "256.00 KiB" in folder_row
         assert "direct.bin" in file_row and "64.00 KiB" in file_row
     assert report["minimum"]["collapsed"]
-    assert report["forced_chart"] == {"outlined": True, "opaque": True, "legend": True, "contrast": True}
+    assert report["forced_chart"] == {
+        "outlined": True, "opaque": True, "legend": True, "contrast": True, "readable": True,
+    }
     assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]
     assert "nested" in report["folder"]["path"] and len(report["folder"]["rows"]) == 1
     assert "direct.bin" in report["sorted"]["rows"][0] and "nested" in report["sorted"]["rows"][1]
