@@ -29,7 +29,8 @@ The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixe
 [O43 and O44](#saved-sync-and-inventory-latency) complete Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
-[G31–G34](#storage-database-and-notifications) are complete. Release remains
+[G31–G34](#storage-database-and-notifications) are complete.
+[G35–G39](#desktop-controls-and-layout) are active. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1191,6 +1192,38 @@ Keep Windows calls off the task and exit paths. The
 
 Focused, ordinary, installed and independent reviews passed. Windows
 accepted both banner samples. Their visual appearance remains unconfirmed.
+
+#### Desktop controls and layout
+
+One desktop commit per row, with matching DESKTOP_UI and focused browser
+or installed tests. Shared gate for this round includes the ordinary
+suite, installed WebView2 journeys, independent diff and fresh integrated
+review. Keep bridge and workflow behavior, existing safety and scope stops.
+No release, per-task actions or unrelated open styling fixes.
+
+- **M2-G35 Browse controls** (active, accepted 2027-01-01). Setup and
+  volumes own action order, the shared combobox and card width. Check
+  keyboard sorting, polling and narrow layout in Setup and Browse tests.
+- **M2-G36 Storage readability** (active, accepted 2027-01-01). Browse
+  review, chart and styles own column spacing, coverage hints, in-card
+  advisories, wrapping and stepped accent emphasis. Challenge deep
+  branches, contrast, clipping and forced colors in Storage and token
+  probes. Keep navigation, allocation and listing semantics.
+- **M2-G37 Database and retention** (active, accepted 2027-01-01). Data
+  page, commands, Settings and shell own title actions, live card details,
+  check feedback and shared pruning. Move retention editing and automatic
+  pruning to Settings. Keep one manual action on each page. Test draft
+  saves, navigation, stale review, confirmation, restore and failures
+  through Data probes and the installed journey. Preserve one action
+  owner and the existing review and consent rules.
+- **M2-G38 History date field** (active, accepted 2027-01-01). Size the
+  History trigger for the full date range with padding. Check installed
+  History layout without changing the calendar or gallery.
+- **M2-G39 Rail actions** (active, accepted 2027-01-01). Rail, menu and
+  styles share New and four existing bulk actions with the list context
+  menu. Keep availability, keyboard operation, selection and control
+  semantics. Exercise right-click on tasks, blank space and excluded
+  controls in rail and installed shell tests.
 
 ### Segment O — Optimization
 
