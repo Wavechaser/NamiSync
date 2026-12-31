@@ -470,7 +470,7 @@ Explorer and Properties check the volume and item first. History items
 offer the recorded path for copying.
 
 [D11–D14](docs/M2_PLAN.md#storage-follow-up) propose faster Storage scans
-that include Windows and show local allocation alongside logical sizes.
+that include Windows and show size on disk.
 Cloud folder traversal stays out of scope.
 
 ### M2 Segment C

@@ -5,17 +5,18 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment D reopened for Storage — 2026-12-31, against `6cd31059`
+## Simpler Storage design for D11–D14 — 2026-12-31, against `f50b898d`
 
-**Current state** — [D11–D14](M2_PLAN.md#storage-follow-up) are proposed.
-The user accepted ordinary ancestor replacement for the read-only Storage
-census when the original child still matches. Keep cloud traversal out.
+**Current state** — [D11–D14](M2_PLAN.md#storage-follow-up) are proposed
+with one traversal, one open call and two listing formats. Folder sizes
+count allocation by name. Only the drive total corrects for hard links.
+The user set parallel reads aside. Keep cloud traversal out.
 No product or test changes.
 
-**Verified** — [Prototype](PERFORMANCE.md#single-open-storage-census--2026-12-31)
-snapshots matched on a fixed tree. Exercised cancellation, the directory
-limit, replacement and redirection. The Windows aggregates matched and
-the C: trial included Windows. Checked the register, links and diff.
+**Verified** — [Scratch walks](PERFORMANCE.md#one-storage-traversal--2026-12-31)
+covered Windows, C: and an exFAT card. C: matched a separate listing in all
+but two live folders. Exercised replacement and redirection. Checked the
+register, links and diff.
 
 **Next** — Await acceptance before starting D11. The user
 is also considering task identification and separate
@@ -25,6 +26,6 @@ and [workspace holds](M2_PLAN.md#workspace-holds) remain with their owners.
 
 **In flight** — None.
 
-**Not verified** — No integrated allocation timing, mounted-root or
-other filesystem trial, product suite, GUI or release run. The gallery
+**Not verified** — No integrated allocation timing, FAT32, mounted-volume
+or drive removal trial, product suite, GUI or release run. The gallery
 toast and taskbar appearance still have no visual witness.

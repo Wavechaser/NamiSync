@@ -554,6 +554,59 @@ speedup ratio nor a deadline. The prototype excluded allocation, hard-link
 deduplication, the dispatcher and UI. Mounted roots, non-NTFS volumes,
 cloud traversal and concurrent review remain untested.
 
+### One Storage traversal — 2026-12-31
+
+At `f50b898d` on the same host, a scratch Python walk with one open per
+folder, checked against its parent listing. Metadata reads only, warm and
+uncontrolled caches, no dispatcher, retention or UI unless stated. Folders
+are listed level by level. Producer SHA-256 prefixes `2EBB8AD8ED8F2BD2`
+(walk), `5184BD6B9EC94940` (controls), `E890B94F05C4E68B` (formats),
+`023EC7F5EA2EAD4B` (links), `554519B15C5C0CED` (comparison) and
+`DE91B33C43988FFA` (retention).
+
+**Open call.** Compare `CreateFileW` with backup semantics and
+open-reparse-point against `NtOpenFile` with OBJ_DONT_REPARSE on Windows.
+In run order they took 22.23, 15.56 and, for `CreateFileW` again after a
+four-worker run, 14.43 s. All totals matched. With the volume and ID check, both refused a replaced child,
+a child turned into a junction and a parent redirected to another tree.
+`CreateFileW` listed the child when its parent became a junction to the
+original folder or when the root lay below a junction. `NtOpenFile`
+refused both. A real mounted volume was not tested.
+
+**Formats.** On an exFAT card the ID query and `FileIdExtdDirectoryInfo`
+failed with error 87. `FileFullDirectoryInfo` on the same handle worked.
+Its walk matched `os.walk` at 18 folders, 10 files and 74,104,097 bytes.
+The volume reports no reparse points or hard links. On System32 both formats
+gave the same 2,064 folders, 29,140 files, logical and allocated bytes.
+
+**Workers.** Order 2, 4, 8, 4, 2 on Windows took 5.98, 4.11, 5.74, 4.14
+and 6.03 s with identical totals. On C: four workers took 72.1 s on the first
+pass and 22.0 s later. One worker then took 72.6 s. No rotating disk was
+tested. The user set parallel reads aside.
+
+**Population.** C: had 787,089 folders, 981,884 files, 881 unreadable and 82
+skipped. A separate `scandir` pass compared 786,126 readable folders by
+count and bytes. All but two matched, both by size on a live drive.
+One result kept 205 MiB as today's folder objects or 57 MiB as flat
+arrays, plus 48 MiB of names. Neither is a limit.
+
+**Shared files.** Allocation by name on C: was 330,354,843,808 bytes.
+Of 47,470 file IDs with several names, 47,417 spanned folders. Counting by
+name added 20.52 GiB. The fold took 0.86 s with 26 MiB of index arrays.
+Charging each shared file to the nearest common folder moved these totals
+within Windows, in GiB:
+
+| Folder | By name | Nearest common folder |
+| --- | ---: | ---: |
+| WinSxS | 20.44 | 10.92 |
+| System32 | 14.25 | 9.66 |
+| SystemApps | 1.60 | 0.02 |
+
+On C:, 3,928 nonempty files without reparse, cloud, sparse or compressed
+attributes listed zero allocation, for 3.01 GiB of logical size. The earlier
+[handle queries](#system-drive-and-native-directory-listings--2026-12-31)
+found 844,881,920 allocated bytes for the same number of files.
+
 ### Walk and retention observations — 2026-12-27
 
 At `a8fde468`, CPython 3.15.2 x64, Windows build 26300, fixed NTFS F:
