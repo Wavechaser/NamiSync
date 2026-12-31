@@ -511,3 +511,49 @@ export function wording(value, context = null) {
   if (text === undefined) throw new TypeError(`unknown context ${String(context)} for ${value.code}`);
   return typeof text === "function" ? text(value.params) : text;
 }
+
+// The task card's one-line versions. Its tooltip and the Close button's
+// accessible name keep the complete explanation from wording().
+const CARD_TEXT = Object.freeze({
+  outcome_unconfirmed: "Unconfirmed. Reopen app.",
+  outcome_invalid_result: "Invalid result. Reopen app.",
+  outcome_unavailable: "Unavailable. Use Check outcome.",
+  outcome_delayed: "Delayed. Use Check outcome.",
+  outcome_pending: "Pending. Use Check outcome.",
+  save_refused: "Couldn’t save. Try again.",
+  save_uncertain: "Save uncertain. Reopen app.",
+  setup_unreadable: "Setup unavailable. Select to retry.",
+  execution_refused: "Execution refused. Review issues.",
+  execution_refresh_retry: "Status delayed. Select to retry.",
+  close_wait: "Waiting for Close…",
+  close_open_pause: "Open anyway first. Stop all skips it.",
+  close_execution_in_flight: "Resolve execution before closing.",
+  close_check_inventory: "Check inventory before closing.",
+  close_wait_inventory: "Wait for inventory before closing.",
+  close_check_cancel: "Check Cancel before closing.",
+  close_wait_cancel: "Wait for Cancel before closing.",
+  close_check_review: "Check review before closing.",
+  close_wait_review: "Wait for review before closing.",
+  close_batch_active: "Wait for batch before closing.",
+  close_batch_pair: "Resolve pair before closing.",
+  task_updates_stopped: "Updates stopped. Retry updates.",
+  task_updates_stopped_close: "Updates stopped. Retry close.",
+  task_recovery_paused: "Recovery paused. Retry updates.",
+  task_updates_unavailable: "No updates. Select Retry updates.",
+  ledger_restored: "The ledger was replaced.",
+  inventory_refused_scan: "Scan refused. Check the drive.",
+});
+
+export function cardWording(value, context = null) {
+  if (value == null) return null;
+  switch (value.code) {
+    case "batch_paused": return value.params.resume ? "Batch paused. Use Resume all." : "Batch paused.";
+    case "batch_paused_elsewhere": return value.params.resume ? "Other batch paused. Resume all." : "Another batch is paused.";
+    case "replace_unclosed": return `Replaced. Use ${value.params.action} again.`;
+    case "plan_unavailable": return context === "rail-sync" ? "Plan unavailable. Retry in Sync."
+      : context === "rail-unread" ? "Plan unavailable. Select to retry." : "Plan unavailable. Use Reload view.";
+    case "inventory_changed": return context === "rail-unread" ? "Inventory changed. Select task." : wording(value, context);
+    case "inventory_unavailable": return context === "rail-unread" ? "Can’t load Inventory. Select to retry." : wording(value, context);
+    default: return CARD_TEXT[value.code] ?? wording(value, context);
+  }
+}

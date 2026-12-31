@@ -429,7 +429,7 @@ if (startupScenario === undefined) {
     rail.render([taskWith(newer), taskWith(older)], newer.id, null);
     assert.deepEqual(writes, [], "a render leaves unchanged cards' text alone");
     rail.render([taskWith(newer, { error: cause("setup_unreadable") }), older], newer.id, null);
-    assert.ok(writes.includes(wording(cause("setup_unreadable"))), "a changed card gets its new status");
+    assert.ok(writes.includes("Setup unavailable. Select to retry."), "a changed card gets its new status");
     rail.render([newest, newer, older], newest.id, null);
     const [newestRow] = list.children;
     assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");
@@ -468,15 +468,15 @@ if (startupScenario === undefined) {
   const unrunTask = {review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
     result:{headline:"refused", disposition:"unrun", error:longError}}}}};
   for (const [patch, expected, view = {}] of [
-    [{error:longCause}, longError],
-    [{inventoryError:longCause}, longError],
-    [{releaseRecovery:{message:longCause}}, longError],
+    [{error:longCause}, "Execution refused. Review issues."],
+    [{inventoryError:longCause}, "Execution refused. Review issues."],
+    [{releaseRecovery:{message:longCause}}, "Execution refused. Review issues."],
     [{releaseRecovery:{message:longCause, canCheck:true}}, "Use Check outcome."],
     [{releaseRecovery:{message:longCause, canCheck:true}, inventoryError:cause("inventory_unavailable")}, "Use Check outcome."],
     [{close:{state:"sending", recovery:{message:longCause, canCheck:true}}}, "Use Close to check outcome."],
     [{close:{state:"retry"}, closeMessage:longCause}, "Use Retry close to check cleanup."],
-    [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, longError],
-    [{}, longError, {closeBlockReason:longCause}],
+    [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, "Execution refused. Review issues."],
+    [{}, "Execution refused. Review issues.", {closeBlockReason:longCause}],
     [unrunTask, "Execution did not start."],
     [{...unrunTask, form:{canPlanAgain:true}}, "Plan again to retry."],
     [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Retry is available."],
@@ -533,13 +533,13 @@ if (startupScenario === undefined) {
       ["completed", {headline:"success", integrity:"verified"}, "Verification completed.", "Verification completed."],
       ["completed", {headline:"degraded", integrity:"verified", audit:"degraded"}, "History recording degraded.", AUDIT],
       ["completed", {headline:"verification-incomplete", integrity:"incomplete", ...recording},
-        "Verification incomplete · Item recording degraded.", `Verification incomplete. ${RECORDING}`],
+        "Item recording degraded.", `Verification incomplete. ${RECORDING}`],
       ["failed", {headline:"failed", filesystem:"failed", audit:"degraded"},
-        "Verification needs review · History recording degraded.", `Verification needs review. ${AUDIT}`],
+        "History recording degraded.", `Verification needs review. ${AUDIT}`],
       ["canceled", {headline:"canceled", canceled:true, ...recording},
-        "Verification canceled · Item recording degraded.", `Verification canceled. ${RECORDING}`],
+        "Item recording degraded.", `Verification canceled. ${RECORDING}`],
       ["completed", {headline:"mismatch", integrity:"mismatch", ...recording, audit:"degraded"},
-        "Verification needs review · Item recording degraded · History recording degraded.",
+        "Item & History recording degraded.",
         `Verification needs review. ${RECORDING} ${AUDIT}`],
     ]) {
       const result = {...baselineVerifyResult, ...facts};
@@ -575,8 +575,8 @@ if (startupScenario === undefined) {
     for (const [facts, form, view, tone, line, tooltip] of [
       [{}, both, {}, "canceled", "Retry is available.", "Execution canceled before it started. Retry is available."],
       [{}, both, {replaced:true}, "canceled", "Plan again to retry.", "Execution canceled before it started. Plan again is available."],
-      [{}, {canPlanAgain:false}, {}, "canceled", "Execution canceled before it started.", "Execution canceled before it started."],
-      [recording, both, {}, "degraded", "Execution canceled · Item recording degraded.",
+      [{}, {canPlanAgain:false}, {}, "canceled", "Canceled before starting.", "Execution canceled before it started."],
+      [recording, both, {}, "degraded", "Item recording degraded.",
         `Execution canceled before it started. Retry is available. ${RECORDING}`],
     ]) assert.deepEqual(waited(facts, form, view), ["Execution canceled", tone, line, tooltip]);
     {
@@ -587,7 +587,7 @@ if (startupScenario === undefined) {
           presentation:{value:0, determinate:false, indeterminate:false, items_done:null, items_total:null}}});
       const digest = taskStatusDigest(planned);
       assert.deepEqual([digest.title, digest.state, digest.detail], ["Planning canceled", "degraded", `No plan was created. ${AUDIT}`]);
-      assert.equal(railOf(planned).textContent, "Planning canceled · History recording degraded.");
+      assert.equal(railOf(planned).textContent, "History recording degraded.");
       const failed = taskWith(planned, {sessionState:"failed", snapshot:{...planned.snapshot.snapshot, session_state:"failed",
         terminal_result:{...planned.snapshot.snapshot.terminal_result, headline:"failed", filesystem:"failed", canceled:false}}});
       assert.deepEqual([taskStatusDigest(failed).state, railOf(failed).textContent], ["error", "No plan was created."]);
@@ -752,40 +752,41 @@ if (startupScenario === undefined) {
     assert.deepEqual(card(unread, null, "task").slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
     const failed = taskWith(unread, { sessionReleased: true, error: cause("plan_unavailable")});
     const retry = "Plan unavailable. Select the task to retry.";
-    assert.deepEqual(card(failed, "unread", "task"), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
+    assert.deepEqual(card(failed, "unread", "task"), ["Error", "Plan unavailable. Use Reload view.", PLAN_UNAVAILABLE],
       "the current task's page offers Reload view");
-    assert.deepEqual(card(failed, null, "task"), ["Error", retry, retry], "selecting another task's card retries its read");
-    assert.deepEqual(card(failed, "unread", "settings"), ["Error", retry, retry]);
+    const selectRetry = "Plan unavailable. Select to retry.";
+    assert.deepEqual(card(failed, null, "task"), ["Error", selectRetry, retry], "selecting another task's card retries its read");
+    assert.deepEqual(card(failed, "unread", "settings"), ["Error", selectRetry, retry]);
     assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
     assert.equal(taskStatusDigest(failed, true).detail, retry);
     const onIntegrity = taskWith(failed, { executionExists: true, workPane: "verify" });
     const linked = taskWith(onIntegrity, { sessionKind: "sync-execution", sessionReleased: false });
-    assert.equal(card(linked, null, "task")[1], retry, "linked verification still reads the Plan on selection");
+    assert.equal(card(linked, null, "task")[1], selectRetry, "linked verification still reads the Plan on selection");
     for (const selected of ["unread", null]) {
       const openSync = "Plan unavailable. Open this task’s Sync page to retry.";
-      assert.deepEqual(card(onIntegrity, selected, "task").slice(1), [openSync, openSync],
+      assert.deepEqual(card(onIntegrity, selected, "task").slice(1), ["Plan unavailable. Retry in Sync.", openSync],
         "a Sync task left on Integrity reads its Plan only on switching to Sync");
     }
     // A failed first Inventory read is retried by selecting its task too (U10).
     const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
       workPane: "verify", inventoryError: cause("inventory_unavailable") });
-    assert.equal(card(inventoryFailed, null, "task")[1], "Inventory unavailable. Select the task to retry.",
+    assert.equal(card(inventoryFailed, null, "task")[1], "Can’t load Inventory. Select to retry.",
       "selecting another task's card retries its Inventory read");
     // A card names no control of the task's page, which alone offers Reload view and Refresh inventory.
     assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable.", "its page offers Reload view");
     const changed = taskWith(inventoryFailed, { inventoryError: cause("inventory_changed") });
     assert.deepEqual([card(changed, "unread", "task")[1], card(changed, null, "task")[1]],
-      ["Inventory changed.", "Inventory changed. Select the task to continue."]);
+      ["Inventory changed.", "Inventory changed. Select task."]);
     const refusedScan = "Inventory unavailable for the refused scan. Check the location and reconnect its drive if needed.";
     for (const selected of ["unread", null]) {
       assert.deepEqual(card(taskWith(inventoryFailed, { sessionState: "refused",
-        inventoryError: cause("inventory_refused_scan") }), selected, "task").slice(1), [refusedScan, refusedScan]);
+        inventoryError: cause("inventory_refused_scan") }), selected, "task").slice(1), ["Scan refused. Check the drive.", refusedScan]);
     }
     // A sync task reads Inventory on selection only from its Integrity pane.
     const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
       inventoryError: cause("inventory_unavailable") });
     assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, "task")[1],
-      "Inventory unavailable. Select the task to retry.");
+      "Can’t load Inventory. Select to retry.");
     assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable.",
       "a sync task left on its Sync pane reads no Inventory when selected");
   }
@@ -1416,7 +1417,7 @@ const releaseOtherRead = globalThis.taskHarness.planReads(reviewRenders.at(-1)).
 planOpens[0].reject(new Error("simulated initial plan open failure"));
 await until(() => reviewRenders.at(-1).review.reviewLoading === false);
 assert.equal(wording(reviewRenders.at(-1).causes.error), "Plan unavailable. Select Reload view to retry.");
-assert.ok(byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+assert.ok(byText("Plan unavailable. Use Reload view.") !== undefined);
 releaseOtherRead();
 assert.ok(byText("Loading task setup…") === undefined);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
@@ -1431,7 +1432,7 @@ assert.equal(reviewRenders.at(-1).causes.error, null, "a retry replaces the stal
 planOpens[1].resolve(planSummary());
 await until(() => planWindows.length === 1);
 planWindows[0].reject(new Error("simulated initial plan window failure"));
-await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+await until(() => byText("Plan unavailable. Use Reload view.") !== undefined);
 assert.equal(wording(reviewRenders.at(-1).causes.error), "Plan unavailable. Select Reload view to retry.");
 assert.ok(byText("Loading task setup…") === undefined);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
@@ -1492,7 +1493,7 @@ async function reopenUnchangedPlan() {
     setupReads.at(-1).reject(new Error("Setup unavailable"));
     await turns();
     assert.equal(task.causes.error?.code, "setup_unreadable");
-    assert.equal(planCard().children[1].textContent, wording(cause("setup_unreadable")));
+    assert.equal(planCard().children[1].textContent, "Setup unavailable. Select to retry.");
     setupReads[withAttempt ? 2 : 1].resolve(setupReads[0].result);
     await turns();
     assert.equal(task.causes.error?.code, "setup_unreadable", "an older success cannot clear a newer failure");
@@ -1504,7 +1505,7 @@ async function reopenUnchangedPlan() {
     setupReads.at(-1).resolve(setupReads.at(-1).result);
     await turns();
     assert.equal(task.causes.error, null, "a successful retry clears the Setup error");
-    assert.notEqual(planCard().children[1].textContent, wording(cause("setup_unreadable")));
+    assert.notEqual(planCard().children[1].textContent, "Setup unavailable. Select to retry.");
     if (withAttempt) {
       assertSameNode(task.attempts.start.form, form);
       form.attempt = null;
@@ -5378,14 +5379,14 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(taskButtons().find((card) => card.ariaCurrent === "page").children[1].textContent, "Loading the plan…",
     "the selected card is never told to select itself");
   planOpens.at(-1).reject(new Error("simulated plan open failure after Close"));
-  await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+  await until(() => byText("Plan unavailable. Use Reload view.") !== undefined);
   const failedTask = reviewRenders.at(-1);
   assert.equal(failedTask.id, planned.at(-2).task_id);
 
   // A read review whose reload fails stays shown and offers its own Reload view.
   probe.select(second);
   await turns();
-  assert.equal(taskButton(failedTask.label).children[1].textContent, "Plan unavailable. Select the task to retry.",
+  assert.equal(taskButton(failedTask.label).children[1].textContent, "Plan unavailable. Select to retry.",
     "an unselected card never directs to the page's Reload view");
   const secondTask = reviewRenders.at(-1);
   const secondReview = secondTask.review.review;

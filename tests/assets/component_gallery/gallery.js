@@ -754,7 +754,7 @@ window.addEventListener("unhandledrejection", (event) => {
     onStopAll() {},
     onCloseFinished() {},
   });
-  galleryRail.render([
+  const railTasks = [
     taskFixture({
       taskId: "task-gallery-executing", label: "Current sync", review: null,
       taskKind: "sync-plan", requestId: "3".repeat(32),
@@ -797,7 +797,8 @@ window.addEventListener("unhandledrejection", (event) => {
           items_done:10, items_total:10, throughput_bytes_per_second:null, eta_seconds:null}},
       error: null, closePending: false, executionAttempt: null,
     }),
-  ], "task-gallery-executing", false);
+  ];
+  galleryRail.render(railTasks, "task-gallery-executing", false);
   galleryRail.element.querySelector('.nami-task-card[aria-current="page"]')
     ?.setAttribute("aria-selected", "true");
   app.append(galleryRail.element);
@@ -3871,14 +3872,38 @@ window.addEventListener("unhandledrejection", (event) => {
   function railHeadlineLayout(layout) {
     const title = selectedTaskCard.querySelector(".nami-task-card__title");
     const detail = selectedTaskCard.querySelector(".nami-task-card__status");
-    const savedTitle = title.textContent;
-    const savedDetail = detail.textContent;
     const baselineCardHeight = selectedTaskCard.getBoundingClientRect().height;
+    const setTask = (task) => galleryRail.render([task, ...railTasks.slice(1)], "task-gallery-executing", false);
+    const live = (state, extra = {}) => taskWith(railTasks[0], { snapshot: liveSnapshot("1".repeat(32), state, extra) });
+    for (const task of [
+      ...["sync-plan", "comparison", "inventory", "storage"].map((taskKind) =>
+        taskFixture({ taskId: "task-gallery-executing", label: "Saved", restoreState: "ready", taskKind })),
+      live("pending"), live("pending", { external_wait: true }), live("held"),
+      live("pausing"), live("canceling"), live("completed"),
+      taskWith(railTasks[0], { error: cause("plan_unavailable") }),
+      taskWith(railTasks[0], { error: cause("setup_unreadable") }),
+      taskWith(railTasks[0], { error: cause("save_uncertain") }),
+    ]) {
+      setTask(task);
+      if (!detail.textContent || detail.clientWidth <= 0 || detail.scrollWidth > detail.clientWidth + 1
+          || detail.scrollHeight > parseFloat(getComputedStyle(detail).lineHeight) + 1) {
+        throw new Error(`Task status does not fit at ${layout}: ${detail.textContent}`);
+      }
+    }
+    setTask(live("running", { live_audit_degraded: true, presentation: {
+      ...railTasks[0].snapshot.snapshot.presentation, items_done: 99000, items_total: 100000,
+      throughput_bytes_per_second: 1536, eta_seconds: 65,
+    } }));
+    if (detail.scrollWidth > detail.clientWidth + 1 || detail.scrollHeight > detail.clientHeight + 1
+        || !detail.textContent.includes("History recording degraded. 99000 of 100000 · 1min 5s · 1.50 KiB/s.")) {
+      throw new Error("The task status must fit both its warning and progress");
+    }
+    const error = cause("execution_refused", { origin: "preflight", codes: Array(20).fill("root_changed") });
+    setTask(taskWith(railTasks[0], { error }));
     const observations = [];
     for (const headline of ["Execution completed with issues", "Inventory scan completed",
       "Verification needs review", "Verification completed"]) {
       renderText(title, headline);
-      renderText(detail, "Execution preflight refused. ".repeat(20));
       const titleStyle = getComputedStyle(title);
       const detailStyle = getComputedStyle(detail);
       const bounds = title.getBoundingClientRect();
@@ -3897,16 +3922,15 @@ window.addEventListener("unhandledrejection", (event) => {
           && line.right <= bounds.right - parseFloat(titleStyle.paddingRight) + 0.5)
           && title.scrollHeight <= title.clientHeight + 1
           && detail.getBoundingClientRect().height <= parseFloat(detailStyle.lineHeight) + 1
-          && detailStyle.whiteSpace === "nowrap" && detail.scrollWidth > detail.clientWidth
-          && detailStyle.textOverflow === "ellipsis" && detailStyle.overflow === "hidden",
+          && detail.textContent === "Execution refused. Review issues."
+          && detail.title === wording(error) && detail.scrollWidth <= detail.clientWidth + 1,
       };
       if (!observation.fits) {
         throw new Error("task headline or detail layout is invalid");
       }
       observations.push(observation);
     }
-    renderText(title, savedTitle);
-    renderText(detail, savedDetail);
+    galleryRail.render(railTasks, "task-gallery-executing", false);
     return observations;
   }
   function assertGalleryHeaderLayout() {

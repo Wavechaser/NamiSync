@@ -234,7 +234,7 @@ assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 })
       const result = {headline, disposition:"ran", filesystem:"completed", integrity:"baselined",
         recording:"ok", audit:"ok", canceled:false, error:null, ...facts, ...patch};
       const plain = tone === "completed" && short.length > 0;
-      const line = short.length ? [...(plain ? [] : [title]), ...short].join(" · ") + "." : null;
+      const line = short.length === 2 ? "Item & History recording degraded." : short.length ? short[0] + "." : null;
       const statement = endedRunStatement(result, "verify", lifecycle);
       assert.equal(statement.title, title, label);
       assert.equal(statement.state, ["completed", "canceled"].includes(tone) && short.length > 0 ? "degraded" : tone, label);
@@ -267,7 +267,7 @@ assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 })
         [`${subject} ${title}`, tone, `${subject} ${sentence}`, advice, null], label);
       const warned = canceled(kind, {...facts, audit:"degraded"});
       assert.deepEqual([warned.title, warned.state, warned.detail, warned.line], [statement.title, tone === "error" ? "error" : "degraded",
-        `${statement.detail} ${history}`, `${statement.title} · History recording degraded.`], `${label}, audit degraded`);
+        `${statement.detail} ${history}`, "History recording degraded."], `${label}, audit degraded`);
     }
   }
   for (const [restart, again] of [[null, ""], ["Retry", " Retry is available."], ["Plan again", " Plan again is available."]]) {

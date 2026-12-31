@@ -1,6 +1,6 @@
 import * as record from "./task_record.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
-import { cause, wording } from "./causes.js";
+import { cardWording, cause, wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
   "sync-plan": "Planning", comparison: "Comparison", storage: "Storage scan", adoption: "Checksum adoption",
@@ -253,8 +253,8 @@ function compactRemainingTime(estimate) {
   return `${Math.floor(seconds / 3600)}h${minutes > 0 ? ` ${minutes}m` : ""}`;
 }
 
-// The rail's variant of the same facts: the rail line is one elided line beside
-// its own progress bar, so it drops percent and the word "items", and puts a
+// The rail's variant of the same facts: the rail has its own progress bar,
+// so it drops percent and the word "items", and puts a
 // compact time remaining ahead of rate ("3 of 10 · 1min 5s · 1.50 KiB/s").
 export function railProgressFacts(progress) {
   const counts = Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
@@ -376,7 +376,8 @@ export function bulkControlAvailability(tasks, batch = null) {
 // The rail and a page with lost observation share recovery precedence and
 // action availability. A received pending Close permits observation again;
 // an unresolved Close request keeps its bridge fence until its outcome lands.
-export function taskRecoveryActions(task) {
+export function taskRecoveryActions(task, compact = false) {
+  const messageText = compact ? cardWording : wording;
   const checkRelease = record.releaseRecovery(task)?.canCheck === true;
   const checkClose = record.closePending(task) === true && record.closeRecovery(task)?.canCheck === true;
   const closeUnavailable = record.closeRecovery(task)?.state === "fixed-unknown";
@@ -387,14 +388,14 @@ export function taskRecoveryActions(task) {
   const message = record.closePending(task)
     ? checkClose ? record.closeRecovery(task).checking ? "Checking Close outcome…" : "Use Close to check outcome."
       : record.closeManualReady(task) ? "Use Retry close to check cleanup."
-        : wording(record.closeRecovery(task)?.message ?? record.closeMessage(task))
+        : messageText(record.closeRecovery(task)?.message ?? record.closeMessage(task))
           ?? (record.sessionState(task) === "active" ? "Canceling and closing…" : "Closing…")
-    : closeUnavailable ? wording(record.closeRecovery(task).message)
+    : closeUnavailable ? messageText(record.closeRecovery(task).message)
     : record.releaseRecovery(task)?.message ? checkRelease
-      ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : wording(record.releaseRecovery(task).message)
-    : record.closeFailed(task) && record.error(task) ? wording(record.error(task))
+      ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : messageText(record.releaseRecovery(task).message)
+    : record.closeFailed(task) && record.error(task) ? messageText(record.error(task))
     : record.drainUnavailable(task) ? retryDisabled ? "Retrying task updates…"
-      : retryVisible ? "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
+      : retryVisible ? compact ? "Select Retry updates." : "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
     : null;
   return Object.freeze({checkRelease, checkClose, closeUnavailable, retryVisible, retryDisabled, message});
 }
@@ -491,8 +492,8 @@ const CANCELED_FINDINGS = Object.freeze({
 // (CANCELED_FINDINGS). detail is the headline's sentence, that finding, then the
 // full warnings. advice: lines a page keeps beside its other messages (a Verify
 // that created baselines, a canceled check's finding, the result's error). line:
-// the rail's short form, the headline unless it is a plain
-// completion, then the short warnings. For a page whose current session is a
+// the rail's short form, without repeating the headline above it.
+// For a page whose current session is a
 // later one, last names this run and when it ended (endedAt, when known), so
 // what it found reads as that run's, not the file's current condition;
 // lastOutcome adds its outcome, and earlier attributes its warnings to it.
@@ -520,8 +521,7 @@ export function endedRunStatement(result, kind, state, endedAt = null, { actions
   return Object.freeze({
     title, state: tone, kind: code, warnings, advice: Object.freeze(advice),
     detail: [sentence, found, ...warnings.full].filter(Boolean).join(" "),
-    line: warnings.short.length === 0 ? null
-      : `${[headlineState === "completed" ? null : title, ...warnings.short].filter(Boolean).join(" · ")}.`,
+    line: warningLine(warnings),
     last,
     lastOutcome: `${last}: ${outcome}`,
     earlier: warnings.short.length === 0 ? null
@@ -529,6 +529,11 @@ export function endedRunStatement(result, kind, state, endedAt = null, { actions
     ...(actions ? {} : { notes: Object.freeze([...new Set([restates ? null : sentence, ...warnings.full, ...advice]
       .filter(Boolean))]) }),
   });
+}
+
+function warningLine(warnings) {
+  return warnings.short.length === 2 ? "Item & History recording degraded."
+    : warnings.short.length === 1 ? `${warnings.short[0]}.` : null;
 }
 
 // The one name for an ended run that a later session follows: what it found
@@ -660,34 +665,41 @@ export function restartOffers(task, replaced = false) {
   });
 }
 
-export function restoredGuidance(task, replaced) {
+export function restoredGuidance(task, replaced, compact = false) {
   const state = record.restoreState(task);
   if (state === "opening") {
     if (record.canOpenSavedTask(task) && record.needsOpenBeforeStop(task)) {
-      return "This paused run did not finish opening. Stop all skips it. Select Open anyway before resuming or stopping it.";
+      return compact ? cardWording(cause("close_open_pause"))
+        : "This paused run did not finish opening. Stop all skips it. Select Open anyway before resuming or stopping it.";
     }
-    if (record.canOpenSavedTask(task)) return "This task did not finish opening. Open anyway to try again, or close the task.";
+    if (record.canOpenSavedTask(task)) return compact ? "Select Open anyway or Close."
+      : "This task did not finish opening. Open anyway to try again, or close the task.";
     if (record.sessionState(task) === "canceled") return "Canceled before starting.";
     const lifecycle = record.controlState(task);
     if (lifecycle === "canceling" || TERMINAL_STATES.has(lifecycle)) {
+      if (compact) return endingLine(lifecycle);
       return lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)), {});
     }
     return "Checking task status…";
   }
-  if (state === "unknown") return "The previous run's outcome is unknown. Starting again is unavailable. Check History before closing this task.";
-  if (state === "close-only") return "This task was replaced. Select Close to finish removing it.";
+  if (state === "unknown") return compact ? "Check History before closing."
+    : "The previous run's outcome is unknown. Starting again is unavailable. Check History before closing this task.";
+  if (state === "close-only") return compact ? "Replaced. Select Close." : "This task was replaced. Select Close to finish removing it.";
   if (state === "interrupted" && !replaced) {
+    if (compact) return record.taskKind(task) === "inventory" ? "Retry scans the whole folder." : "Retry creates a new plan.";
     return record.taskKind(task) === "inventory"
       ? "The scan or check was interrupted. Its outcome is unknown. Retry scans the entire saved folder."
       : "Work was interrupted. The outcome is unknown. Retry starts a fresh plan for review.";
   }
-  if (replaced) return "This task was replaced but kept because History may be incomplete.";
+  if (replaced) return compact ? "Replaced. History may have gaps." : "This task was replaced but kept because History may be incomplete.";
   if (record.taskKind(task) === "comparison") {
     const choice = record.form(task)?.browse.record;
+    if (compact) return choice == null ? "Select Compare to rescan." : `Compare again · Recording ${choice ? "on" : "off"}`;
     const status = choice == null ? "" : choice ? "Recording is on. " : "Recording is off. ";
     return status + "Select Compare to scan both folders again.";
   }
-  if (record.taskKind(task) === "storage") return "Select Scan to check storage again.";
+  if (record.taskKind(task) === "storage") return compact ? "Select Scan to rescan." : "Select Scan to check storage again.";
+  if (compact) return record.taskKind(task) === "inventory" ? "Full scan checks the whole folder." : "Plan again for a fresh review.";
   return record.taskKind(task) === "inventory"
     ? "Full scan checks the entire saved folder."
     : "Plan again starts a fresh review with the default selections.";
@@ -819,11 +831,15 @@ export function linkedVerifyOutcome(result) {
 
 // Selecting a task retries its Plan only if it opens on the Plan page.
 // Linked verification is on that same page.
-export function taskErrorText(task, unselected = false) {
+export function taskErrorText(task, unselected = false, compact = false) {
   const error = record.error(task);
-  if (error?.code !== "plan_unavailable") return wording(error);
-  if (!record.executionPaneVisible(task)) return wording(error, "rail-sync");
-  return wording(error, unselected ? "rail-unread" : null);
+  const context = error?.code !== "plan_unavailable" ? null : !record.executionPaneVisible(task)
+    ? "rail-sync" : unselected ? "rail-unread" : null;
+  return compact ? cardWording(error, context) : wording(error, context);
+}
+
+function endingLine(state) {
+  return state === "canceling" || state === "pausing" ? "At the next safe checkpoint." : "Waiting for the final record.";
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
@@ -958,7 +974,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
       failed: ["Planning failed", "error"], refused: ["Planning did not start", "error"] })[planningEnded(task)];
     // As any canceled run (endedRunStatement), it keeps its warnings.
     if (state === "canceled") warnings = resultWarnings(snapshot?.terminal_result);
-    if (warnings.full.length > 0) [state, line] = ["degraded", `${[title, ...warnings.short].join(" · ")}.`];
+    if (warnings.full.length > 0) [state, line] = ["degraded", warningLine(warnings)];
   }
   else if (terminal !== null) ({ title, state, kind, warnings, advice, line } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state, kind, warnings, advice, line } = ordinaryTerminal);
@@ -986,15 +1002,32 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
   else if (record.error(task) != null) detail = taskErrorText(task, unselected);
-  else if (refusal !== null) detail = planLimitDetail(refusal);
-  else if (restored !== null && restored !== "check") detail = restoredGuidance(task, view?.replaced);
-  else if (attempt?.recovery?.message) detail = wording(attempt.recovery.message);
-  else if (checkingFolders) detail = "Checking the selected folders before starting.";
-  else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
-  else if (held) detail = view?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
-  else if (externalWait) detail = "Another NamiSync process is using this volume. Work starts automatically when it’s free.";
-  else if (waiting) detail = "Queued behind other work; it starts automatically.";
-  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
+  else if (refusal !== null) {
+    detail = planLimitDetail(refusal);
+    line = refusal.axis === "logical-bytes" ? "Estimated size exceeds limit."
+      : refusal.population === "informational" ? "Notices exceed limit." : "Plan too large.";
+  }
+  else if (restored !== null && restored !== "check") {
+    detail = restoredGuidance(task, view?.replaced);
+    line = restoredGuidance(task, view?.replaced, true);
+  }
+  else if (attempt?.recovery?.message) {
+    detail = wording(attempt.recovery.message);
+    line = cardWording(attempt.recovery.message);
+  }
+  else if (checkingFolders) [detail, line] = ["Checking the selected folders before starting.", "Checking folder access…"];
+  else if (finalizing) [detail, line] = [lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {}), endingLine(lifecycle)];
+  else if (held) [detail, line] = view?.bulkResumeAvailable === true
+    ? ["Paused before it started. Use Resume all to start it.", "Use Resume all to start."]
+    : ["Paused before it started.", null];
+  else if (externalWait) [detail, line] = ["Another NamiSync process is using this volume. Work starts automatically when it’s free.",
+    "Another NamiSync is using it."];
+  else if (waiting) [detail, line] = ["Queued behind other work; it starts automatically.", "Starts automatically."];
+  else if (changing) {
+    detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
+    line = control.state === "paused" ? view?.bulkResumeAvailable === true ? "Use Resume all to continue." : null
+      : endingLine(control.state);
+  }
   else if (browseScan && record.scanUnread(task)) detail = "Some entries could not be read.";
   else if (browseScan) {
     const message = snapshot?.terminal_result?.error ?? (executionState === "canceled"
@@ -1005,6 +1038,11 @@ export function taskStatusDigest(task, unselected = false, view = null) {
       ? "Review the metadata differences." : snapshot?.phase === "compare-b" ? "Scanning folder B." : "Scanning folders.");
     detail = !storage && form?.setup.record && ["canceled", "failed", "refused"].includes(executionState)
       ? `Comparison incomplete. ${message}` : message;
+    if (executionState === "canceled") line = !storage && form?.setup.record
+      ? "Canceled. Rescan or use Browse." : "Rescan or return to Browse.";
+    else if (storage && !snapshot?.terminal_result?.error && ["failed", "refused"].includes(executionState)) {
+      line = "Choose a local folder or drive.";
+    }
   }
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
@@ -1014,7 +1052,16 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (planningEnded(task) !== null) detail = [snapshot?.terminal_result?.error, "No plan was created.", ...warnings.full]
     .filter(Boolean).join(" ");
   else if (terminal !== null) detail = terminal.detail;
-  else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
+  else if (ordinaryTerminal !== null) {
+    detail = ordinaryTerminal.detail;
+    if (executionState === "canceled") {
+      const result = currentKept?.result ?? snapshot?.terminal_result;
+      const finding = CANCELED_FINDINGS[result?.integrity];
+      const canceled = canceledUnrun(result) ? "Canceled before starting."
+        : ordinaryTerminal.state === "error" ? "Canceled before finishing." : finding;
+      if (canceled) line = [canceled, line].filter(Boolean).join(" ");
+    }
+  }
   else if (isTerminalState(executionState)) detail = `${title}.`;
   else if (summary === null && record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
   else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) detail = progressDetail("Inventory activity in progress.");
@@ -1025,7 +1072,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
   else detail = "Choose a source and target.";
   // The batch on this task's own Setup, or one its pairs wait for.
-  if (state === "new" && view?.batchPaused != null) detail = wording(view.batchPaused);
+  if (state === "new" && view?.batchPaused != null) {
+    detail = wording(view.batchPaused);
+    line = cardWording(view.batchPaused);
+  }
   if (record.drainUnavailable(task)) {
     const recovery = taskRecoveryActions(task);
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
@@ -1039,6 +1089,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     detail = recovery.message;
   }
   if (snapshot?.progress_inconsistent === true) {
+    line = [line ?? (snapshot.terminal_result?.error ? null : detail), "Inconsistent progress."].filter(Boolean).join(" ");
     detail = `${detail} Some progress updates were inconsistent.`;
   }
   return Object.freeze({
@@ -1058,7 +1109,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
 // that the host counts: what a scan could not list or open, what vanished under it, and
 // names the inventory cannot hold or tell apart.
 const SCAN_UNREAD = Object.freeze({ title: "Inventory scan incomplete", state: "degraded", warnings: NO_WARNINGS,
-  detail: "Part of this location could not be scanned." });
+  line: "Some items couldn’t be scanned.", detail: "Part of this location could not be scanned." });
 const scannedUnread = (task) => record.scanUnread(task) && record.sessionKind(task) === "inventory"
   && record.sessionState(task) === "completed";
 
@@ -1066,7 +1117,7 @@ const scannedUnread = (task) => record.scanUnread(task) && record.sessionKind(ta
 function scanDigest(task, digest) {
   if (!scannedUnread(task) || !["completed", "degraded"].includes(digest.state)) return digest;
   return { ...digest, title: SCAN_UNREAD.title, state: SCAN_UNREAD.state,
-    line: [SCAN_UNREAD.detail, digest.line].filter(Boolean).join(" "),
+    line: [SCAN_UNREAD.line, digest.line].filter(Boolean).join(" "),
     detail: [SCAN_UNREAD.detail, ...digest.warnings.full].join(" ") };
 }
 

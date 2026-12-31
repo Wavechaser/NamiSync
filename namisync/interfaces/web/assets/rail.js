@@ -2,7 +2,7 @@ import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
 import { createActionMenu, createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderText, updateText } from "./render.js";
-import { cause, wording } from "./causes.js";
+import { cardWording, cause, wording } from "./causes.js";
 import { TASK_GROUPS, bulkControlAvailability, cardTone, closeFinishedRule, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskRecoveryActions, taskWording } from "./task_status.js";
 
 // The bulk requests, by the action each sends. unusable: why its entry cannot be used while none runs.
@@ -265,7 +265,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       closable ||= withheld === null;
       const offers = restartOffers(task, view?.replaced === true);
       const errorText = taskErrorText(task, !current);
-      const recovery = taskRecoveryActions(task);
+      const recovery = taskRecoveryActions(task, true);
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       updateText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
@@ -274,31 +274,27 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const inventoryError = record.inventoryError(task);
       const readsAgain = !current && inventoryError?.code !== "inventory_refused_scan"
         && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify");
-      const inventoryErrorText = ["inventory_unavailable", "inventory_changed", "inventory_refused_scan"].includes(inventoryError?.code)
-        ? wording(inventoryError, readsAgain ? "rail-unread" : "rail")
+      const inventoryContext = ["inventory_unavailable", "inventory_changed", "inventory_refused_scan"].includes(inventoryError?.code)
+        ? readsAgain ? "rail-unread" : "rail" : null;
+      const inventoryErrorText = inventoryContext !== null ? wording(inventoryError, inventoryContext)
         : taskWording(task, inventoryError, view?.replaced === true, false);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
-      // An ended run's statement words its line when its recording or audit
-      // degraded: the headline unless a plain completion, then the warnings; the
-      // tooltip below carries the full text (endedRunStatement). So does an
-      // earlier run's finding that still stands (railDigest).
-      const runWarning = digest.line ?? "";
-      // A live run's audit warning leads its line ahead of its progress; the
-      // tooltip below states it in full (liveWarnings).
+      // Live warnings lead progress or guidance. An ended run's warnings
+      // and any earlier finding come from railDigest. Keep the full wording
+      // in the tooltip, including the explanation behind a blocked Close.
       const liveWarning = digest.liveWarnings.short.join(" · ");
-      const liveDetail = liveWarning === "" ? digest.detail : `${liveWarning}. ${digest.detail}`;
       const unclosed = wording(view?.unclosedNotice);
-      const detail = recovery.message ?? unclosed ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
-          : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
-            && runWarning === ""
-            ? offers.retry ? "Retry is available." : offers.planAgain ? "Plan again to retry." : digest.detail
-            : runWarning !== "" ? `${runWarning}${result?.error ? " Select task to review issues." : ""}`
-            : result?.error ? "Select task to review issues."
-              : digest.kind === "baseline_created" ? "Review baseline details." : liveDetail);
-      const closeStatus = record.closePending(task)
-        ? recovery.message
-        : closeReason ?? detail;
+      const unrun = record.executionExists(task) && record.sessionKind(task) === "sync-execution"
+        && result?.disposition === "unrun" && digest.line === null;
+      const detail = unrun ? offers.retry ? "Retry is available." : offers.planAgain ? "Plan again to retry."
+          : result.canceled ? "Canceled before starting." : digest.detail
+        : result?.error ? [digest.line, "Select task to review issues."].filter(Boolean).join(" ")
+        : digest.kind === "baseline_created" ? "Review baseline details." : digest.line ?? digest.detail;
+      const closeStatus = record.closePending(task) ? recovery.message
+        : cardWording(view?.closeBlockReason) ?? recovery.message ?? cardWording(view?.unclosedNotice)
+          ?? taskErrorText(task, !current, true) ?? cardWording(inventoryError, inventoryContext)
+          ?? (liveWarning === "" ? detail : `${liveWarning}. ${detail}`);
       updateText(entry.status, closeStatus);
       entry.status.title = record.closePending(task)
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
@@ -314,6 +310,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.dataset ??= {};
       entry.select.dataset.taskLabel = record.taskLabel(task);
       entry.select.ariaLabel = `${record.taskLabel(task)}: ${digest.title}`;
+      entry.select.ariaDescription = entry.status.title;
       entry.select.dataset.status = closeUnavailable ? "unavailable" : digest.state;
       entry.select.dataset.headlineStatus = cardTone(task, digest);
       paintProgress(entry.progress, digest.progress, record.sessionId(task));

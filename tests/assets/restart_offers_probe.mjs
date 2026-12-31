@@ -460,7 +460,7 @@ for (const [page, value] of [
     const close = walk(rail.element).find((node) => node.classList.contains("nami-task-rail__close"));
     assert.deepEqual([close.ariaLabel, close.disabled], [`${act} for Restart`.replace("Close for", "Close"), false]);
     const card = walk(rail.element).find((node) => node.classList.contains("nami-task-card__status"));
-    assert.deepEqual([card.textContent, card.title], [act === "Close" ? says : "Close was refused. Retry close.", says]);
+    assert.deepEqual([card.textContent, card.title], [act === "Close" ? "Replaced. Use Close again." : "Close was refused. Retry close.", says]);
   }
 }
 

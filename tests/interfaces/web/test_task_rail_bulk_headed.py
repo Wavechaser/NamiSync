@@ -164,7 +164,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         assert held["notice"] == child._HELD_NOTICE
         assert (held["menuOpen"], held["focused"]) == (False, "action-menu")
         assert sorted(held["titles"]).count(child._HELD_TITLE) == 2
-        assert held["statuses"].count("Paused before it started. Use Resume all to start it.") == 2
+        assert held["statuses"].count("Use Resume all to start.") == 2
         assert held["resumeEnabled"] is True
         assert held["pauseEnabled"] is False, "only a scan that cannot pause remains"
         assert report["capture_dimensions"][0] > 0 and screenshot.is_file()

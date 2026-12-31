@@ -353,6 +353,13 @@ _REOPEN_SCRIPT = _COMMON_JS + r"""
   const action = (text) => [...document.querySelectorAll(".nami-setup__actions button")]
     .find(item => item.textContent === text && item.checkVisibility() && !item.disabled);
   await until(() => rows().length === 2 && statusFor("Task 1") === "Saved Sync setup", "restored tasks");
+  for (const [label, line] of [["Task 1", "Plan again for a fresh review."], ["Task 2", "Full scan checks the whole folder."]]) {
+    const status = rowByTitle(label).querySelector(".nami-task-card__status");
+    if (status.textContent !== line || status.clientWidth <= 0 || status.scrollWidth > status.clientWidth + 1
+        || status.scrollHeight > parseFloat(getComputedStyle(status).lineHeight) + 1 || status.title.length <= line.length) {
+      throw new Error(`Saved task status must fit one line and keep its full tooltip: ${status.textContent}`);
+    }
+  }
   clickSelect("Task 1");
   (await until(() => selectedTitle() === "Task 1" && action("Edit setup"), "editable saved setup")).click();
   await until(() => document.querySelector("#setup-source-path")?.dataset.state === "resolved", "fresh folders");

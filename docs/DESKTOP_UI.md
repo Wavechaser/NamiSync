@@ -1525,25 +1525,26 @@ visible page refreshes. Plan counts and the capacity-specific failure
 headline belong on that page. The rail uses a general failure headline. A missing review never states an outcome or counts:
 an unselected built Plan not yet read reads Plan ready, "Select the task to review
 the plan.", and the selected one "Loading the plan…". An unselected card whose
-first Plan read failed reads "Plan unavailable. Select the task to retry."
+first Plan read failed reads "Plan unavailable. Select to retry."
 when selecting the task reads its Plan. A task left on its separate Integrity
-page says "Plan unavailable. Open this task’s Sync page to retry." even while selected.
-The Inventory equivalent says "Inventory unavailable. Select the task to retry."
+page says "Plan unavailable. Retry in Sync." even while selected.
+The Inventory equivalent says "Can’t load Inventory. Select to retry."
 only when selection reads Inventory. A failed first read heads its card Error.
 Selecting the task also reads Setup again. A successful current read clears only
 the Setup read error, even if a start already holds the form, and a failed one
 never replaces another error.
 A card names no control of the task's page for a failed, changed or refused Inventory
 read: the current card reads "Inventory unavailable." or "Inventory changed.", and
-a refused scan's "Inventory unavailable for the refused scan. Check the location and
-reconnect its drive if needed." A held card names Resume all only when that can
+a refused scan's "Scan refused. Check the drive." A held card names Resume all only when that can
 release its own task.
 A failed reload of a read review changes neither card: the review keeps "View
 response unavailable. Select Reload view to retry." on its page, retried when the
 task is selected again or Reload view is used, never by a task refresh. Stable card elements
 stay attached during same-order repaint so trusted press/release survives.
-Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
-headlines may wrap at native minimum instead of forcing horizontal overflow.
+Keep the rail's 18 rem cap, 14 px headlines and one-line paths. Use
+short status text such as "Plan again for a fresh review." Keep the full
+explanation in the tooltip and the task's accessible description. Allow
+headlines, combined warnings and long progress details to wrap.
 
 The rail header has no title. One row holds Filter at the left and
 the **Actions** chevron immediately before New task at the right.
@@ -1607,7 +1608,7 @@ canceled."
   check canceled part way stays gray and Finished when its result names no problem, even
   if it had found a file missing or changed.
 - An Inventory scan that completed but left something unread (`scan_unread`, same rule) makes the
-  card yellow, Inventory scan incomplete, "Part of this location could not be scanned."
+  card yellow, Inventory scan incomplete, "Some items couldn’t be scanned."
   The host says so as the scan's session is released, so until then the card keeps what
   the scan before it left: Inventory scan completed for a first scan, and Inventory scan
   incomplete for one that has now read everything. It describes the task, not one
@@ -1763,8 +1764,8 @@ paused and canceling from the observed lifecycle. While a sync execution or an
 integrity session reports item counts, the rail's detail reads counts, time
 remaining and rate in that order, with no percent (the rail's own progress bar
 shows it) and in a compact form ("3 of 10 · 1min 5s · 1.50 KiB/s": no "items",
-"20s", "1min 10s", "2h 30m"), so the elided line keeps the estimate; the line
-also stays in its tooltip.
+"20s", "1min 10s", "2h 30m"). Keep the estimate visible alongside any
+live warning. The tooltip gives the full explanation.
 `railProgressFacts` in `task_status.js` owns it, beside the cards' `progressFacts`.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.
@@ -2905,10 +2906,10 @@ it without actions) place that statement and do not decide by kind or
 view whether to state its warnings; a run with a warning never takes the
 completed or the canceled tone. A canceled check keeps what it had found: after a
 mismatch it reads Verification needs review, and otherwise names a checked file that
-had been modified or was missing. The rail and History add "It was canceled before it
-finished." after a mismatch; the Integrity card gives only the title. The rail line
-names a headline that is not a plain completion, then the short warnings (the tooltip
-keeps the full text). A run that completed
+had been modified or was missing. The rail and History name cancellation
+after a mismatch. The Integrity card gives only the title. The rail shows
+short warnings below the headline without repeating it. The tooltip
+keeps the full text. A run that completed
 and degraded only in recording or audit (headline degraded) is titled by what
 happened, such as Verification completed, in the degraded tone; only a
 verification that was incomplete reads incomplete. A Verify that created

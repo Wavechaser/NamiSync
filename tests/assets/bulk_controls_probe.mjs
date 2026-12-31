@@ -74,11 +74,13 @@ if (process.argv[3] === "rail") {
   for (const session_progress of ["none", "continuation"]) {
     renderBulk([live({ external_wait: true, session_progress })]);
     assert.ok(cardTexts().includes("Waiting for volume"));
-    assert.ok(cardTexts().some(text => /another NamiSync process/i.test(text)));
+    assert.ok(cardTexts().includes("Another NamiSync is using it."));
+    assert.ok(walk(bulkRail.element).some(node => /another NamiSync process/i.test(node.title)));
     assert.deepEqual([usable(pauseAll), usable(resumeAll), usable(stopAll)], [true, false, true]);
   }
   renderBulk([live({})]);
-  assert.ok(!cardTexts().some(text => /another NamiSync process/i.test(text)));
+  assert.ok(!cardTexts().includes("Another NamiSync is using it."));
+  assert.ok(!walk(bulkRail.element).some(node => /another NamiSync process/i.test(node.title)));
   for (const sessionKind of ["inventory", "sync-plan", "comparison", "storage"]) {
     const queued = taskWith(live({}), { sessionKind, taskKind: sessionKind,
       executionExists: false });
@@ -123,7 +125,7 @@ if (process.argv[3] === "rail") {
   batchBulk([blank], { pause: false, resume: true },
     new Map([["task-Bulk", { batchState: "queued", batchPaused: cause("batch_paused", { resume: true }) }]]));
   assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, true], "a halted batch can be resumed");
-  assert.deepEqual([cardTexts().includes("New task"), cardTexts().includes("Batch paused. Use Resume all to continue it.")], [true, true],
+  assert.deepEqual([cardTexts().includes("New task"), cardTexts().includes("Batch paused. Use Resume all.")], [true, true],
     "its task's card says so");
   batchBulk([live({ lifecycle_state: "running", can_pause: true })], { pause: false, resume: true });
   assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, true]);

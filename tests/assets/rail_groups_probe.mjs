@@ -58,7 +58,10 @@ const STATES = [
   ["storage scan", live("storage", "running"), "planning", "active"],
   ["storage gaps", ended("storage", "completed", {integrity:"not-run"}, {scanUnread:true}), "completed", "finished"],
   ["storage canceled", ended("storage", "canceled", {headline:"canceled", canceled:true}), "canceled", "finished"],
-  ["storage refused", ended("storage", "refused", {headline:"refused"}), "error", "attention"],
+  ["storage refused", ended("storage", "refused", {headline:"refused",
+    error:"The total size is too large. Choose a smaller folder."}), "error", "attention"],
+  ["recorded comparison canceled", ended("comparison", "canceled", {headline:"canceled", canceled:true},
+    {form:{...FORM, setup:{record:true}}}), "canceled", "finished"],
   ["storage failed", ended("storage", "failed", {headline:"failed"}), "error", "attention"],
   ["scanning", live("inventory", "running"), "planning", "active"],
   ["planning", live("sync-plan", "running"), "planning", "active"],
@@ -164,7 +167,11 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     session_id: null, session_state: null, session_released: false, folder_labels: labels,
   }, kind));
   rail.render(records, null, null, "task", null, new Map());
+  const lines = ["Plan again for a fresh review.", "Select Compare to rescan.", "Full scan checks the whole folder.", "Select Scan to rescan."];
   cardsOf(rail).forEach((card, i) => {
+    const status = card.children[1];
+    assert.deepEqual([status.textContent, status.title], [lines[i], taskStatusDigest(records[i]).detail]);
+    assert.equal(card.ariaDescription, status.title);
     const paths = walk(card).filter(node => node.classList.contains("nami-labeled-path") && !node.hidden);
     assert.deepEqual(paths.map(row => row.children[0].textContent), saved[i][2]);
     assert.deepEqual(paths.map(row => row.children[1].title), saved[i][1]);
@@ -181,6 +188,15 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     if (name === "storage canceled") assert.equal(digest.title, "Storage canceled");
     assert.deepEqual([cardTone(value, digest), taskGroup(value, viewOf(view))], [tone, group], name);
     rail.render([value], null, null, "task", null, new Map([[value.id, viewOf(view)]]));
+    const status = cardsOf(rail)[0].children[1];
+    if (name === "storage refused") {
+      assert.equal(status.textContent, "Select task to review issues.");
+      assert.match(status.title, /Choose a smaller folder/);
+    }
+    if (name === "recorded comparison canceled") {
+      assert.equal(digest.title, "Comparison incomplete");
+      assert.match(status.textContent, /Canceled/);
+    }
     assert.equal(cardsOf(rail)[0].dataset.headlineStatus, tone, `${name}: the card shows the tone its group reads`);
   }
 }
@@ -408,11 +424,12 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   }
   // The unread scan itself is the current session's own finding: its card says so from its
   // release, beside its warnings, and an earlier red one still shows before it.
+  const scanLine = "Some items couldn’t be scanned.";
   for (const [taskKind, sessions, title, tone, line, detail] of [
-    ["inventory", [partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
-    ["inventory", [refresh, wrong, clean, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
-    ["inventory", [[...degradedScan, { scan_unread: true }]], "Inventory scan incomplete", "degraded", `${UNREAD} ${auditLine}`, `${UNREAD} ${AUDIT}`],
-    ["sync-plan", [incomplete, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
+    ["inventory", [partly], "Inventory scan incomplete", "degraded", scanLine, UNREAD],
+    ["inventory", [refresh, wrong, clean, partly], "Inventory scan incomplete", "degraded", scanLine, UNREAD],
+    ["inventory", [[...degradedScan, { scan_unread: true }]], "Inventory scan incomplete", "degraded", `${scanLine} ${auditLine}`, `${UNREAD} ${AUDIT}`],
+    ["sync-plan", [incomplete, partly], "Inventory scan incomplete", "degraded", scanLine, UNREAD],
     ["sync-plan", [failed, partly], "Execution failed", "error", `${scanned} ${UNREAD}`, `Disk error. ${scanned} ${UNREAD}`],
   ]) {
     const value = run(taskKind, ...sessions), digest = railDigest(value, true);
