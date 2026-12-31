@@ -24,6 +24,7 @@ The first [bugfix pass](#first-bugfix-pass) is complete.
 The three [closeout fixes](#closeout-fixes) are complete.
 The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
+[O31–O34](#memory-per-sync-and-inventory-row) are proposed for Segment O.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete. Release remains
@@ -1193,7 +1194,8 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
 
 - **Aim.** Reduce waits for review, History, database opens, queued tasks
   and ordinary verification. Assess the remaining costs of reopening saved
-  work and preparing for Windows session end. Service the open defects below.
+  work and preparing for Windows session end. Reduce the memory retained
+  by Sync and Inventory rows. Service the open defects below.
 - **Status.** O1–O7 closed on 2026-12-28 after the user confirmed S38.
   The product comparisons and O6 apply to their recorded inputs. O4
   and O5 closed on decisions. O8, O27 and O28 closed on 2026-12-30
@@ -1203,7 +1205,7 @@ accepted both banner samples. Their visual appearance remains unconfirmed.
   [first bugfix pass](#first-bugfix-pass). O14–O16 closed the three
   [closeout fixes](#closeout-fixes). O17–O26 are the
   [second bugfix pass](#second-bugfix-pass). O29 and O30 closed after
-  the [sibling review](#m2-sibling-review).
+  the [sibling review](#m2-sibling-review). O31–O34 were proposed on 2026-12-31.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1490,6 +1492,47 @@ during Retry (`3c5ed75e`) and recovery after an Inventory limit
 finished both saved attempts after restart. Full-scale growth is inferred.
 Independent diff and integrated reviews passed. Interfaces and Workflows
 passed 7,459 tests and all 13 import contracts held.
+
+#### Memory per Sync and Inventory row
+
+O31–O34 can ship independently on the current desktop and workflows.
+Start with O31. Compare each change separately on matched inputs from
+the [row study](PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
+Require less retained memory for the affected population with equivalent
+results. Count shared objects once across owners. Report process private
+bytes, construction peak and elapsed time separately. Keep admission
+charges, stored formats, wire replies and review authority unchanged.
+Renew affected [scale checks](PRESENTATION.md#focused-scale-acceptance).
+
+- **M2-O31 Release live Sync results after capture** (proposed).
+  Once the desktop has installed the matching [retained execution review](PRESENTATION.md#retained-execution-review-and-evidence-classification),
+  release its live operation and automatic Verify result dictionaries.
+  Preserve membership, gap and revision facts. Keep live results through
+  pause, recovery and unsuccessful handoff. Compare completed windows and
+  details with and without automatic Verify, including failures, gaps,
+  repeated release and a later ordinary Verify. Missing results stay unknown.
+- **M2-O32 Share equal Inventory evidence** (proposed).
+  In ledger reads, share identical immutable observed and attested stats
+  after validating both in full. Reuse repeated scalar values within a
+  bounded read-local scope. Preserve raw snapshots for review and integrity.
+  Compare fresh, baselined, verified and partly changed inventories,
+  including metadata-only differences, missing identities, mismatches,
+  invalidations and malformed inputs. Check windows and exact details.
+- **M2-O33 Derive Inventory file rollups on demand** (proposed).
+  Keep complete folder aggregates. Derive a leaf file's rollup from its
+  published snapshot when requested by a review window, without I/O or
+  revisiting other rows. Use the same counting rules for both. Compare
+  every count, size, overflow and partial flag across filters and sorts,
+  including missing, acknowledged and unsupported rows, synthetic folders
+  and notices. Measure repeated 256-row windows as well as cold construction.
+- **M2-O34 Share repeated facts in Sync plans** (proposed).
+  Reuse immutable stats from the same observation, equal path keys across
+  identity assignments and Plan projection, and identical single-parent
+  dependencies. Keep exact spellings, independent destination validation
+  and operation order. Compare plans, fingerprints, selections and review
+  windows for copies, updates, no-ops, moves, recasing, blocked groups,
+  nonidentity assignments and long Unicode paths. Check execution and
+  saved-plan round trips without changing the decoder's contract.
 
 ### Segment S — Simplify The Desktop
 

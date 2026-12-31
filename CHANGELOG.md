@@ -48,6 +48,13 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Investigate memory per Sync and Inventory row (2026-12-31)
+
+Proposed [O31–O34](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) after
+[measuring open tasks](docs/PERFORMANCE.md#sync-and-inventory-row-memory--2026-12-31).
+The proposals release superseded Sync results, share equal evidence and
+plan facts, and derive file rollups on demand. No product changes.
+
 #### Scan FAT-family drives with missing root timestamps (2026-12-31)
 
 Sync can plan from or to [a volume with no root timestamps](docs/BUGS.md#bug-0543).

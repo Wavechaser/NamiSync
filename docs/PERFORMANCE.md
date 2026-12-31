@@ -309,6 +309,41 @@ in milliseconds per call, was 4.19 versus 1.71 for ledger instance ID and
 after warm-up. This isolates repeat opens and says little about first open
 or the cost of reading populated History pages.
 
+### Sync and Inventory row memory — 2026-12-31
+
+Design diagnostics at `aa103508`, CPython 3.15.2 x64 on Windows, F:.
+Use the desktop task registry over the real service without WebView2.
+Compare fresh processes on the same 100,000 files, 100 per folder, sizes
+10–1,009 bytes cycling, with an empty Sync target or a fresh ledger.
+Read the first 256 rows after release. Before walking objects, collect
+garbage and sample Windows private bytes relative to the empty host.
+Sum Python object sizes reachable from the registry, counting identities
+once across service, workflow and view owners, excluding code, classes,
+enums and external runtime internals. Divide by 101,000 displayed rows.
+One pair per task, with scratch substitutions only. Producer SHA-256
+prefixes `F607CA0685C23EBE` and `24B0487EB4B5FDA3`.
+
+| Open task | Bytes per row, current → trial | Private MiB above empty, current → trial |
+| --- | ---: | ---: |
+| Sync, shared stats, keys and parent dependencies | 1,746.1 → 1,482.5 | 201.32 → 179.01 |
+| Inventory, shared values and derived leaf rollups | 1,519.0 → 1,173.8 | 187.76 → 152.90 |
+
+The Sync artifact alone went from 1,018.7 to 819.5 bytes per row.
+On separate 3,000-file copy, no-op and long Unicode mixed trees,
+plans, projections, fingerprints and selection digests matched
+(`F5B843527AE6203A`). Inventory rollups, snapshots and windows matched
+after changing half of 1,200 baselined files. Only the 600 unchanged
+files shared their observed and attested stat (`D1B25AC4CC4E38E3`).
+
+After 1,500 real copies (1,515 rows) or 1,000 with automatic Verify
+(1,010 rows), clearing the two live result dictionaries after terminal
+capture saved 218 or 418 bytes per displayed row. All six windows in
+the first run, four in the second and three details per run matched.
+The corresponding Inventory views with evidence saved 672 or
+719 bytes per row with both Inventory substitutions (`23C3AE3CD2FFA12F`).
+These small runs used 10-byte files. The trials do not establish release
+ordering under failure, memory limits or a latency improvement.
+
 ## Disk usage study
 
 Diagnostic only. Compare directory listing EOF, `lstat` EOF and allocated
