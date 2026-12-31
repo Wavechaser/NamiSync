@@ -166,9 +166,23 @@ _STEPS = (
       await until(() => rows()[0]?.textContent.includes("direct.bin"));
       return {rows:text()};
     """, None),
+    ("narrow", """
+      const list = find(".nami-storage .nami-plan-review__list");
+      const before = layout().widths;
+      const handle = find('.nami-storage [data-column="filename"]');
+      handle.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+      list.scrollLeft = list.scrollWidth;
+      const contents = find('.nami-storage [data-sort-column="contents"]');
+      const rect = contents.getBoundingClientRect();
+      return {...layout(), before, scroll:list.scrollLeft,
+        reachable:contents.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))};
+    """, "storage-scrolled"),
+    ("sort_contents", 'return press("Contents");', None),
     ("double_click", """
+      await until(() => rows()[0]?.textContent.includes("nested"));
+      find(".nami-storage .nami-plan-review__list").scrollLeft = 0;
       const folder = find('.nami-storage .nami-tree-row[data-folder="true"]');
-      const rect = folder.getBoundingClientRect();
+      const rect = folder.firstElementChild.getBoundingClientRect();
       const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
       if (!folder.contains(document.elementFromPoint(x, y))) throw new Error("Folder is obscured");
       return {double:{x,y}};
@@ -260,15 +274,25 @@ def step_script(body: str, paths: dict[str, object]) -> str:
       const rect = control("Rescan").getBoundingClientRect();
       const folder = find('.nami-storage .nami-tree-row[data-folder="true"]');
       const size = folder.querySelector(".nami-storage__size");
-      const list = find(".nami-storage .nami-plan-review__list").getBoundingClientRect();
+      const list = find(".nami-storage .nami-plan-review__list");
+      const bottom = list.getBoundingClientRect().bottom;
+      const headers = [...list.querySelectorAll(".nami-file-list__header-cell")];
+      const widths = [...folder.children].map(cell => cell.clientWidth);
       return {rows:text(), totals:find(".nami-storage__totals").textContent,
         disclosure:find(".nami-storage").innerText.includes("Listing sizes can lag"),
-        columns:[...document.querySelectorAll(".nami-storage [data-sort-column]")].map(b => b.textContent),
+        columns:headers.map(cell => cell.textContent), widths, available:list.clientWidth,
+        aligned:headers.every((header, i) => {
+          const {x, width} = header.getBoundingClientRect();
+          return width > 0 && rows().every(row => {
+            const cell = row.children[i].getBoundingClientRect();
+            return Math.abs(x - cell.x) < 1 && Math.abs(width - cell.width) < 1;
+          });
+        }),
+        modified:folder.children[2].textContent, contents:folder.children[3].textContent,
         share:folder.ariaDescription, tooltip:size.title, bars:Boolean(find('.nami-storage .nami-tree-row .nami-progress')),
-        nameWidth:folder.firstElementChild.clientWidth, sizeWidth:size.clientWidth,
         fits:panel.scrollWidth <= panel.clientWidth + 1 && rect.x > 0
-          && rect.right <= innerWidth && rect.bottom <= innerHeight && list.bottom <= innerHeight
-          && rows().every(row => row.getBoundingClientRect().bottom <= list.bottom)};
+          && rect.right <= innerWidth && rect.bottom <= innerHeight && bottom <= innerHeight
+          && rows().every(row => row.getBoundingClientRect().bottom <= bottom)};
     }
     try {
     """ + body + """

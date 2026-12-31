@@ -3157,24 +3157,14 @@ body {
   --nami-file-column-size: var(--storage-column-size-default);
   --nami-file-column-modified: var(--storage-column-modified-default);
   --nami-file-column-contents: var(--storage-column-contents-default);
+  /* While scrolling, narrowing Contents must still give its space to Name. */
+  min-inline-size: calc(var(--storage-column-name-min) + var(--storage-column-size-default)
+    + var(--storage-column-modified-default) + var(--storage-column-contents-default));
 }
 
 .nami-storage .nami-file-list__grid :is(.nami-file-list__header, .nami-tree-row) {
-  grid-template-columns: minmax(9rem, 1fr) var(--nami-file-column-size)
+  grid-template-columns: minmax(var(--storage-column-name-min), 1fr) var(--nami-file-column-size)
     var(--nami-file-column-modified) var(--nami-file-column-contents);
-}
-
-.nami-storage .nami-file-list__grid[data-columns="3"] :is(.nami-file-list__header, .nami-tree-row) {
-  grid-template-columns: minmax(9rem, 1fr) var(--nami-file-column-size) var(--nami-file-column-modified);
-}
-
-.nami-storage .nami-file-list__grid[data-columns="2"] :is(.nami-file-list__header, .nami-tree-row) {
-  grid-template-columns: minmax(9rem, 1fr) var(--nami-file-column-size);
-}
-
-.nami-storage .nami-file-list__grid[data-columns="2"] .nami-tree-row > :nth-child(n+3),
-.nami-storage .nami-file-list__grid[data-columns="3"] .nami-tree-row > :last-child {
-  display: none;
 }
 
 .nami-storage .nami-file-row__cell.nami-storage__size {

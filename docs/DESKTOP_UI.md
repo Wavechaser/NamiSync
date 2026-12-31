@@ -2070,8 +2070,8 @@ can include released ready and canceled scans. Failed or refused scans stay open
   remains available through the table. Forced colors use system outlines
   and keep the current folder's name and size on the system highlight.
   **Show chart** and **Hide chart** adjust the split. Start collapsed
-  below 860 px of content width. Keep Name and Size in the narrow table,
-  then add Modified and Contents as space allows.
+  below 860 px of content width. Keep all four columns in the table's
+  horizontal scroll area. Give Name any extra width.
 - At the scan root, **View .synctrash** opens the marked folder even
   when it is outside the chart or current window. Omit it for skipped folders.
 - The card keeps Back, Forward, breadcrumbs and Rescan beside the folder's
@@ -2082,8 +2082,8 @@ can include released ready and canceled scans. Failed or refused scans stay open
 - Name starts with folders first. Size mixes files and folders, using
   subtree totals for folders. Show the share of the scanned folder in
   the size tooltip and row description. Modified
-  shows local time. Contents shows file and folder counts when there is
-  room. Missing sort values come last. Large listings explain why sorting
+  shows local time to the minute (`yyyy-MM-dd HH:mm`). Contents shows file
+  and folder counts. Missing sort values come last. Large listings explain why sorting
   is restricted to descending size and group omitted files in one row.
 - Folder totals and names come from the scan. Files come from the focused
   listing. A short notice explains listing lag and hard links. Rows mark

@@ -208,11 +208,21 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert report["deep"]["root"] == "Film" and report["deep"]["depth"] == "2"
     assert ".synctrash" in report["trash"]["path"]
     assert report["trash"]["ancestor"] == "Studio" and report["trash"]["current"] == ".synctrash"
-    assert "Contents" in report["full"]["columns"]
+    for size in ("default", "full", "minimum", "narrow"):
+        result = report[size]
+        assert result["fits"] and not result["bars"] and result["aligned"], result
+        assert result["columns"] == ["Name", "Size", "Modified", "Contents"], result
+        assert result["widths"][0] > result["widths"][1] > 0, result
+        assert len(result["modified"]) == 16 and result["contents"] == "1 file, 0 folders", result
+    full, minimum, narrow = report["full"], report["minimum"], report["narrow"]
+    assert full["widths"][1:] == minimum["widths"][1:] == report["default"]["widths"][1:]
+    assert full["widths"][0] > minimum["widths"][0], (full, minimum)
+    assert abs(sum(full["widths"]) - full["available"]) <= 1, full
+    assert narrow["scroll"] > 0 and narrow["reachable"], narrow
+    name, size_width, modified, contents = narrow["before"]
+    assert narrow["widths"] == [name + 8, size_width, modified, contents - 8], narrow
     for size in ("default", "minimum"):
         result = report[size]
-        assert result["fits"] and not result["bars"] and result["nameWidth"] > result["sizeWidth"] > 0, result
-        assert result["columns"][:3] == ["Name", "Size", "Modified"], result
         assert result["disclosure"] and "2 files, 1 folder" in result["totals"], result
         assert "320.00 KiB" in result["totals"] and result["share"] == "80% of scanned folder", result
         assert "262143 bytes" in result["tooltip"], result

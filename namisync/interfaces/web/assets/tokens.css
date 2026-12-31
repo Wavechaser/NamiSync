@@ -71,8 +71,9 @@
   --comparison-column-status-default: 11rem;
   --comparison-column-size-default: 6rem;
   --comparison-column-modified-default: 10rem;
+  --storage-column-name-min: 9rem;
   --storage-column-size-default: 7rem;
-  --storage-column-modified-default: 10rem;
+  --storage-column-modified-default: 9rem;
   --storage-column-contents-default: 11rem;
   --storage-opacity-full: 1;
   --storage-opacity-1: 0.9;

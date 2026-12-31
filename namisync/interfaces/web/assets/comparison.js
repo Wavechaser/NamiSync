@@ -35,7 +35,7 @@ const EMPTY_ADOPTION = {
   mixed:"No matching pair has a usable checksum on one side and a missing checksum on the other. Check Inventory.",
 };
 const differences = n => `${n.toLocaleString()} difference${n === 1 ? "" : "s"}`;
-const modified = time => time === null ? "—" : formatLocalDateTime(Number(BigInt(time) / 1000000n), true);
+const modified = (time, seconds = true) => time === null ? "—" : formatLocalDateTime(Number(BigInt(time) / 1000000n), seconds);
 const size = bytes => bytes === null ? "—" : formatByteCount(bytes);
 
 function status(row) {
@@ -112,7 +112,7 @@ function storageRow(node, row, view) {
   bytes.title = [row.size !== null && row.size + " bytes on disk", share, logicalSize(row.logical)].filter(Boolean).join(" · ");
   if (share) node.ariaDescription = share;
   node.append(bytes);
-  for (const value of [modified(row.modified), row.is_container && row.size !== null ? contents(row) : "—"]) {
+  for (const value of [modified(row.modified, false), row.is_container && row.size !== null ? contents(row) : "—"]) {
     const cell = element("div", "nami-file-row__cell", value);
     cell.title = value;
     node.append(cell);
@@ -204,10 +204,10 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const rows = element("div", "nami-table__body nami-plan-review__rows");
   const chart = storage ? createStorageChart(rows, navigate) : null;
   rows.ariaLabel = storage ? "Folder contents" : "Compared items";
-  const makeHeader = specs => createTableHeader(columns, grid, specs.map(([name, label, minimum]) =>
+  const specs = storage ? STORAGE_COLUMNS : COLUMNS;
+  const header = createTableHeader(columns, grid, specs.map(([name, label, minimum]) =>
     ({name, label, minimum, flexible:name === "filename", sort:name})),
     patch => change(patch.sortColumn === "path" ? {...patch, sortColumn:"filename"} : patch));
-  let header = makeHeader(storage ? STORAGE_COLUMNS : COLUMNS);
   const totals = element("div", "nami-storage__totals");
   const trash = button("View .synctrash", "nami-button nami-hyperlink-button");
   trash.addEventListener("click", () => navigate(visit.view.trash_node_id));
@@ -257,14 +257,6 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       chart.card.hidden = !visible;
       chartToggle.ariaExpanded = String(visible);
       renderText(chartToggle, visible ? "Hide chart" : "Show chart");
-      const width = list.clientWidth;
-      const count = width < 458 ? 2 : width < 688 ? 3 : 4;
-      if (columns.children.length !== count) {
-        header.dispose();
-        grid.dataset.columns = String(count);
-        header = makeHeader(STORAGE_COLUMNS.slice(0, count));
-        paint();
-      }
     }
     header.refresh();
   }

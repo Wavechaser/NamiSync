@@ -470,7 +470,9 @@ cases.set("storage-view", async () => {
   }, {expanded:true}, "storage");
   const show = () => panel.render(h.task, h.railViews.get(TASK_A));
   const rows = panel.element.querySelector(".nami-plan-review__rows");
-  panel.element.querySelector(".nami-plan-review__list").clientHeight = 250;
+  const list = panel.element.querySelector(".nami-plan-review__list");
+  list.clientHeight = 250;
+  list.clientWidth = 350;
   const button = label => panel.element.querySelectorAll("button").find(b => b.textContent === label || b.ariaLabel === label);
   function respond(i, ...entries) {
     const {revision, anchor, reply} = pages[i];
@@ -482,7 +484,8 @@ cases.set("storage-view", async () => {
       }))});
   }
   const folder = ["folder", "photos", "80", {files:11, unread:true}];
-  const file = ["file", "temp", "20", {owned:true, cloud:true}];
+  const modified = String(BigInt(new Date(2026, 6, 8, 9, 5, 43).getTime()) * 1000000n);
+  const file = ["file", "temp", "20", {owned:true, cloud:true, modified}];
   const gaps = [["skipped", "link", null, {unread:true, logical:null}],
     ["folder", "denied", null, {unread:true, logical:null}], ["file", "sparse", "0"]];
   show();
@@ -504,6 +507,13 @@ cases.set("storage-view", async () => {
   const chart = panel.element.querySelector(".nami-icicle");
   assert.ok(chart.hidden && !button("Show chart").hidden);
   button("Show chart").dispatch("click");
+  assert.deepEqual(panel.element.querySelectorAll(".nami-plan-review__sort").map(b => b.textContent),
+    ["Name", "Size", "Modified", "Contents"]);
+  const [photos, temp] = rows.querySelectorAll(".nami-tree-row");
+  assert.equal(photos.children[2].textContent, "—");
+  assert.equal(photos.children[3].textContent, "11 files, 0 folders");
+  assert.equal(temp.children[2].textContent, "2026-07-08 09:05");
+  assert.equal(temp.children[2].title, temp.children[2].textContent);
   assert.ok(!chart.hidden && chart.ariaHidden === "true");
   assert.match(chart.textContent, /phot⟦U\+202E⟧os/);
   assert.deepEqual(rows.querySelectorAll(".nami-file-row__name").map(cell => cell.title),
