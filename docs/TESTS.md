@@ -273,7 +273,9 @@ task after a file is added. It scans on demand, changes tabs and sends
 the fresh comparison to an editable Sync draft.
 The installed Storage journey checks both window sizes, forced colors,
 keyboard travel, double-click, sorting, handoff to Compare folder and
-snapshot replacement on isolated folders. It follows a four-level icicle
+snapshot replacement and logical size tooltips on isolated folders.
+The task shell also opens the target in Storage after a space refusal.
+The Storage journey follows a four-level icicle
 branch, checks label fitting, linked highlights across row windows,
 narrow collapse and the root trash shortcut. Scanner and workflow fixtures
 cover whole-volume accounting without enumerating a user's drive.

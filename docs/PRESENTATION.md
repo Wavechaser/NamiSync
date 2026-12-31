@@ -647,25 +647,29 @@ do not prove freshness. A failed listing retains totals, crumbs, chart
 and snapshot children. Retry rereads only the focused listing under the
 current view revision. Never substitute another folder's files.
 
-Name groups folders first. Size mixes files and folder subtree totals.
+Name groups folders first. Size mixes files and folder subtree totals
+using estimated allocation by name. Show the logical length in the
+tooltip. Use the focused folder's by-name estimate for each share.
 Contents ranks folders by the sum of descendant file and folder counts.
 Missing values follow known ones in either direction. Ties use folded then
 original name. Past the [listing limit](DEFENSE.md#13-stage-6-scalar-and-retention-walls) keep
-descending size order and show a summary for omitted files. At a drive
-root append Not scanned, even if the remainder is unknown or negative.
-Neither summary is a filesystem item.
+descending size order and show a summary for omitted files. The summary
+has no filesystem actions. Drive figures stay outside the folder rows.
 
 ### Storage icicle
 
 The [icicle](DESKTOP_UI.md#storage-review) uses the folder census alone.
 `StorageReview` caches its layout until focus changes. Sorting the table
 does not move blocks. The server partitions only the focused folder's
-scanned bytes. Zero or unknown totals give no server blocks. The page
-adds a leftmost focus block and uses the same snapshot's drive capacity
-for the scale when known. Positive unaccounted usage and free space
-follow the scanned bytes. When logical sizes exceed usage, show a
-separate used/free column and scale the file tree to its own total.
-An unmeasured gap gets an unscaled label outside the plot.
+estimated allocation by name. Zero or unknown totals give no server
+blocks. The page adds the focus block. At a drive root it also adds a
+separate column to the left. Subtract [scanned space](WORKFLOWS.md#disk-usage)
+from usage for other used space and usage from capacity for free space.
+Missing inputs or negative results leave that component unknown. Scale
+only a consistent partition to capacity. Fall back to used and free
+when scanned space is unknown or exceeds usage. With no usable capacity
+leave the column unscaled. Keep the known figures in the table header
+even when the chart is collapsed.
 
 Tune `CHART_LEVELS` and `CHART_FOLDERS_PER_LEVEL` together in
 [storage_review.py](../namisync/interfaces/web/storage_review.py).

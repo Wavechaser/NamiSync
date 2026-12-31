@@ -203,9 +203,9 @@ on task retirement or close. This path uses no ledger, History or recents.
 
 A drive root retains repeated bytes when known, plus capacity and used
 space from the caller's total and free counters.
-Subtract scanned logical bytes for the remainder. A negative difference
-or unavailable counters leave it unknown. Allocation, compression and
-multiple names for a file can all affect the difference.
+Subtract repeated bytes from the root's estimated allocation to get
+scanned space. A missing input or negative result leaves it unknown.
+This correction does not change any folder or focused file size.
 
 Focusing a folder keeps the snapshot child directories and reads only
 direct file rows again, without volume custody. Compare direct file counts,
@@ -217,11 +217,13 @@ On failure discard all live rows and keep snapshot children and totals.
 
 Keep complete listings through 32,768 direct entries. Include retained
 child directories even when they have since vanished. Above the bound,
-retain every snapshot directory and the largest 4,096 files. Convert the
+retain every snapshot directory and the largest 4,096 files by estimated
+allocation. Convert the
 existing file list to a bounded heap and break size ties by folded name
 then exact spelling. Unknown sizes rank last. Compute omitted counts and
 bytes only after the full enumeration succeeds. If any omitted size is
-unknown, the omitted total is unknown too.
+unknown, the corresponding omitted total is unknown too. Track the
+logical and estimated totals independently.
 
 ## Folder comparison
 

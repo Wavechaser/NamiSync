@@ -971,8 +971,8 @@ function storageChart(chart, size) {
   if (size === null || size === "0") return chart.length === 0;
   const parents = new Map([[null, {depth:-1, start:0n, next:0n, end:BigInt(size)}]]);
   for (const block of chart) {
-    if (!isExactObject(block, ["node_id", "parent_id", "name", "depth", "offset", "size", "unread"])
-        || typeof block.unread !== "boolean" || !isScalar64(block.offset)
+    if (!isExactObject(block, ["node_id", "parent_id", "name", "depth", "offset", "size", "logical", "unread"])
+        || typeof block.unread !== "boolean" || !isScalar64(block.offset) || !isScalar64(block.logical)
         || !isScalar64(block.size) || block.size === "0") return false;
     const parent = parents.get(block.parent_id);
     if (!parent || block.depth !== parent.depth + 1
@@ -992,13 +992,18 @@ function storageChart(chart, size) {
 
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
-    "folders", "size", "volume", "used", "capacity", "changed", "listing_error", "limited", "unread", "chart", "trash_node_id"])
+    "folders", "size", "logical", "volume", "scanned", "used", "capacity", "changed", "listing_error", "limited",
+    "unread", "chart", "trash_node_id"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
     && [value.volume, value.changed, value.limited, value.unread].every(v => typeof v === "boolean")
     && (value.listing_error === null || !value.changed && !value.limited
       && isOneOf(value.listing_error, ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"]))
-    && storageBytes(value.size) && storageBytes(value.used)
-    && (value.used === null ? value.capacity === null : value.volume && !value.crumbs?.length
+    && storageBytes(value.size) && storageBytes(value.logical) && (value.size === null) === (value.logical === null)
+    && (!value.volume || !value.crumbs?.length)
+    && (value.scanned === null || value.volume && value.size !== null && isScalar64(value.scanned)
+      && BigInt(value.scanned) <= BigInt(value.size))
+    && storageBytes(value.used)
+    && (value.used === null ? value.capacity === null : value.volume
       && driveCounter(value.capacity) && value.capacity !== "0" && BigInt(value.used) <= BigInt(value.capacity))
     && storageSort(value.sort_column, value.sort_direction)
     && (!value.limited || value.sort_column === "size" && value.sort_direction === "descending")
@@ -1024,13 +1029,13 @@ export function updateStorageView(taskId, revision, view, focus) {
 
 function storageRow(row, index, total) {
   return isExactObject(row, ["node_id", "display", "depth", "is_container", "visible_index", "parent_visible_index",
-    "first_child_visible_index", "position_in_set", "set_size", "expanded", "kind", "size", "modified", "files",
+    "first_child_visible_index", "position_in_set", "set_size", "expanded", "kind", "size", "logical", "modified", "files",
     "folders", "owned", "cloud", "unread"]) && isNodeId(row.node_id) && isBoundedPath(row.display)
     && row.depth === 0 && row.visible_index === index && row.position_in_set === index + 1 && row.set_size === total
     && row.parent_visible_index === null && row.first_child_visible_index === null && row.expanded === null
-    && ["folder", "skipped", "file", "omitted", "remainder"].includes(row.kind) && row.is_container === (row.kind === "folder")
-    && (row.kind !== "skipped" || row.size === null && row.unread)
-    && storageBytes(row.size) && (row.modified === null || isScalar64(row.modified))
+    && ["folder", "skipped", "file", "omitted"].includes(row.kind) && row.is_container === (row.kind === "folder")
+    && (row.kind !== "skipped" || row.size === null && row.logical === null && row.unread)
+    && storageBytes(row.size) && storageBytes(row.logical) && (row.modified === null || isScalar64(row.modified))
     && [row.files, row.folders].every(isNonnegativeInteger)
     && [row.owned, row.cloud, row.unread].every(v => typeof v === "boolean");
 }

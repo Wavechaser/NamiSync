@@ -158,8 +158,8 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     for folder in (data, evidence, screenshots, root, other):
         folder.mkdir()
     (root / "nested").mkdir()
-    (root / "nested" / "inside.bin").write_bytes(b"x" * 20)
-    (root / "direct.bin").write_bytes(b"small")
+    (root / "nested" / "inside.bin").write_bytes(b"x" * (256 * 1024 - 1))
+    (root / "direct.bin").write_bytes(b"y" * (64 * 1024 - 1))
     (other / "new.bin").write_bytes(b"new")
     wide = root.parent / "Wide"
     wide.mkdir()
@@ -196,10 +196,11 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         assert result["fits"] and result["width"] > 0, result
         assert result["columns"][:3] == ["Name", "Size", "Modified"], result
         assert result["disclosure"] and "2 files, 1 folder" in result["totals"], result
-        assert "25 B" in result["totals"] and int(result["share"]) == 80, result
+        assert "320.00 KiB" in result["totals"] and int(result["share"]) == 80, result
+        assert "262143 bytes" in result["tooltip"], result
         folder_row, file_row = result["rows"]
-        assert "nested" in folder_row and "20 B" in folder_row
-        assert "direct.bin" in file_row and "5 B" in file_row
+        assert "nested" in folder_row and "256.00 KiB" in folder_row
+        assert "direct.bin" in file_row and "64.00 KiB" in file_row
     assert report["minimum"]["collapsed"]
     assert report["forced_chart"] == {"outlined": True, "legend": True, "contrast": True}
     assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]

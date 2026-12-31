@@ -4,26 +4,44 @@ import { renderFilesystemText, renderText, visibleFilesystemText } from "./rende
 
 const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
 
-// Physical usage and logical bytes can disagree, particularly with hard links.
-// If logical bytes exceed usage, give the drive split its own scale.
+export function driveBreakdown(view) {
+  const bytes = value => value === null ? null : BigInt(value);
+  const capacity = bytes(view.capacity);
+  const used = bytes(view.used);
+  const scanned = bytes(view.scanned);
+  const other = used !== null && scanned !== null && used >= scanned ? used - scanned : null;
+  const free = capacity !== null && used !== null && capacity >= used ? capacity - used : null;
+  return {capacity, used, scanned, other, free};
+}
+
+export function logicalSize(value) {
+  return value === null ? "Logical size unknown" : "Logical size: " + formatByteCount(value) + " (" + value + " bytes)";
+}
+
 function layout(view, path) {
   const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1);
-  const scanned = BigInt(view.size ?? 0);
-  const drive = view.capacity !== null;
-  const used = BigInt(view.used ?? 0);
-  const total = drive ? BigInt(view.capacity) : scanned;
-  const separate = drive && scanned > used;
-  const items = [{kind:"root", name, depth:0, size:total, offset:0n, total,
-    unread:view.unread, used:drive ? used : null}];
+  const total = BigInt(view.size ?? 0);
+  const depth = view.volume ? 1 : 0;
+  const items = [{kind:"root", name, depth, size:total, logical:view.logical, offset:0n, total, unread:view.unread}];
   for (const item of view.chart) {
-    items.push({...item, kind:item.node_id ? "folder" : "other",
-      depth:item.depth + (separate ? 2 : 1), total:separate ? scanned : total});
+    items.push({...item, kind:item.node_id ? "folder" : "other", depth:item.depth + depth + 1, total});
   }
-  if (separate && used) items.push({kind:"used", name:"Used", depth:1, offset:0n, size:used, total});
-  if (drive && used > scanned) items.push({kind:"gap", name:"Not scanned", depth:1,
-    offset:scanned, size:used - scanned, total});
-  if (drive && total > used) items.push({kind:"free", name:"Free space", depth:1,
-    offset:used, size:total - used, total});
+  if (view.volume) {
+    const {capacity, used, scanned, other, free} = driveBreakdown(view);
+    function segment(kind, name, offset, size) {
+      if (size) items.push({kind, name, depth:0, offset, size, total:capacity});
+    }
+    if (free === null) {
+      items.push({kind:"unknown", name:"Drive", depth:0, size:scanned, offset:0n, total:null});
+    } else {
+      if (other === null) segment("used", "Used", 0n, used);
+      else {
+        segment("scanned", "Scanned", 0n, scanned);
+        segment("gap", "Other used space", scanned, other);
+      }
+      segment("free", "Free space", used, free);
+    }
+  }
   return items;
 }
 
@@ -44,16 +62,23 @@ function block(item, levels) {
   const body = element("div", "nami-icicle__label");
   const name = element("span");
   renderFilesystemText(name, item.name ?? "Other");
-  const size = formatByteCount(item.size);
-  const usage = item.used == null ? "" : formatByteCount(item.used) + " / ";
-  body.append(name, element("span", "", (usage + size).replaceAll(".00 ", " ")));
+  const unscaled = item.kind === "unknown";
+  const size = unscaled ? "Unscaled" : formatByteCount(item.size);
+  body.append(name, element("span", "", size.replaceAll(".00 ", " ")));
   label.append(body);
-  const percent = share < 0.1 ? "<0.1" : share >= 99.95 && BigInt(item.size) !== item.total ? ">99.9" : Number(share.toFixed(1));
-  const info = usage + size + (item.depth ? " · " + percent + "%" : "") + (item.unread ? " · Partial" : "");
+  let info = size;
+  if (item.kind !== "root" && !unscaled) {
+    const percent = share < 0.1 ? "<0.1" : share >= 99.95 && BigInt(item.size) !== item.total ? ">99.9" : Number(share.toFixed(1));
+    info += " · " + percent + "%";
+  }
+  if (item.unread) info += " · Partial";
   const title = svg("title");
-  const bytes = item.size + (BigInt(item.size) === 1n ? " byte" : " bytes");
-  renderFilesystemText(title, (item.name ?? "Files and other folders") + " · " + info + " · " + bytes);
-  group.append(title, rect, label);
+  const bytes = unscaled ? "Capacity unknown" : item.size + (BigInt(item.size) === 1n ? " byte" : " bytes");
+  const logical = item.logical === undefined ? "" : " · " + logicalSize(item.logical);
+  renderFilesystemText(title, (item.name ?? "Files and other folders") + " · " + info + " · " + bytes + logical);
+  group.append(title);
+  if (!unscaled) group.append(rect);
+  group.append(label);
   return {group, item, info};
 }
 
@@ -68,8 +93,7 @@ export function createStorageChart(rows, navigate) {
   heading.append(ancestors, name, other);
   const detail = element("div", "nami-field__hint");
   const plot = svg("svg");
-  const gap = element("div", "nami-icicle__gap", "Not scanned · Size unknown");
-  card.append(heading, detail, plot, gap);
+  card.append(heading, detail, plot);
   const folders = new Map();
   let blocks = [];
   let active = null;
@@ -103,13 +127,12 @@ export function createStorageChart(rows, navigate) {
     plot.replaceChildren();
     active = selection?.nodeId;
     hovered = highlighted = null;
-    if (view.size === null) return;
+    blocks = [];
+    if (view.size === null && !view.volume) return;
     const items = layout(view, path);
     const levels = Math.max(...items.map(item => item.depth)) + 1;
     blocks = items.map(item => block(item, levels));
-    gap.hidden = !view.unread || items.some(item => item.kind === "gap");
-    hint = view.used !== null && BigInt(view.size) > BigInt(view.used)
-      ? "Drive usage and file sizes use separate scales."
+    hint = view.volume ? "Drive and folder sizes use separate scales."
       : items.some(item => item.node_id) ? "Select a folder to open it." : "Folder size";
     for (const node of blocks) {
       const {group, item} = node;

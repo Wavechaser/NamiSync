@@ -455,8 +455,13 @@ or press Enter on its table row to explore it. When Plan reports a space
 shortfall, **See what’s using target space** scans the displayed target
 path in a separate Storage task.
 Back stays inside Storage. Choose **Browse** to return to Setup.
-Drive charts show free space and any positive gap between used space and
-scanned sizes. **Partial** folders have a measured subtotal. Storage shows
+The table and chart estimate size on disk. Hover over a size for the
+logical length. Folder totals count each hard link by name. At a drive
+root, a separate column shows scanned space after accounting for repeated
+names, other used space and free space. If the estimates cannot be
+reconciled, the column shows the available drive counters instead.
+These figures cannot predict how much space deleting a file would free.
+**Partial** folders have a measured subtotal. Storage shows
 skipped folders by name without estimating their contents. Storage skips
 links to folders and folders marked for cloud recall. A scan needs stable
 folder IDs or a volume known to lack support for redirects.

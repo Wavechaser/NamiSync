@@ -8,7 +8,7 @@ import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { createReviewDetails } from "./review_details.js";
 import { createSearchBox } from "./review_toolbar.js";
 import { createRowMenu } from "./row_menu.js";
-import { createStorageChart } from "./storage_chart.js";
+import { createStorageChart, driveBreakdown, logicalSize } from "./storage_chart.js";
 import { currentSnapshot, form, sessionReleased, sessionState, stopAttempt } from "./task_record.js";
 import { comparisonRecording, storageCoverageNotice, taskCanStop, taskControls, taskStatusDigest } from "./task_status.js";
 
@@ -72,7 +72,15 @@ function decorateRow(node, row) {
 
 const count = (n, unit) => n.toLocaleString() + " " + unit + (n === 1 ? "" : "s");
 const contents = row => count(row.files, "file") + ", " + count(row.folders, "folder");
-const remainderInfo = "Not scanned includes skipped and unreadable areas and the difference between file sizes and space on disk.";
+function storageTotals(view) {
+  const folder = [size(view.size) + " on disk (estimated)", contents(view)];
+  if (view.volume) {
+    const {capacity, used, scanned, other, free} = driveBreakdown(view);
+    folder.push("Drive: " + size(scanned) + " scanned", size(other) + " other used",
+      size(free) + " free", size(used) + " used of " + size(capacity));
+  }
+  return folder.join(" · ");
+}
 
 function progressBar() {
   const bar = element("span", "nami-progress nami-progress--inline");
@@ -88,10 +96,11 @@ function storageRow(node, row, view) {
     : !row.unread ? null : row.size !== null ? "Partial" : row.is_container ? "Unreadable" : "Size unknown";
   const notes = [row.owned && "NamiSync", row.cloud && "Cloud", coverage].filter(Boolean);
   if (notes.length) name.append(element("span", "nami-field__hint", notes.join(" · ")));
-  name.title = row.kind === "remainder" ? remainderInfo : name.textContent;
+  name.title = name.textContent;
   const bytes = element("div", "nami-file-row__cell nami-storage__size");
   bytes.append(element("span", "", size(row.size)));
-  if (row.size !== null && row.kind !== "remainder" && Number(view.size) > 0) {
+  bytes.title = logicalSize(row.logical);
+  if (row.size !== null && Number(view.size) > 0) {
     const ratio = Number(row.size) / Number(view.size) * 100;
     const bar = progressBar();
     bar.setAttribute("role", "meter");
@@ -100,7 +109,7 @@ function storageRow(node, row, view) {
     bar.ariaValueMax = "100";
     bar.ariaValueNow = String(Math.min(100, Math.round(ratio)));
     bar.ariaValueText = Math.round(ratio) + "% of scanned folder";
-    bytes.title = row.size + " bytes · " + bar.ariaValueText;
+    bytes.title = row.size + " bytes on disk · " + bar.ariaValueText + " · " + bytes.title;
     paintProgress(bar, {value:Math.min(100, ratio)});
     bytes.append(bar);
   }
@@ -123,7 +132,6 @@ function storageStatus(view) {
     }[view.listing_error],
     view.changed ? "Changed since scan. Rescan to update folder totals." : null,
     view.limited ? "Too many entries. Only the largest files are listed, so only descending size order is available." : null,
-    view.volume ? remainderInfo : null,
   ].filter(Boolean).join(" ");
 }
 
@@ -200,7 +208,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     const stats = element("div", "nami-storage__stats");
     stats.append(totals, trash);
     card.append(stats, element("div", "nami-field__hint",
-      "Listing sizes can lag behind writes, especially for hard links. Each path counts separately."));
+      "Listing sizes can lag behind writes. Folder totals count hard links once per name."));
     content.append(chart.card);
   }
   card.append(list);
@@ -301,7 +309,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     toggle.disabled = visit.busy || !visit.page;
     toggle.ariaExpanded = String(detailsState.expanded);
     if (storage) {
-      chartToggle.hidden = view?.size == null;
+      chartToggle.hidden = !view?.volume && view?.size == null;
       trash.hidden = !view?.trash_node_id;
       trash.disabled = visit.busy;
       compare.hidden = !view;
@@ -331,9 +339,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       back.disabled = visit.busy || storage && !model.browse.back?.length;
       forward.disabled = visit.busy || !model.browse.forward?.length;
       if (storage) {
-        renderText(totals, [size(view.size) + " scanned", contents(view), view.volume
-          ? view.used === null ? "Used space unknown" : size(view.used) + " used on drive · "
-            + formatByteCount(BigInt(view.capacity) - BigInt(view.used)) + " free" : null].filter(Boolean).join(" · "));
+        renderText(totals, storageTotals(view));
+        totals.title = logicalSize(view.logical);
       } else renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
     }
     summary.hidden = storage && Boolean(view) && !notices;
@@ -424,7 +431,7 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
         filters?.close();
         const available = storage ? [] : [{id:"details", label:"Details", run:() => showDetails(id)}];
         if (currentRow(id)?.is_container) available.unshift({id:"open", label:"Open folder", run:() => navigate(id)});
-        if (["omitted", "remainder"].includes(currentRow(id)?.kind)) return;
+        if (currentRow(id)?.kind === "omitted") return;
         if (!adopt.hidden && !adopt.disabled && currentRow(id)?.is_container) {
           available.push({id:"adopt", label:"Adopt checksums in folder", run:() => review(id)});
         }

@@ -1441,9 +1441,15 @@ is the bounded literal `path`. Both task and session kind are `storage`.
 expected revision, nullable `focus_node_id` (null for root), `sort_column`
 (filename, size, modified or contents) and `sort_direction` (ascending or
 descending). A stale gesture only returns the current summary. It carries
-revision, sort, breadcrumbs, visible row count, scanned bytes and counts,
-volume flag, used bytes and capacity, unread, changed and limited flags.
-The counters are null together outside a measured drive root. Capacity
+revision, sort, breadcrumbs, visible row count, sizes and counts,
+volume flag, drive counters, unread, changed and limited flags.
+In the summary, rows and chart, `size` is estimated allocation by name
+and `logical` is the logical byte count. Both use signed-64 nonnegative
+decimal strings, nullable for unavailable measurements. Chart blocks
+always carry both. Only a drive root may report `scanned`, the [corrected
+estimate](WORKFLOWS.md#disk-usage) bounded by `size`. It may be unknown
+even when `used` and `capacity` are available, or known without them.
+Used and capacity are null together outside a measured drive root. Capacity
 uses the volume overview's unsigned counter bound and covers used bytes. The
 summary's `listing_error` is null on success, otherwise `unavailable`,
 `unsupported-name`, `incomplete`, `timeout` or `busy`. A failed listing
@@ -1451,14 +1457,14 @@ sets neither changed nor limited. An update with the same focus and sort
 retries a failed listing under the usual revision check. The summary
 also carries the chart and trash shortcut described below.
 `get_storage_window` uses the Inventory window request and requires the
-current revision. Its flat rows identify a folder, skipped folder, file, omitted group or
-remainder, with nullable decimal size and modified time, counts and owned,
+current revision. Its flat rows identify a folder, skipped folder, file or
+omitted group, with sizes, nullable modified time, counts and owned,
 cloud and unread flags. A `skipped` row has unknown size and cannot be
 opened. Only non-skipped snapshot folders can be navigation targets.
 
 In the Storage summary, `trash_node_id` identifies a direct, non-skipped
 `.synctrash` folder at the scan root, otherwise null. Each block of `chart` carries `node_id`, `parent_id`,
-`name`, zero-based `depth`, `offset`, `size` and Boolean `unread`.
+`name`, zero-based `depth`, `offset`, `size`, `logical` and Boolean `unread`.
 The focus is the null parent. A neutral remainder has null id and name.
 Offsets from the top of the whole chart and positive sizes are decimal
 byte strings. The browser checks unique ids, parentage, depth and exact

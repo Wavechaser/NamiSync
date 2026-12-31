@@ -61,8 +61,8 @@ class StorageFile:
 
     def __lt__(self, other: StorageFile) -> bool:
         """The least desirable survivor leads the heap, breaking ties by name."""
-        if self.size != other.size:
-            return self.size is None or (other.size is not None and self.size < other.size)
+        if self.allocated != other.allocated:
+            return self.allocated is None or (other.allocated is not None and self.allocated < other.allocated)
         return (fold_path_text(self.name), self.name) > (fold_path_text(other.name), other.name)
 
 
@@ -75,6 +75,7 @@ class StorageListing:
     limited: bool = False
     omitted_files: int = 0
     omitted_bytes: int | None = 0
+    omitted_logical: int | None = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,11 +95,11 @@ class StorageSnapshot:
         return self.root.volume
 
     @property
-    def remainder(self) -> int | None:
-        scanned = self.folders[0].size
-        if self.used is None or scanned is None or self.used < scanned:
+    def scanned(self) -> int | None:
+        total = self.folders[0].allocated
+        if total is None or self.repeated_bytes is None or total < self.repeated_bytes:
             return None
-        return self.used - scanned
+        return total - self.repeated_bytes
 
     def path(self, index: int) -> str:
         return os.path.join(*(folder.name for folder in storage_chain(self.folders, index)))
@@ -121,7 +122,7 @@ class StorageSnapshot:
         children = self._children(index)
         missing = {self.folders[i].name for i in children}
         files: list[StorageFile] = []
-        count = size = allocated = unknown = 0
+        count = size = allocated = unknown_size = unknown_allocation = 0
         changed = limited = False
         try:
             for position, entry in enumerate(list_storage(self.root, chain, check), 1):
@@ -132,7 +133,8 @@ class StorageSnapshot:
                     count += 1
                     size = checked_add_signed_64(size, entry.size or 0, "live file bytes")
                     allocated = checked_add_signed_64(allocated, entry.allocated or 0, "live file allocation")
-                    unknown += entry.size is None
+                    unknown_size += entry.size is None
+                    unknown_allocation += entry.allocated is None
                 if not limited and max(position, count + len(children)) > _FULL_LISTING:
                     limited = True
                     files.sort(reverse=True)
@@ -159,10 +161,13 @@ class StorageSnapshot:
         changed |= bool(missing) or (count, size, allocated) != (
             folder.direct_files, folder.direct_bytes, folder.direct_allocated,
         )
-        omitted = size - sum(file.size or 0 for file in files)
-        if unknown > sum(file.size is None for file in files):
+        omitted = allocated - sum(file.allocated or 0 for file in files)
+        logical = size - sum(file.size or 0 for file in files)
+        if unknown_allocation > sum(file.allocated is None for file in files):
             omitted = None
-        return StorageListing(children, tuple(files), None, changed, limited, count - len(files), omitted)
+        if unknown_size > sum(file.size is None for file in files):
+            logical = None
+        return StorageListing(children, tuple(files), None, changed, limited, count - len(files), omitted, logical)
 
 
 def _fold(directories: list[StorageFolder], check: Callable[[], None]) -> tuple[StorageFolder, ...]:

@@ -74,18 +74,20 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             _finish(registry, run)
             assert registry.list_tasks().tasks[0].task_kind == "storage"
             summary = send("open_storage_view", task_id=task)
-            assert (summary["size"], summary["files"], summary["folders"]) == ("7", 2, 2)
+            assert (summary["logical"], summary["files"], summary["folders"]) == ("7", 2, 2)
             assert not summary["changed"] and not summary["volume"]
             assert summary["trash_node_id"] is None
             window = dict(task_id=task, expected_revision=0, offset=0, limit=256, anchor_node_id=None)
             rows = send("get_storage_window", **window)["rows"]
             assert [row["display"] for row in rows] == ["empty", "large", "abc"]
             folder = rows[1]["node_id"]
+            large, direct = rows[1]["size"], rows[2]["size"]
+            assert int(summary["size"]) == int(large) + int(direct)
             assert summary["chart"] == [
                 {"node_id": folder, "parent_id": None, "name": "large", "depth": 0,
-                 "offset": "0", "size": "4", "unread": False},
+                 "offset": "0", "size": large, "logical": "4", "unread": False},
                 {"node_id": None, "parent_id": None, "name": None, "depth": 0,
-                 "offset": "4", "size": "3", "unread": False},
+                 "offset": large, "size": direct, "logical": "3", "unread": False},
             ]
             update = dict(task_id=task, expected_revision=0, sort_column="size",
                           sort_direction="descending", focus_node_id=None)
@@ -99,19 +101,19 @@ def test_storage_admission_navigation_drift_and_replacement(tmp_path, monkeypatc
             with pytest.raises(ValueError):
                 send("get_storage_window", **window)
             ordered = send("get_storage_window", **(window | {"expected_revision": 1, "anchor_node_id": folder}))
-            assert ordered["anchor_visible_index"] == 0
-            assert [row["size"] for row in ordered["rows"]] == ["4", "3", "0"]
+            assert ordered["anchor_visible_index"] == int(int(large) <= int(direct))
+            assert [int(row["size"]) for row in ordered["rows"]] == sorted([int(large), int(direct), 0], reverse=True)
             (sub / "file").write_bytes(b"changed")
             go = update | {"focus_node_id": folder}
             assert send("update_storage_view", **go)["view_revision"] == 1
             focused = send("update_storage_view", **(go | {"expected_revision": 1}))
-            assert focused["changed"] and focused["size"] == "4"
-            assert focused["chart"] == [summary["chart"][1] | {"offset": "0", "size": "4"}]
-            assert send("get_storage_window", **(window | {"expected_revision": 2}))["rows"][0]["size"] == "7"
+            assert focused["changed"] and focused["size"] == large
+            assert focused["chart"] == [summary["chart"][1] | {"offset": "0", "size": large, "logical": "4"}]
+            assert send("get_storage_window", **(window | {"expected_revision": 2}))["rows"][0]["logical"] == "7"
             send("update_storage_view", **(update | {"expected_revision": 2}))
             sub.rename(root / "moved")
             gone = send("update_storage_view", **(go | {"expected_revision": 3}))
-            assert gone["listing_error"] == "unavailable" and gone["size"] == "4" and gone["total"] == 0
+            assert gone["listing_error"] == "unavailable" and gone["size"] == large and gone["total"] == 0
             assert gone["chart"] == focused["chart"]
             with pytest.raises(PlanningRefusedError):
                 send("start_storage", **(start | {"session_id": run.session_id,
@@ -203,7 +205,7 @@ def test_storage_points_to_root_trash_even_when_too_small_to_chart(tmp_path):
 def test_skipped_storage_folders_are_visible_but_cannot_be_focused(tmp_path):
     root = scanner.storage_root(str(tmp_path))
     folders = (
-        StorageFolder(None, str(tmp_path), None, False, False, listed=True, size=0, unread=True),
+        StorageFolder(None, str(tmp_path), None, False, False, listed=True, size=0, allocated=0, unread=True),
         StorageFolder(0, ".synctrash", None, True, False, skipped=True, unread=True),
         StorageFolder(0, "denied", None, False, False, unread=True),
     )
@@ -225,7 +227,7 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
 
     def folder(parent, name, size, *, unread=False):
         return StorageFolder(parent, name, None, False, False, listed=size is not None,
-                             size=size, unread=unread, incomplete=size is None)
+                             size=None if size is None else 2*size, allocated=size, unread=unread, incomplete=size is None)
 
     folders = (
         folder(None, "root", 100 * unit, unread=True),
@@ -265,7 +267,7 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
         patch.setattr(storage_review, "_chart", lambda *_: pytest.fail("sort rebuilt the chart"))
         assert view.update(expected_revision=0, focus_node_id=None, **sort)["chart"] == chart
     deeper = view.update(expected_revision=1, focus_node_id=chart[13]["node_id"], **sort)
-    assert deeper["capacity"] is None and deeper["used"] is None
+    assert deeper["capacity"] is None and deeper["used"] is None and deeper["scanned"] is None
     assert [b["name"] for b in deeper["chart"]] == ["last", "too deep"]
     assert [c["name"] for c in deeper["crumbs"]] == ["one", "large", "exact"]
     unknown = view.update(expected_revision=2, focus_node_id=f"node-{11:032x}", **sort)
@@ -320,6 +322,28 @@ def test_storage_custody_controls_and_full_rail(tmp_path, monkeypatch):
         assert [row.task_id for row in store.read()] == [replacement.task_id]
 
 
+@pytest.mark.parametrize("repeated, scanned", [(15, 60), (None, None), (76, None), (75, 0)])
+def test_drive_correction_keeps_by_name_chart_and_order(monkeypatch, repeated, scanned):
+    gib = 1 << 30
+    folders = (
+        StorageFolder(None, "root", None, False, False, listed=True, size=95*gib, allocated=75*gib),
+        StorageFolder(0, "small", None, False, False, listed=True, size=90*gib, allocated=20*gib),
+        StorageFolder(0, "large", None, False, False, listed=True, size=5*gib, allocated=55*gib),
+    )
+    monkeypatch.setattr(StorageSnapshot, "listing", lambda *_: StorageListing((1, 2)))
+    snapshot = StorageSnapshot(SimpleNamespace(volume=True), folders, 80*gib, 100*gib,
+                               None if repeated is None else repeated*gib)
+    view = StorageReview(snapshot)
+    summary = view.update(expected_revision=0, sort_column="size", sort_direction="descending", focus_node_id=None)
+    assert summary["scanned"] == (None if scanned is None else str(scanned*gib))
+    assert summary["size"] == str(75*gib) and summary["logical"] == str(95*gib)
+    assert [block["name"] for block in summary["chart"]] == ["large", "small"]
+    rows = view.window(expected_revision=1, offset=0, limit=2, anchor_node_id=None)["rows"]
+    assert [(row["display"], row["size"], row["logical"]) for row in rows] == [
+        ("large", str(55*gib), str(5*gib)), ("small", str(20*gib), str(90*gib)),
+    ]
+
+
 def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
     root = tmp_path / "empty"
     root.mkdir()
@@ -330,7 +354,7 @@ def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
         listing = StorageListing((), (
             StorageFile("unknown", None, None, None, False, False),
             StorageFile("large", 100, 100, 1, True, True),
-        ), limited=True, omitted_files=23, omitted_bytes=27)
+        ), limited=True, omitted_files=23, omitted_bytes=27, omitted_logical=53)
         monkeypatch.setattr(StorageSnapshot, "listing", lambda *_: listing)
         monkeypatch.setattr(StorageSnapshot, "volume", True)
         view = StorageReview(replace(snapshot, used=80, capacity=100))
@@ -338,10 +362,11 @@ def test_storage_volume_limited_rows_and_unknown_last(tmp_path, monkeypatch):
         assert summary["limited"] and summary["sort_column"] == "size" and summary["used"] == "80"
         assert summary["chart"] == []
         rows = view.window(expected_revision=0, offset=0, limit=4, anchor_node_id=None)["rows"]
-        assert [row["kind"] for row in rows] == ["file", "file", "omitted", "remainder"]
+        assert [row["kind"] for row in rows] == ["file", "file", "omitted"]
         assert rows[0]["cloud"] and rows[0]["owned"] and rows[1]["unread"]
         assert rows[2]["display"] == "Other files"
-        assert (rows[2]["files"], rows[2]["size"], rows[3]["size"]) == (23, "27", "80")
+        assert (rows[2]["files"], rows[2]["size"], rows[2]["logical"]) == (23, "27", "53")
+        assert summary["scanned"] is None
 
 
 def test_late_native_listing_cannot_replace_a_timed_out_view(tmp_path, monkeypatch):
@@ -372,7 +397,7 @@ def test_late_native_listing_cannot_replace_a_timed_out_view(tmp_path, monkeypat
         monkeypatch.setattr(StorageSnapshot, "listing", stalled)
         try:
             summary = view.summary()
-            assert summary["listing_error"] == "timeout" and summary["total"] == 0 and summary["size"] == "3"
+            assert summary["listing_error"] == "timeout" and summary["total"] == 0 and summary["logical"] == "3"
             assert StorageReview(snapshot).summary()["listing_error"] == "busy" and len(worker) == 1
             skipped = StorageFolder(0, "skipped", None, False, False, unread=True)
             unlisted = replace(snapshot, folders=(*snapshot.folders, skipped))

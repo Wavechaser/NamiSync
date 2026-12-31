@@ -16,8 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-31).** Reopen [D for Storage](#storage-follow-up)
-with D11–D14 accepted in order. Segment S is closed. S1–S53 are complete,
+**Work order (2026-12-31).** Segment D is closed again after the
+[D11–D14 Storage work](#storage-follow-up). Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O8, O27 and O28](#segment-o--optimization) are complete.
 The first [bugfix pass](#first-bugfix-pass) is complete.
@@ -978,56 +978,18 @@ from the task list.
 
 #### Storage follow-up
 
-Reopened 2026-12-31. D1–D10 stay complete. Make one local Storage scan
-faster, simpler and more useful on a whole drive. Keep the
-[existing non-goals](#non-goals), volume custody and independent admission
-for [focused reads](INTERFACES.md#storage-scans) and [path actions](DESKTOP_UI.md#path-actions).
-No new scan modes. Keep cloud folders out of this pass. Skip recognized
-cloud and recall directories, junctions, symlinks and nested mounts.
-Preserve the existing exception for an admitted mount anchor only.
+Reopened and closed 2026-12-31. D1–D10 remain complete. D11–D14
+were accepted in `4ea23203`. The [Storage walk](SCANNER.md#disk-usage-walk)
+uses one traversal and checks the opened folder against its parent
+listing. The [replacement rule](DEFENSE.md#21-supported-environment-and-trusted-computing-base)
+applies to this census and its focused reads alone. Root revalidation,
+volume custody, independent path actions and the [ledger boundary](#segment-d--look-before-syncing)
+remain in force. No new scan mode or change to Sync.
 
-**Replacement decision** (user, 2026-12-31). For the read-only Storage
-census and its focused reads, a folder counts as the original if the path
-still opens the listed child, with the same volume and identity. Its
-ancestors may have been replaced. A redirected ancestor is acceptable only
-when it leads to that same folder. Open the child itself without following
-a link and leave out anything else as unreadable. The view can be stale.
-Without stable identity, admit only volumes known to lack support for
-redirection. On those volumes a replaced ordinary folder can pass, as
-[today](SCANNER.md#disk-usage-walk).
-Keep both root checks and discard the census on failed revalidation.
-No result grants authority to a later operation. Other scanners and
-filesystem actions retain their checks.
-
-**One scanner** (user, 2026-12-31). Maintain one traversal for every
-supported filesystem and retire the code it replaces. Keep three parts
-separate. Listing opens, checks, reads and closes one folder. Traversal owns
-the queue, limits, skips, gaps and cancellation. Accounting folds folder
-totals and counts shared bytes, with no filesystem access. Sync keeps
-its own scanner.
-
-**Set aside** (user, 2026-12-31). Parallel reads, despite a
-[faster trial](PERFORMANCE.md#one-storage-traversal--2026-12-31). A memory
-limit across tasks, beyond the folder ceiling for each scan. Charging
-shared files to a common folder.
-
-**Exit.** Compare the integrated scan with the earlier walk on matched
-fixtures, including deep and wide trees. Report elapsed time, memory,
-coverage and logical totals separately from allocation. Check Windows
-and a whole system drive, including the first usable review. Treat 90 s
-as exploratory. Confirm that no second traversal or unused guard remains.
-Renew affected [verification](TESTS.md) at segment close.
-
-**Delivery.** One reviewed commit per row, in order. Use the existing
-scope and stop rules throughout. D11–D13 cover the scanner and Storage
-workflow, their three Storage test modules including web composition,
-SCANNER, WORKFLOWS, INTERFACES, DEFENSE and README. D12 owns census
-retention and D13 owns both byte counters and the drive adjustment.
-D14 adds Storage review, bridge and desktop assets, their command,
-browser and installed Browse and Plan checks, PRESENTATION, BRIDGE,
-DESKTOP_UI, FEATURES and the segment measurements in PERFORMANCE.
-Recheck direct consumers and assumptions as each predecessor lands.
-Keep the D13 and D14 commits together for delivery.
+**Set aside** (user, 2026-12-31). Parallel reads, cloud folder traversal,
+a shared memory limit across tasks and charging shared files to a
+common folder. The [earlier trials](PERFORMANCE.md#one-storage-traversal--2026-12-31)
+remain historical observations.
 
 - **M2-D11 Open each Storage directory once** (complete, 2026-12-31).
   [One handle per listing](SCANNER.md#disk-usage-walk) in `907d5c79` replaced ancestor
@@ -1047,48 +1009,24 @@ Keep the D13 and D14 commits together for delivery.
   cover Windows, C:, extreme fan-out, limited listings and repeated sort.
   No cross-task memory limit.
 - **M2-D13 Measure local allocation** (complete, 2026-12-31).
-  The [scanner](SCANNER.md#disk-usage-walk) estimates allocation by
+  The [scanner](SCANNER.md#disk-usage-walk) in `858bd9ca` estimates allocation by
   name and tracks repeated bytes for hard-link drives under a
   [distinct ID ceiling](DEFENSE.md#13-stage-6-scalar-and-retention-walls).
   Both sums survive [aggregation and focus](WORKFLOWS.md#disk-usage).
   [Native observations](PERFORMANCE.md#integrated-storage-scan--2026-12-31),
   independent diff and workflow reviews, 92 focused and 12,545 ordinary
-  passes with six skips. Deliver with D14, including the ranking change.
-- **M2-D14 Show what occupies the drive** (active, accepted 2026-12-31, after D13).
-  Release with D13 so the chart and table never mix units. Use estimated
-  size on disk by name for the folder [icicle](PRESENTATION.md#storage-icicle),
-  table, ranking and shares. Base percentages on the folder's by-name total.
-  Explain that hard links count once per name. Keep logical size in the
-  tooltip with no switch.
-  - **Drive root.** Always show a separate drive column.
-    Scanned space is the by-name total less repeated bytes. Other used
-    space is used space less scanned space. Free space is capacity less
-    used space. Leave a component unknown if an input is missing or the
-    result is negative. Scale the column to capacity only for a consistent
-    breakdown. If scanned space is unknown or exceeds usage, show the
-    used/free split where valid. Show remaining known figures as labels
-    without scaling. Keep the folder breakdown.
-  - **Coverage.** Keep measurable sums for Partial, unknown sizes for
-    Unreadable and Not scanned, and distinguish the latter two by failed
-    access versus deliberate exclusion. Separate other used space from
-    skipped folders. Never imply reclaimable space.
-  - **Gate.** On a 100 GiB drive with 80 GiB used and 75 GiB by name,
-    including 15 GiB repeated, show 60 GiB scanned, 20 GiB other used
-    and 20 GiB free. The folder breakdown still totals 75 GiB. Check
-    [bridge replies](BRIDGE.md#implemented-command-map), changing listings,
-    overflow, unknown or negative remainders and installed navigation from
-    Browse and Plan.
-  - **Boundary after D13.** Switch the workflow's heap and omitted group
-    with the web Storage review, bridge validator, comparison panel,
-    icicle and styling. Replace the drive remainder row with accessible
-    drive figures even when the chart is hidden. Keep checked decimal
-    counters and one unit per ranking, partition and share. Verify
-    different orderings, zero and unknown sizes and tooltip values.
-    Exercise the three Storage modules, interactive bridge and Setup
-    probes, installed Browse and task-shell Plan link. Keep the existing
-    refusal, replacement, coverage and shell rules. One commit with
-    matching docs, no release build. Require both reviews, native
-    measurements and the serial ordinary, import and private desktop gates.
+  passes with six skips. D14 switches ranking and display together.
+- **M2-D14 Show what occupies the drive** (complete, 2026-12-31).
+  [Storage](DESKTOP_UI.md#storage-review) shows estimated allocation by
+  name in the chart, table and largest-file ranking. The [drive column](PRESENTATION.md#storage-icicle)
+  separates scanned, other used and free space when the figures agree.
+  The folder view also works without counters or a hard-link correction.
+  [Integrated scans](PERFORMANCE.md#integrated-storage-scan--2026-12-31)
+  included Windows and C:. The system drive took 105.8 seconds plus
+  0.14 seconds for the first view, above the exploratory 90 seconds.
+  Independent diff and integrated reviews passed. The final serial suite
+  passed 12,549 tests with six skips, all 13 import contracts held and
+  all 35 installed private journeys passed, including Browse and Plan.
 
 ### Segment G — GUI Polish
 

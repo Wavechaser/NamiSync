@@ -1438,8 +1438,20 @@ window.addEventListener("error", (event) => {
   );
   const emptyPlanGeometry = planGeometryFor(emptyReview);
   const emptyPlanMessage = emptyReview.textContent.toLowerCase().includes("empty");
+  clickClose("Task 3");
+  await until(() => rows().length === 126 && !rowByTitle("Task 3"), "Storage capacity slot");
+  clickSelect("Task 132");
+  const spaceLink = await until(() => {
+    const link = document.querySelector('[data-action="target-space"]');
+    return selectedTitle() === "Task 132" && link?.checkVisibility() && !link.disabled && link;
+  }, "refused Plan target space link");
+  spaceLink.click();
+  await until(() => document.querySelector(".nami-storage__totals")?.innerText.includes("on disk"),
+              "target Storage review");
+  const storageTarget = document.querySelector(".nami-storage .nami-plan-review__path").textContent;
   await control("record", {
     plan_review: {
+      openedTargetStorage: storageTarget === (await control("paths")).target,
       detailsLayout,
       initial,
       movePill,

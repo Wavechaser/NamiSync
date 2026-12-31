@@ -2036,7 +2036,7 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
-.nami-icicle :is([data-kind="root"], [data-node-id], [data-kind="used"]) {
+.nami-icicle :is([data-kind="root"], [data-node-id], [data-kind="used"], [data-kind="scanned"]) {
   fill: var(--color-accent-fill);
   color: var(--color-neutral-foreground);
 }
@@ -2045,7 +2045,7 @@ body {
   cursor: pointer;
 }
 
-.nami-icicle :is([data-kind="root"], [data-kind="used"]) rect { fill-opacity: 0.32; }
+.nami-icicle :is([data-kind="root"], [data-kind="used"], [data-kind="scanned"]) rect { fill-opacity: 0.32; }
 .nami-icicle [data-node-id] rect { fill-opacity: 0.12; }
 .nami-icicle [data-node-id][data-depth="1"] rect { fill-opacity: 0.30; }
 .nami-icicle [data-node-id][data-depth="2"] rect { fill-opacity: 0.24; }
@@ -2060,14 +2060,6 @@ body {
 .nami-icicle [data-kind="gap"] rect {
   stroke-dasharray: 4 3;
   stroke: var(--color-control-border);
-}
-
-.nami-icicle__gap {
-  border: 1px dashed var(--color-control-border);
-  border-radius: var(--radius-small);
-  font-size: var(--font-size-caption);
-  padding: var(--space-2);
-  text-align: center;
 }
 
 .nami-icicle rect {

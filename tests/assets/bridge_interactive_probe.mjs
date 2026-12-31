@@ -753,10 +753,11 @@ for (const invalid of [
   const before = testWindow.requests.length;
   await assert.rejects(bridge.startStorage(taskId, previous, "C:\\Photos"), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1);
-  const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", unread:false};
+  const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", logical:"7", unread:false};
   const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart:[neutral], trash_node_id:null,
-    size:"9007199254740994", files:1, folders:0, used:null, capacity:null, volume:false, changed:false, listing_error:null, limited:false, unread:false};
-  const drive = {...view, volume:true, used:view.size, capacity:"18446744073709551615"};
+    size:"9007199254740994", logical:"7", scanned:null, files:1, folders:0, used:null, capacity:null,
+    volume:false, changed:false, listing_error:null, limited:false, unread:false};
+  const drive = {...view, volume:true, scanned:"9007199254740993", used:view.size, capacity:"18446744073709551615"};
   testWindow.queueResults("open_storage_view", view);
   assert.deepEqual(await bridge.openStorageView(taskId), view);
   const update = () => bridge.updateStorageView(taskId, 1, {sortColumn:"size", sortDirection:"descending"}, null);
@@ -766,7 +767,8 @@ for (const invalid of [
   const nested = {...view, chart:[parent, tail, child], folders:2, total:2, unread:true, trash_node_id:parent.node_id};
   const failures = ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"].map(listing_error =>
     ({...view, listing_error, total:0}));
-  for (const valid of [nested, drive, ...failures, {...view, size:"0", chart:[]}, {...view, size:null, chart:[]}]) {
+  for (const valid of [nested, drive, {...drive, scanned:null}, {...drive, used:"0"},
+    {...drive, used:null, capacity:null}, ...failures, {...view, size:"0", chart:[]}, {...view, size:null, logical:null, chart:[]}]) {
     testWindow.queueResults("update_storage_view", valid);
     assert.deepEqual(await update(), valid);
   }
@@ -775,6 +777,8 @@ for (const invalid of [
   for (const bad of [
     {...drive, capacity:"18446744073709551616"}, {...drive, capacity:"1"}, {...drive, volume:false},
     {...drive, used:null}, {...drive, capacity:null}, {...drive, capacity:123},
+    {...drive, scanned:"9007199254740995"}, {...drive, scanned:1}, {...view, scanned:"0"},
+    {...drive, crumbs:[{name:"sub", node_id:child.node_id}]}, {...view, logical:"-1"},
     {...view, listing_error:"other"}, {...view, listing_error:false}, {...failures[0], changed:true},
     {...view, limited:true}, {...view, chart:[]}, {...view, size:null}, {...view, trash_node_id:"../root"},
     {...nested, crumbs:[{name:"sub", node_id:child.node_id}]}, {...nested, chart:[parent]},
@@ -782,12 +786,12 @@ for (const invalid of [
     {...nested, chart:[parent, {...tail, size:"2"}]}, {...view, chart:[{...neutral, name:"folder"}]},
     {...view, size:"257", chart:oversized},
     ...[{name:"../other"}, {depth:2}, {parent_id:null}, {node_id:parent.node_id}, {offset:0}, {size:"0"},
-      {size:"-1"}, {unread:1}, {extra:0}].map(patch => ({...nested, chart:[parent, tail, {...child, ...patch}]})),
+      {size:"-1"}, {logical:"9223372036854775808"}, {unread:1}, {extra:0}].map(patch => ({...nested, chart:[parent, tail, {...child, ...patch}]})),
   ]) {
     testWindow.queueResults("update_storage_view", bad);
     await assert.rejects(update(), bridge.BridgeTransportError);
   }
-  const row = {node_id:"node-" + "3".repeat(32), display:"photo", kind:"file", size:view.size, modified:null,
+  const row = {node_id:"node-" + "3".repeat(32), display:"photo", kind:"file", size:view.size, logical:"7", modified:null,
     files:0, folders:0, owned:false, cloud:true, unread:false, depth:0, visible_index:0, position_in_set:1,
     set_size:1, is_container:false, expanded:null, first_child_visible_index:null, parent_visible_index:null};
   const page = {view_revision:1, offset:0, total:1, rows:[row], anchor_node_id:null, anchor_visible_index:null};
@@ -795,7 +799,8 @@ for (const invalid of [
   const windowRead = () => bridge.getStorageWindow(taskId, 1, 0, 256);
   assert.deepEqual(await windowRead(), page);
   assert.throws(() => bridge.getStorageWindow(taskId, 1, 0, 257), TypeError);
-  for (const bad of [{...page, view_revision:2}, {...page, rows:[{...row, size:1}]}, {...page, rows:[{...row, is_container:true}]}]) {
+  for (const bad of [{...page, view_revision:2}, {...page, rows:[{...row, size:1}]}, {...page, rows:[{...row, logical:"-1"}]},
+    {...page, rows:[{...row, kind:"remainder"}]}, {...page, rows:[{...row, is_container:true}]}]) {
     testWindow.queueResults("get_storage_window", bad, bad);
     await assert.rejects(windowRead(), bridge.BridgeTransportError);
   }

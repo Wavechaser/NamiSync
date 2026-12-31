@@ -206,18 +206,16 @@ mounts. Test setup now shares database snapshots and post-copy executors.
 
 ### M2 Segment D
 
-#### Reopen Storage for whole-drive scans (2026-12-31)
+#### Scan whole drives and estimate size on disk in Storage (2026-12-31)
 
-Proposed [D11–D14](docs/M2_PLAN.md#storage-follow-up) for directory
-traversal, larger scans including Windows, allocation and presentation.
-Recorded the Storage-only ancestor replacement decision and
-[single-open measurements](docs/PERFORMANCE.md#single-open-storage-census--2026-12-31).
-A [second trial](docs/PERFORMANCE.md#one-storage-traversal--2026-12-31)
-simplified the proposal to one traversal for NTFS and exFAT. Refined
-volume admission and in-place folder aggregation. The proposed drive
-column corrects for hard links separately from folder estimates by name.
-Parallel reads are set aside. Cloud traversal remains excluded. No product
-changes.
+[D11–D14](docs/M2_PLAN.md#storage-follow-up) check and enumerate each
+folder on one handle. Scans include accessible Windows folders and fold
+up to one million folders in place. [Storage](docs/DESKTOP_UI.md#storage-review)
+ranks by estimated size on disk, counts hard links by name in folders
+and corrects for repeated bytes in a separate drive column. Hover for
+logical sizes. [Measurements](docs/PERFORMANCE.md#integrated-storage-scan--2026-12-31)
+cover NTFS, exFAT, wide listings and the system drive. Sync, path actions
+and cloud folder exclusions keep their own rules.
 
 #### Review Browse across tasks and restarts (2026-12-27)
 

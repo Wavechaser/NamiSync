@@ -283,16 +283,15 @@ def test_first_excess_refuses_publication_before_any_child_read(runtime, tmp_pat
         runtime.get_storage("read")
 
 
-@pytest.mark.parametrize("used, remainder", [(10, 1), (9, 0), (2, None)])
-def test_volume_summary_includes_windows(runtime, tmp_path, monkeypatch, used, remainder):
+def test_volume_summary_includes_windows(runtime, tmp_path, monkeypatch):
     windows = tmp_path / "Windows"
     windows.mkdir()
     (windows / "system").write_bytes(b"1234")
     (tmp_path / "visible").write_bytes(b"12345")
     monkeypatch.setattr(scanner.StorageRoot, "volume", True)
-    monkeypatch.setattr(storage, "drive_info", lambda path: SimpleNamespace(total=10, free=10-used))
+    monkeypatch.setattr(storage, "drive_info", lambda path: SimpleNamespace(total=10, free=1))
     snapshot = _scan(runtime, tmp_path)
-    assert snapshot.volume and snapshot.used == used and snapshot.remainder == remainder
+    assert snapshot.volume and snapshot.used == 9 and snapshot.scanned == snapshot.folders[0].allocated
     assert snapshot.capacity == 10
     assert snapshot.folders[0].size == 9 and snapshot.folders[0].folders == 1
     included = snapshot.folders[1]
@@ -323,6 +322,7 @@ def test_drive_correction_spans_sibling_folders_without_changing_by_name_totals(
         by_name.extend(file.allocated for file in listing.files if file.name != "other")
     assert root.allocated == sum(folder.allocated for folder in snapshot.folders[1:])
     assert len(by_name) == 3 and snapshot.repeated_bytes == sum(by_name) - max(by_name) > 0
+    assert snapshot.scanned == root.allocated - snapshot.repeated_bytes
 
 
 def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp_path, monkeypatch):
@@ -332,10 +332,10 @@ def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp
 
     def entries(root, chain, check):
         for i in range(32_767, 0, -1):
-            yield scanner.StorageEntry(str(i).zfill(5), False, i % 4, i % 4, 1, False, False)
+            yield scanner.StorageEntry(str(i).zfill(5), False, 4 - i % 4, i % 4, 1, False, False)
         yield scanner.StorageEntry("sub", True, None, None, 1, False, False)
         if extra:
-            yield scanner.StorageEntry("largest", False, 9, 9, 1, False, False)
+            yield scanner.StorageEntry("largest", False, 1, 9, 1, False, False)
 
     monkeypatch.setattr(storage, "list_storage", entries)
     extra = False
@@ -346,7 +346,24 @@ def test_transition_to_largest_files_counts_folders_and_breaks_ties(runtime, tmp
     assert limited.limited and limited.children == (1,) and len(limited.files) == 4096
     assert {f.name for f in limited.files} == {"largest"} | {f"{i:05d}" for i in range(3, 4095*4, 4)}
     assert limited.omitted_files == 32_768 - 4096
-    assert limited.omitted_bytes == sum(f.size for f in full.files) - 4095*3
+    assert limited.omitted_bytes == sum(f.allocated for f in full.files) - 4095*3
+    assert limited.omitted_logical == sum(f.size for f in full.files) - 4095
+
+
+@pytest.mark.parametrize("logical, allocated", [(123, None), (None, 0)])
+def test_omitted_sizes_are_independent(runtime, tmp_path, monkeypatch, logical, allocated):
+    snapshot = _scan(runtime, tmp_path)
+    monkeypatch.setattr(storage, "_FULL_LISTING", 1)
+    monkeypatch.setattr(storage, "_LARGEST_FILES", 1)
+
+    def entries(root, chain, check):
+        yield scanner.StorageEntry("omitted", False, logical, allocated, 0, False, False)
+        yield scanner.StorageEntry("kept", False, 1, 1, 0, False, False)
+
+    monkeypatch.setattr(storage, "list_storage", entries)
+    listing = snapshot.listing(0)
+    assert listing.limited and listing.files[0].name == "kept"
+    assert (listing.omitted_logical, listing.omitted_bytes) == (logical, allocated)
 
 
 @pytest.mark.parametrize("failure", ["timeout", "unavailable", "unsupported-name", "incomplete"])

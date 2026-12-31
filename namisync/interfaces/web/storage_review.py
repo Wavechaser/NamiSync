@@ -52,7 +52,7 @@ def _number(value):
 
 
 def _chart(folders, focus):
-    total = folders[focus].size
+    total = folders[focus].allocated
     if not total:
         return []
     blocks = []
@@ -66,8 +66,8 @@ def _chart(folders, focus):
         for i, d in enumerate(folders):
             if d.parent in parents:
                 unread[d.parent] += d.unread
-                if d.size and d.size * 50 >= total:
-                    candidates.append((-d.size, checked_path_key(d.name), d.name, parents[d.parent], i))
+                if d.allocated and d.allocated * 50 >= total:
+                    candidates.append((-d.allocated, checked_path_key(d.name), d.name, parents[d.parent], i))
         children = {p: [] for p in parents}
         for *_, i in sorted(candidates)[:CHART_FOLDERS_PER_LEVEL]:
             d = folders[i]
@@ -80,16 +80,19 @@ def _chart(folders, focus):
                 continue
             parent_id = None if p == focus else _id(p)
             offset = start
+            logical = folders[p].size
             for i in children[p]:
                 d = folders[i]
                 next_parents[i] = offset
                 blocks.append({"node_id": _id(i), "parent_id": parent_id, "name": d.name,
-                               "depth": depth, "offset": str(offset), "size": str(d.size), "unread": d.unread})
-                offset += d.size
-            remainder = start + folders[p].size - offset
+                               "depth": depth, "offset": str(offset), "size": str(d.allocated),
+                               "logical": str(d.size), "unread": d.unread})
+                offset += d.allocated
+                logical -= d.size
+            remainder = start + folders[p].allocated - offset
             if remainder:
                 blocks.append({"node_id": None, "parent_id": parent_id, "name": None,
-                               "depth": depth, "offset": str(offset), "size": str(remainder),
+                               "depth": depth, "offset": str(offset), "size": str(remainder), "logical": str(logical),
                                "unread": bool(unread[p])})
         if not next_parents:
             break
@@ -103,6 +106,7 @@ class _Row:
     kind: str
     name: str
     size: int | None
+    logical: int | None
     modified: int | None = None
     files: int = 0
     folders: int = 0
@@ -121,7 +125,8 @@ class _Row:
             "is_container": self.kind == "folder", "visible_index": position,
             "parent_visible_index": None, "first_child_visible_index": None,
             "position_in_set": position + 1, "set_size": total, "expanded": None,
-            "kind": self.kind, "size": _number(self.size), "modified": _number(self.modified),
+            "kind": self.kind, "size": _number(self.size), "logical": _number(self.logical),
+            "modified": _number(self.modified),
             "files": self.files, "folders": self.folders, "owned": self.owned,
             "cloud": self.cloud, "unread": self.unread,
         }
@@ -147,12 +152,12 @@ class StorageReview:
             d = snapshot.folders[i]
             if index == 0 and d.owned and not d.skipped:
                 trash = _id(i)
-            rows.append(_Row(i, "skipped" if d.skipped else "folder", d.name, d.size, d.modified, d.files, d.folders,
-                             d.owned, d.cloud, d.unread))
+            rows.append(_Row(i, "skipped" if d.skipped else "folder", d.name, d.allocated, d.size, d.modified,
+                             d.files, d.folders, d.owned, d.cloud, d.unread))
         start = len(snapshot.folders)
         for i, f in enumerate(listing.files, start):
-            rows.append(_Row(i, "file", f.name, f.size, f.modified, owned=f.owned,
-                             cloud=f.cloud, unread=f.size is None))
+            rows.append(_Row(i, "file", f.name, f.allocated, f.size, f.modified, owned=f.owned,
+                             cloud=f.cloud, unread=f.allocated is None))
         descending = direction == "descending"
         rows.sort(key=lambda row: (checked_path_key(row.name), row.name),
                   reverse=column == "filename" and descending)
@@ -166,9 +171,7 @@ class StorageReview:
             rows.sort(key=key)
         if listing.omitted_files:
             rows.append(_Row(start + len(listing.files), "omitted", "Other files",
-                             listing.omitted_bytes, files=listing.omitted_files))
-        if index == 0 and snapshot.volume:
-            rows.append(_Row(start + len(listing.files) + 1, "remainder", "Not scanned", snapshot.remainder))
+                             listing.omitted_bytes, listing.omitted_logical, files=listing.omitted_files))
         if index != self.focus:
             self.chart = _chart(snapshot.folders, index)
         self.trash_node_id = trash
@@ -202,7 +205,8 @@ class StorageReview:
         return {
             "view_revision": self.revision, "sort_column": self.column, "sort_direction": self.direction,
             "crumbs": crumbs[::-1], "total": len(self.rows), "files": folder.files,
-            "folders": folder.folders, "size": _number(folder.size), "volume": volume,
+            "folders": folder.folders, "size": _number(folder.allocated), "logical": _number(folder.size),
+            "volume": volume, "scanned": _number(self.snapshot.scanned) if volume else None,
             "capacity": _number(self.snapshot.capacity) if volume else None,
             "used": _number(self.snapshot.used) if volume else None, "changed": self.listing.changed,
             "limited": self.listing.limited, "listing_error": self.listing.error, "unread": folder.unread,

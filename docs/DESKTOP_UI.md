@@ -1125,7 +1125,7 @@ still enters it. No double-click launches a file.
   Keep each side's spelling. Never guess a path from a shortened name.
 - **Copy path** copies the recorded path, even offline. **Open in Explorer**
   shows the item in its folder. **Properties** opens the Windows dialog,
-  where size on disk can differ from Storage's listing size.
+  where size on disk can differ from Storage's estimate.
 - Open the menu immediately. Show Copy while each side checks availability
   independently. Recheck before a Windows handoff. Report a vanished
   item as missing. Keep Copy and offer **Open containing folder** only
@@ -2018,12 +2018,13 @@ and release. **Compare folder** puts the focused path in A on Browse home.
 Review the other path and the recording switch before choosing Compare.
 
 - On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
-  folders by scanned bytes. Read deeper levels from left to right and
-  compare heights within a column. The leftmost block names the focused
-  folder or shows the drive with usage and capacity. Click a child folder
+  folders by estimated size on disk. Read deeper levels from left to right
+  and compare heights within a column. The first folder block names the
+  focus. Click a child folder
   to enter it. Neutral **Other** blocks group files and omitted folders.
   Only child folders open. Hover shows the path, size and share of the
-  column total and outlines the branch. A tooltip gives exact bytes. As blocks
+  column total and outlines the branch. Tooltips give estimated bytes
+  and logical sizes. As blocks
   shrink, omit the size and then the name without changing the proportions.
 - The chart and table share Back, Forward and the focused folder. Hover
   or activate a charted table row to highlight its block. A deep block
@@ -2057,10 +2058,12 @@ Review the other path and the recording switch before choosing Compare.
   incomplete entry details, a timeout and busy readers. **Retry** reads
   just this folder if the scan could list it. A timeout still allows
   **Compare folder** to fill in A.
-- At a volume root, show used and free space alongside the scan total.
-  Show positive free space and unaccounted usage in the chart. **Not scanned**
-  covers skipped and unreadable areas and the difference between file sizes
-  and space on disk. Show a dash for an unknown or negative remainder.
+- At a volume root, show the [drive column](PRESENTATION.md#storage-icicle)
+  beside the folder chart. Report scanned, other used, free, used and
+  total space in text too. A dash marks an unknown value. Folder totals
+  count hard links once per name. The drive estimate accounts for repeated
+  names. Other used space is a difference between observations. It
+  cannot identify the contents of skipped folders or predict savings.
 
 ### History page
 

@@ -641,6 +641,23 @@ closed. FAT32 and a live mounted volume were not tested.
 | Windows D12 | 17.733 | 0.020 | 109.1 / 103.8 | 150,857 | 208,942 | 53,453,328,042 | 24 / 53 / 0 |
 | C: earlier | 252.649 | 0.161 | 467.2 / 425.0 | 786,256 | 973,677 | 332,546,428,051 | 245 / 892 / 82 |
 | C: D12 | 162.764 | 0.113 | 361.7 / 330.7 | 786,737 | 974,462 | 332,561,633,861 | 278 / 881 / 100 |
+| Fixed D14 | 0.266 | 0.003 | 42.0 / 42.0 | 2,074 | 2,073 | 252,064 | 0 / 0 / 0 |
+| Windows D14 | 20.920 | 0.022 | 114.0 / 108.3 | 150,857 | 208,942 | 53,453,328,042 | 24 / 53 / 0 |
+| C: D14 | 105.783 | 0.136 | 464.8 / 392.8 | 787,957 | 977,891 | 332,713,448,454 | 264 / 881 / 94 |
+
+**Integrated estimates.** D14 ran without concurrent tests, in order
+fixed tree, exFAT card, Windows and C:. The fixed tree accounted for
+259,336 bytes by name. Windows had 53,435,278,728 bytes by name, both
+alone and in the drive scan. Counts and logical bytes agreed as well.
+On C: the first window returned 38 rows without a listing error.
+Subtracting 24,732,976,838 repeated bytes from 333,619,391,973 bytes by
+name gave 308,886,415,135 scanned. Of 344,437,764,096 used bytes,
+35,551,348,961 remained as other used space. Free space was
+153,807,798,272 bytes. The first review retained a process working set
+of 392.9 MiB. Diagnostic producer SHA-256 prefix `702CF633398C0F59`.
+This run exceeded the exploratory 90 seconds. Cache state, overlapping
+work and the changing drive population preclude a controlled speedup
+claim. None of the C: runs establishes complete coverage.
 
 **D12 retention.** Repeat the earlier million-folder wide shape through
 the actual traversal and fold, substituting decoded entries for native

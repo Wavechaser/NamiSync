@@ -217,7 +217,7 @@ def step_script(body: str, paths: dict[str, object]) -> str:
       return {rows:text(), totals:find(".nami-storage__totals").textContent,
         disclosure:find(".nami-storage").innerText.includes("Listing sizes can lag"),
         columns:[...document.querySelectorAll(".nami-storage [data-sort-column]")].map(b => b.textContent),
-        share:meter.ariaValueNow, width:meter.getBoundingClientRect().width,
+        share:meter.ariaValueNow, tooltip:meter.parentElement.title, width:meter.getBoundingClientRect().width,
         fits:panel.scrollWidth <= panel.clientWidth + 1 && rect.x > 0
           && rect.right <= innerWidth && rect.bottom <= innerHeight && list.bottom <= innerHeight
           && rows().every(row => row.getBoundingClientRect().bottom <= list.bottom)};

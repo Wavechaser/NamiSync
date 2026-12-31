@@ -521,6 +521,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     assert plan_review["canceled"] is True
     assert "Filesystem: Canceled" in plan_review["canceledExecutionHeader"]
     assert plan_review["emptyPlanMessage"] is True
+    assert plan_review["openedTargetStorage"] is True
     assert plan_review["emptyPlanGeometry"] == {
         "documentFitsViewport": True,
         "workBodyFitsViewport": True,
