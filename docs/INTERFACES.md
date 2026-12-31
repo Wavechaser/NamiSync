@@ -1814,7 +1814,8 @@ wait. No continuation survives exit. Back to Browse preserves the result
 until another scan is admitted. Close and replacement retire its tree.
 
 Only full scans acquire volume custody. A [focused listing](PRESENTATION.md#storage-table)
-rechecks the captured root and directory chain. A native read can stall
+rechecks the captured root and [opened folder](SCANNER.md#disk-usage-walk).
+A native read can stall
 past the workflow deadline. The desktop waits up to four seconds for the
 worker outside task locks. A late result cannot update the view. Outstanding
 workers, including any from closed tabs, share a process limit equal to

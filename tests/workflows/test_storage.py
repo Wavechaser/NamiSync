@@ -62,8 +62,8 @@ def test_storage_custody_and_snapshot_lifetime(runtime, tmp_path, monkeypatch):
         runtime.get_storage("read")
 
 
-@pytest.mark.parametrize("replacement", ("vanished", "file", "folder", "junction", "root"))
-def test_focused_read_refuses_swapped_ancestor(runtime, tmp_path, replacement, monkeypatch):
+@pytest.mark.parametrize("replacement", ("vanished", "file", "folder", "junction", "root", "same"))
+def test_focused_read_requires_original_child_and_root(runtime, tmp_path, replacement, monkeypatch):
     root = tmp_path / "root"
     parent = root / "parent"
     child = parent / "child"
@@ -77,13 +77,20 @@ def test_focused_read_refuses_swapped_ancestor(runtime, tmp_path, replacement, m
         child.mkdir(parents=True)
     else:
         parent.rename(old)
-        if replacement == "junction":
+        if replacement == "same":
             _winapi.CreateJunction(str(old), str(parent))
+            assert snapshot.listing(2).files[0].name == "original"
+            assert snapshot.listing(1) == storage.StorageListing((2,), error="unavailable")
+            return
+        elif replacement == "junction":
+            other = tmp_path / "other"
+            (other / "child").mkdir(parents=True)
+            _winapi.CreateJunction(str(other), str(parent))
         elif replacement == "file":
             parent.touch()
         elif replacement == "folder":
             child.mkdir(parents=True)
-    monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", lambda *a: pytest.fail("entered replacement"))
+    monkeypatch.setattr(scanner, "_storage_page", lambda *a: pytest.fail("entered replacement"))
     assert snapshot.listing(2) == storage.StorageListing((), error="unavailable")
     assert snapshot.folders[2].size == 4
     assert snapshot.listing(1).children == (2,)
@@ -99,14 +106,14 @@ def test_unreadable_child_rolls_up_coverage_and_keeps_partial_bytes(runtime, tmp
     hidden = tmp_path / "parent" / "denied"
     hidden.mkdir(parents=True)
     (hidden.parent / "ok").write_bytes(b"abc")
-    original = scanner.NativeScannerBackend.scandir
+    original = scanner._StorageReader._open
 
     def listing(self, path):
         if path == str(hidden):
             raise PermissionError
         return original(self, path)
 
-    monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
+    monkeypatch.setattr(scanner._StorageReader, "_open", listing)
     snapshot = _scan(runtime, tmp_path)
     assert snapshot.unread and all(folder.unread for folder in snapshot.folders)
     assert [folder.size for folder in snapshot.folders] == [3, 3, None]
@@ -125,21 +132,28 @@ def test_changed_root_during_custody_wait_is_refused(runtime, tmp_path):
         runtime.get_storage("read")
 
 
-def test_root_replaced_after_child_listing_discards_census(runtime, tmp_path, monkeypatch):
+@pytest.mark.parametrize("focus", [False, True])
+def test_root_replaced_after_child_listing_discards_result(runtime, tmp_path, monkeypatch, focus):
     chosen = tmp_path / "chosen"
     child = chosen / "child"
     child.mkdir(parents=True)
     (child / "file").write_bytes(b"abc")
     prepared = runtime.prepare_storage(StorageRequest("read", str(chosen)))
-    entries = scanner._storage_entries
+    if focus:
+        snapshot = _scan(runtime, chosen)
+    entries = scanner._StorageReader.entries
 
-    def listing(root, path, check):
-        yield from entries(root, path, check)
+    def listing(self, path, identity):
+        yield from entries(self, path, identity)
         if path == str(child):
             chosen.rename(tmp_path / "old")
             chosen.mkdir()
 
-    monkeypatch.setattr(scanner, "_storage_entries", listing)
+    monkeypatch.setattr(scanner._StorageReader, "entries", listing)
+    if focus:
+        assert snapshot.listing(1) == storage.StorageListing((), error="unavailable")
+        assert (tmp_path / "old").exists()
+        return
     result = runtime.open_storage(prepared.checkpoint).run(SimpleNamespace(checkpoint=lambda: None))
     assert (tmp_path / "old").exists()
     assert result.status == SessionState.REFUSED and result.error.type_name == "FolderUnavailable"

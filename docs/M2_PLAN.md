@@ -1029,39 +1029,15 @@ DESKTOP_UI, FEATURES and the segment measurements in PERFORMANCE.
 Recheck direct consumers and assumptions as each predecessor lands.
 Keep the D13 and D14 commits together for delivery.
 
-- **M2-D11 Open each Storage directory once** (active, accepted 2026-12-31, after D10).
-  Replace repeated ancestor probes with one `CreateFileW` open per folder,
-  following the [single-open](PERFORMANCE.md#single-open-storage-census--2026-12-31)
-  and [one-traversal](PERFORMANCE.md#one-storage-traversal--2026-12-31) trials.
-  Check the opened folder against its parent listing and enumerate that same
-  handle. Choose the record format once per scan. Use
-  `FileIdExtdDirectoryInfo` with stable identity. Without it, use
-  `FileFullDirectoryInfo` only where redirection is unsupported, as on
-  the tested exFAT volume. Otherwise refuse the scan. Never change format
-  after an error or retry a refusal through weaker checks. Focused reads
-  share the open, check and listing, with root checks before and after.
-  Create file rows only on focus.
-  - **Retire.** The per-folder ancestor checks and chain rebuilding, the
-    visiting mode of the guard and Storage's `scandir` listing.
-  - **Keep.** Root admission, name checks, the repeated-directory guard,
-    cancellation and coverage on errors.
-  - **Gate.** Compare full snapshots on stable NTFS and exFAT trees and
-    count opens. Test replacements, redirects to the same and to a different
-    folder, mount anchors, malformed listings, cancellation and handle
-    release. Test refusal without stable identity when redirection is
-    possible or its support is unknown. Trial FAT32 or document the limit.
-  - **Boundary at `3b6e69d3`.** One commit for the Storage section of
-    `modules/scanner.py`, its workflow caller if needed, and the scanner,
-    workflow and web `test_storage.py` cases. Update SCANNER, INTERFACES,
-    DEFENSE and README. The scanner owns format selection from admitted
-    volume facts, native record decoding and child checks. Keep D6's
-    listing semantics and D10's error reasons. Migrate the old scandir
-    injections and the changed ancestor expectation. Challenge ID and
-    timestamp interpretation against complete reference snapshots and
-    test truncation, final root failure and handle lifetime. Require
-    the gate above, affected departments and independent diff and
-    integrated review under the existing scope and stop rules.
-    Leave Windows exclusion, the count wall and logical totals for now.
+- **M2-D11 Open each Storage directory once** (complete, 2026-12-31).
+  [One handle per listing](SCANNER.md#disk-usage-walk) replaced ancestor
+  probes for Storage alone. Independent diff and workflow reviews passed.
+  Full snapshots and all focused listings matched `4ea23203` on NTFS
+  (2,074 folders) and exFAT (18), with 4,184 opens and closes across
+  both walks and all focuses. Mount flags used a fixture. FAT32 remains
+  unverified. The ordinary run passed 12,514 cases with six skips.
+  After restoring absolute path validation, 177 affected tests and the
+  native comparisons passed.
 - **M2-D12 Include Windows and scale the folder census** (active, accepted 2026-12-31, after D11).
   Remove the Windows exception from drive scans, with its folder lookup.
   Count ordinary hidden, system and application folders under normal
@@ -1075,6 +1051,16 @@ Keep the D13 and D14 commits together for delivery.
   including queued, skipped and unreadable folders. Verify the exact limit,
   a clear refusal on the first excess without publication, cancellation
   and release.
+  - **Boundary.** D11 kept parents ahead of children and no caller sees
+    the census until publication. Keep one record population and verify
+    checked addition, propagation from a mid-listing failure, cancellation
+    during the fold and frozen results. The scanner owns admission and
+    the workflow owns publication and refusal text. Migrate the Windows
+    exclusion and count cases, including the Setup refusal example in
+    `tests/assets/setup_app_probe.mjs`. Update DESKTOP_UI and PERFORMANCE
+    with the behavior and measured costs. Exercise the prior million-row
+    shape through the limited listing and repeated sort. Retain the D10
+    listing deadline and skip reasons. No new task limit or allocation yet.
 - **M2-D13 Measure local allocation** (active, accepted 2026-12-31, after D12).
   Estimate size on disk from the same listing. Count both logical size
   and size on disk by name so folder rows add up. Use logical size for a

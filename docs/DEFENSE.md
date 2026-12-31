@@ -272,6 +272,14 @@ Metadata reads can reach a replacement and even a complete result can mix
 observations from different trees. This is a best-effort view. It grants
 no authority for a later listing, content read or filesystem change.
 
+For the [Storage census and focused reads](SCANNER.md#disk-usage-walk),
+the opened folder must match the listed identity on the same volume.
+An ancestor below the selected root can change, including a redirect
+back to that folder. Where stable IDs are unavailable, require a volume
+known to lack reparse support. An ordinary replacement there may pass.
+Each focused read checks the root independently at both boundaries.
+This allowance does not extend to path actions or other scanners.
+
 Outside that traversal, consumers retain per-access admission or hold
 a local root with directory access and no delete sharing after full
 admission inside the acquired hold and native corroboration that its

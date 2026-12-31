@@ -243,7 +243,9 @@ applies at the anchor alone. On a drive-wide walk retain the Windows folder
 reported by GetWindowsDirectoryW in its parent's listing, but skip descent
 as for a reparse directory. An explicit folder scan has no Windows exclusion.
 
-The directory queue doubles as the parent-indexed census. Charge each
+The directory queue doubles as the parent-indexed census. Pending siblings
+share their parent path. Only a focused read or path lookup reconstructs
+the selected path from the census. Charge each
 directory before appending it, including the root and unreadable or redirected
 folders. Refuse the first excess over 100,000 without returning a tree.
 As in a full scan, check the root before enumeration and again before
@@ -254,11 +256,22 @@ to compare. Another ordinary folder at the same path on the same volume
 can pass both checks. The [read-only scan policy](DEFENSE.md#21-supported-environment-and-trusted-computing-base)
 also covers transient changes between checks.
 
-Before entering each queued folder, check the components below the root
-and compare known ancestor identities. Never descend into a reparse
-directory or revisit a stable directory identity. An inaccessible child,
-enumeration gap or unknown size leaves incomplete coverage. Continue
-with siblings without rechecking the root.
+For each walk or focused read, choose one directory record format at
+admission. On NTFS and ReFS, `FileIdExtdDirectoryInfo` supplies the child's
+128-bit ID. Without stable IDs, require positive volume information
+showing no reparse support and use `FileFullDirectoryInfo`. Never retry
+with weaker checks. This path was exercised on exFAT. FAT32 is unverified.
+
+Open a folder once for listing with `CreateFileW`. Check the opened
+directory's volume serial, attributes and available identity against
+the parent listing or admitted root, then enumerate that same handle
+and close it even on cancellation. Open the final component without
+following a redirect except for an admitted mount anchor. A changed
+ancestor below the root may still lead to the original child. Skip
+reparse, offline and recall folders. Never revisit a stable directory
+identity. An inaccessible or replaced child, enumeration gap or unknown
+size leaves incomplete coverage. Continue with siblings without
+rechecking the root.
 
 Use non-following directory-entry metadata alone for files in both the
 walk and the focused listing. Mixing in per-file `lstat` only on focus
@@ -270,13 +283,12 @@ closed writes, particularly for hard links
 directories named `.synctrash` and files matching the exact generated temp
 grammar. The walk keeps no file population.
 
-A [focused listing](WORKFLOWS.md#disk-usage) repeats admission before and
-after enumeration. Check every descendant component for redirection,
-type and available identity, including the focused folder. A refused chain
-or incomplete enumeration yields no live ranking. Report an unsupported
+A [focused listing](WORKFLOWS.md#disk-usage) repeats root admission before
+and after enumeration and applies the same handle checks to the chosen
+folder. A refusal or incomplete enumeration yields no live ranking.
+Report an unsupported
 entry name separately from a metadata read failure or timeout. The census
-still skips those entries and marks incomplete coverage. As with a scoped
-scan, pathname checks cannot prevent replacement after the last probe.
+still skips those entries and marks incomplete coverage.
 
 ## Completeness And Scope
 

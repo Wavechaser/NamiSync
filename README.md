@@ -457,7 +457,9 @@ path in a separate Storage task.
 Back stays inside Storage. Choose **Browse** to return to Setup.
 Drive charts show free space and any positive gap between used space and
 scanned sizes. **Partial** folders have a measured subtotal. Storage shows
-skipped folders by name without estimating their contents.
+skipped folders by name without estimating their contents. Storage skips
+links to folders and folders marked for cloud recall. A scan needs stable
+folder IDs or a volume known to lack support for redirects.
 Folder totals come from the scan. File sizes come from directory listings
 and may lag writes. If a listing times out, **Retry** reads just that
 folder and keeps the totals. A brief drive disconnect or folder swap

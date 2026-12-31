@@ -5,8 +5,10 @@ from __future__ import annotations
 import ctypes
 import os
 import stat as stat_module
+import struct
+from collections import deque
 from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, closing
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from itertools import chain
@@ -47,6 +49,8 @@ from namisync.core.pathing import (
 )
 from namisync.core.file_identity import (
     file_identity_from_stat,
+    file_identity_from_windows_handle,
+    file_index_128_from_bytes,
     supports_stable_file_identity,
 )
 from namisync.core.root_authority import (
@@ -1490,6 +1494,10 @@ def scan(
 # per-file identity fallback, sorted file population or persistent records.
 STORAGE_DIRECTORY_LIMIT = 100_000
 _STORAGE_TRASH = IgnoreSet(exact_names=frozenset(), exclude_owned_temps=False)
+_CLOUD = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+_FILE_SUPPORTS_REPARSE_POINTS = 0x80
+_FILE_ID_EXTD_DIRECTORY_INFO = 19
+_FILE_FULL_DIRECTORY_INFO = 14
 
 
 class StorageLimit(Exception):
@@ -1551,21 +1559,21 @@ def _windows_directory() -> str:
     return lexical_absolute_path(buffer.value)
 
 
-def _directory_identity(path: str, volume: VolumeId, *, anchor: str | None = None) -> FileIdentity | None:
-    observed = _scan_start_stat(NativeScannerBackend(), path, anchor)
-    if not is_directory_stat(observed) or is_reparse_stat(observed):
-        raise OSError("Not an ordinary folder")
-    identity = file_identity_from_stat(volume.serial, volume.fs_type, observed.st_ino)
-    if identity is None and supports_stable_file_identity(volume.fs_type):
-        raise OSError("Missing folder identity")
-    return identity
-
-
 def _admit_storage_root(authority: RootAuthority) -> tuple[NativeVolumeInfo, FileIdentity | None]:
     path = authority.logical_root
     volume_name(Path(path).anchor)  # Reject remote and redirected letters before probing the path.
     volume = admit_root(authority)
-    return volume, _directory_identity(path, volume.volume_id, anchor=volume.evidence.device_id)
+    observed = _scan_start_stat(NativeScannerBackend(), path, volume.evidence.device_id)
+    if not is_directory_stat(observed) or is_reparse_stat(observed) or _attributes(observed) & _CLOUD:
+        raise OSError("Not an ordinary local folder")
+    serial, fs = volume.volume_id.serial, volume.volume_id.fs_type
+    identity = file_identity_from_stat(serial, fs, observed.st_ino)
+    if supports_stable_file_identity(fs):
+        if identity is None or not identity.file_index:
+            raise OSError("Missing folder identity")
+    elif volume.filesystem_flags & _FILE_SUPPORTS_REPARSE_POINTS:
+        raise OSError("Cannot identify redirected folders")
+    return volume, identity
 
 
 def storage_root(path: str) -> StorageRoot:
@@ -1588,111 +1596,213 @@ def storage_chain(directories: Sequence[StorageDirectory], index: int) -> list[S
     return chain
 
 
-def _storage_guard(root: StorageRoot, chain: list[StorageDirectory], check: Callable[[], None],
-                   *, visiting: bool = False) -> tuple[str, FileIdentity | None]:
+def _check_storage_root(root: StorageRoot, check: Callable[[], None]) -> None:
     check()
-    # The census checks its root at both ends. Each focused listing stands alone.
-    identity = root.identity
-    if not visiting or len(chain) == 1:
-        _, current = _admit_storage_root(root.authority)
-        if current != identity:
-            raise OSError("Root folder changed")
-    path = root.authority.logical_root
-    for directory in chain[1:]:
-        check()
-        path = os.path.join(path, directory.name)
-        identity = _directory_identity(path, root.authority.expected_volume_id)
-        if not (visiting and directory is chain[-1]) and identity != directory.identity:
+    _, current = _admit_storage_root(root.authority)
+    if current != root.identity:
+        raise OSError("Root folder changed")
+
+
+def _skip_storage_directory(root: StorageRoot, path: str, name: str, cloud: bool, redirected: bool) -> bool:
+    return cloud or redirected or (
+        root.windows is not None and _same_logical_path(os.path.join(path, name), root.windows)
+    )
+
+
+class _HandleInfo(ctypes.Structure):
+    """BY_HANDLE_FILE_INFORMATION, including the serial even on non-ID volumes."""
+
+    _fields_ = [
+        ("attributes", wintypes.DWORD),
+        ("times", wintypes.FILETIME * 3),
+        ("serial", wintypes.DWORD),
+        ("size", wintypes.DWORD * 2),
+        ("links", wintypes.DWORD),
+        ("index", wintypes.DWORD * 2),
+    ]
+
+
+# NextEntryOffset, LastWriteTime, EndOfFile, FileAttributes, FileNameLength. Skip EaSize.
+_DIRECTORY_PREFIX = struct.Struct("<I20xq8xq8xII4x")
+
+
+def _storage_page(buffer, stable: bool):
+    """Decode one FILE_FULL_DIR_INFO or FILE_ID_EXTD_DIR_INFO chain."""
+    offset = 0
+    header = 88 if stable else _DIRECTORY_PREFIX.size
+    while True:
+        start = offset + header
+        if start > len(buffer):
+            raise StorageEntryError("incomplete")
+        step, ticks, size, attributes, length = _DIRECTORY_PREFIX.unpack_from(buffer, offset)
+        end = start + length
+        if not length or length % 2 or end > len(buffer) or (step and (step % 8 or offset + step < end)):
+            raise StorageEntryError("incomplete")
+        name = buffer[start:end].decode("utf-16-le", "surrogatepass")
+        if name not in (".", ".."):
+            identifier = None
+            if stable and attributes & FILE_ATTRIBUTE_DIRECTORY:
+                identifier = file_index_128_from_bytes(buffer[start - 16:start])
+            modified = (ticks - 116444736000000000) * 100
+            yield name, attributes, size, modified if 0 <= modified <= MAX_SIGNED_64 else None, identifier
+        if not step:
+            return
+        offset += step
+
+
+class _StorageReader:
+    """One format and scratch buffer for this walk or focused listing."""
+
+    def __init__(self, root: StorageRoot, check: Callable[[], None]):
+        self.root = root
+        self.check = check
+        self.serial = root.authority.expected_volume_id.serial
+        self.info_class = _FILE_ID_EXTD_DIRECTORY_INFO if root.identity else _FILE_FULL_DIRECTORY_INFO
+        self.buffer = ctypes.create_string_buffer(65536)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.create = kernel.CreateFileW
+        self.create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        self.create.restype = wintypes.HANDLE
+        self.info = kernel.GetFileInformationByHandle
+        self.info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_HandleInfo)]
+        self.info.restype = wintypes.BOOL
+        self.query = kernel.GetFileInformationByHandleEx
+        self.query.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+        self.query.restype = wintypes.BOOL
+        self.close = kernel.CloseHandle
+        self.close.argtypes = [wintypes.HANDLE]
+        self.close.restype = wintypes.BOOL
+
+    def _open(self, path: str) -> int:
+        # Only an exact admitted folder mount may follow the final component.
+        authority = self.root.authority
+        mount = (path == authority.logical_root and path != Path(path).anchor
+                 and _same_logical_path(path, authority.reviewed_anchor))
+        flags = 0x02000000 if mount else 0x02200000  # BACKUP_SEMANTICS, OPEN_REPARSE_POINT
+        # FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, share read/write/delete, OPEN_EXISTING.
+        handle = self.create(to_extended_length_path(path), 0x81, 7, None, 3, flags, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return handle
+
+    def _verify(self, handle: int, expected: FileIdentity | None) -> None:
+        info = _HandleInfo()
+        if not self.info(handle, ctypes.byref(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if (not info.attributes & FILE_ATTRIBUTE_DIRECTORY
+                or info.attributes & (FILE_ATTRIBUTE_REPARSE_POINT | _CLOUD)
+                or f"{info.serial:08X}" != self.serial):
+            raise OSError("Not a local folder on the scanned volume")
+        if self.root.identity is not None and (
+            expected is None or file_identity_from_windows_handle(handle, self.query) != expected
+        ):
             raise OSError("Folder changed")
-    return path, identity
 
-
-def _storage_entries(root: StorageRoot, path: str, check: Callable[[], None]) -> Iterator[StorageEntry | StorageEntryError]:
-    check()
-    with NativeScannerBackend().scandir(path) as listing:
-        for entry in listing:
-            check()
-            try:
-                name = validate_relative_path(entry.name)
-                if "\\" in name:
-                    raise PathValidationError("Invalid folder entry")
-                observed = entry.stat(follow_symlinks=False)
-                directory = is_directory_stat(observed)
-                if directory:
-                    require_utf16_path(os.path.join(path, name), "storage folder")
-            except PathValidationError:
-                yield StorageEntryError("unsupported-name")
-                continue
-            except TimeoutError:
-                yield StorageEntryError("timeout")
-                continue
-            except (OSError, ValueError):
-                yield StorageEntryError("incomplete")
-                continue
-            attributes = _attributes(observed)
-            cloud = bool(attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN
-                                       | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS))
-            redirected = is_reparse_stat(observed)
-            size = observed.st_size
-            modified = observed.st_mtime_ns
-            yield StorageEntry(
-                name, directory,
-                size if (not directory and (not redirected or cloud) and type(size) is int
-                         and 0 <= size <= MAX_SIGNED_64) else None,
-                modified if 0 <= modified <= MAX_SIGNED_64 else None,
-                _STORAGE_TRASH.excludes(name, is_directory=True) if directory else owned_temp_run_id(name) is not None,
-                cloud, directory and (redirected or (
-                    root.windows is not None and _same_logical_path(os.path.join(path, name), root.windows)
-                )),
-            )
-    check()
+    def entries(self, path: str, identity: FileIdentity | None):
+        self.check()
+        handle = self._open(path)
+        try:
+            self._verify(handle, identity)
+            while True:
+                self.check()
+                # GetFileInformationByHandleEx reports success, not a byte count.
+                ctypes.memset(self.buffer, 0, len(self.buffer))
+                if not self.query(handle, self.info_class, self.buffer, len(self.buffer)):
+                    error = ctypes.get_last_error()
+                    if error == 18:  # ERROR_NO_MORE_FILES
+                        return
+                    raise ctypes.WinError(error)
+                for name, attributes, size, modified, identifier in _storage_page(
+                    self.buffer, self.info_class == _FILE_ID_EXTD_DIRECTORY_INFO
+                ):
+                    self.check()
+                    directory = bool(attributes & FILE_ATTRIBUTE_DIRECTORY)
+                    try:
+                        if "\\" in validate_relative_path(name):
+                            raise PathValidationError("Invalid folder entry")
+                        if directory:
+                            require_utf16_path(os.path.join(path, name), "storage folder")
+                    except PathValidationError:
+                        yield StorageEntryError("unsupported-name")
+                        continue
+                    except ValueError:
+                        yield StorageEntryError("incomplete")
+                        continue
+                    cloud = bool(attributes & _CLOUD)
+                    redirected = bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                    if directory or size < 0 or (redirected and not cloud):
+                        size = None
+                    yield name, directory, size, modified, cloud, redirected, identifier
+        finally:
+            self.close(handle)
 
 
 def list_storage(root: StorageRoot, chain: list[StorageDirectory],
                  check: Callable[[], None]) -> Iterator[StorageEntry]:
-    """A focused read rechecks the scanned path on both sides of the listing."""
-    if not chain[-1].listed:
+    """Recheck the root on both sides of this independent focused read."""
+    folder = chain[-1]
+    if not folder.listed:
         raise OSError("Folder was unreadable")
-    path, _ = _storage_guard(root, chain, check)
-    for entry in _storage_entries(root, path, check):
-        if isinstance(entry, StorageEntryError):
-            raise entry
-        yield entry
-    _storage_guard(root, chain, check)
+    _check_storage_root(root, check)
+    path = os.path.join(*(directory.name for directory in chain))
+    reader = _StorageReader(root, check)
+    with closing(reader.entries(path, folder.identity)) as entries:
+        for entry in entries:
+            if isinstance(entry, StorageEntryError):
+                raise entry
+            name, directory, size, modified, cloud, redirected, _ = entry
+            owned = (_STORAGE_TRASH.excludes(name, is_directory=True) if directory
+                     else owned_temp_run_id(name) is not None)
+            skip = directory and _skip_storage_directory(root, path, name, cloud, redirected)
+            yield StorageEntry(name, directory, size, modified, owned, cloud, skip)
+    _check_storage_root(root, check)
     check()
 
 
 def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDirectory]:
-    """One append-only directory queue. No queued paths or retained file names."""
+    """Append folders in breadth-first order. Pending siblings share their parent path."""
+    _check_storage_root(root, check)
+    reader = _StorageReader(root, check)
     path = root.authority.logical_root
-    directories = [StorageDirectory(None, path, None, False, False)]
+    directories = [StorageDirectory(None, path, None, False, False, root.identity)]
+    parents: deque[str] = deque()
     seen: set[FileIdentity] = set()
     for index, directory in enumerate(directories):
         check()
         if directory.skipped:
             continue
+        if index:
+            path = os.path.join(parents.popleft(), directory.name)
         count = size = 0
         incomplete = False
-        identity = None
         try:
-            path, identity = _storage_guard(root, storage_chain(directories, index), check, visiting=True)
+            identity = directory.identity
             if identity is not None:
                 if identity in seen:
                     raise OSError("Repeated directory")
                 seen.add(identity)
-            for entry in _storage_entries(root, path, check):
-                if isinstance(entry, StorageEntryError):
-                    incomplete = True
-                elif entry.directory:
+            with closing(reader.entries(path, identity)) as entries:
+                for entry in entries:
+                    if isinstance(entry, StorageEntryError):
+                        incomplete = True
+                        continue
+                    name, folder, length, modified, cloud, redirected, identifier = entry
+                    if not folder:
+                        count += 1
+                        incomplete |= length is None
+                        size = checked_add_signed_64(size, length or 0, "storage bytes")
+                        continue
                     if len(directories) >= STORAGE_DIRECTORY_LIMIT:
                         raise StorageLimit
-                    directories.append(StorageDirectory(index, entry.name, entry.modified, entry.owned,
-                                                         entry.cloud, incomplete=entry.skip_directory,
-                                                         skipped=entry.skip_directory))
-                else:
-                    count += 1
-                    incomplete |= entry.size is None
-                    size = checked_add_signed_64(size, entry.size or 0, "storage bytes")
+                    skip = _skip_storage_directory(root, path, name, cloud, redirected)
+                    child_id = FileIdentity(reader.serial, identifier) if identifier and not skip else None
+                    directories.append(StorageDirectory(
+                        index, name, modified, _STORAGE_TRASH.excludes(name, is_directory=True),
+                        cloud, child_id, incomplete=skip, skipped=skip,
+                    ))
+                    if not skip:
+                        parents.append(path)
         except ScalarDomainError:
             raise
         except (OSError, ValueError):
@@ -1702,7 +1812,7 @@ def walk_storage(root: StorageRoot, check: Callable[[], None]) -> list[StorageDi
             listed = False
         else:
             listed = True
-        directories[index] = replace(directory, identity=identity, listed=listed, incomplete=incomplete,
+        directories[index] = replace(directory, listed=listed, incomplete=incomplete,
                                      direct_files=count, direct_bytes=size)
-    _storage_guard(root, directories[:1], check)
+    _check_storage_root(root, check)
     return directories

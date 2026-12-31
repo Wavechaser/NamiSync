@@ -1,6 +1,5 @@
 """Storage through real task admission, delivery and the desktop command table."""
 
-from contextlib import nullcontext
 from dataclasses import replace
 from threading import BoundedSemaphore, Event
 from time import monotonic, sleep
@@ -151,16 +150,17 @@ def test_failed_focus_retries_in_place_without_replacing_the_scan(tmp_path, monk
         folder = send("open_storage_view", task_id=task)["chart"][0]["node_id"]
         update = dict(task_id=task, sort_column="filename", sort_direction="ascending", focus_node_id=folder)
         window = dict(task_id=task, offset=0, limit=256, anchor_node_id=None)
-        original = scanner.NativeScannerBackend.scandir
+        original = scanner._StorageReader.entries
         reads = []
 
-        def listing(self, path):
+        def listing(self, path, identity):
             reads.append(path)
             if len(reads) == 1:
-                return nullcontext([SimpleNamespace(name="nul")])
-            return original(self, path)
+                yield scanner.StorageEntryError("unsupported-name")
+            else:
+                yield from original(self, path, identity)
 
-        monkeypatch.setattr(scanner.NativeScannerBackend, "scandir", listing)
+        monkeypatch.setattr(scanner._StorageReader, "entries", listing)
         failed = send("update_storage_view", **update, expected_revision=0)
         assert failed["listing_error"] == "unsupported-name" and failed["total"] == 1
         rows = send("get_storage_window", **window, expected_revision=1)["rows"]
