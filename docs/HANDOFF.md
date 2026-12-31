@@ -5,30 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment O row and navigation work — 2027-01-01, against `467f089a`
+## Segment O latency follow-ups — 2027-01-01, against `d0991f3f`
 
-**Current state** — [O31–O42](M2_PLAN.md#row-and-navigation-comparisons)
-are complete on `milestone2`. O37 followed O31 and all three O34 commits.
-[Measurements](PERFORMANCE.md#row-and-navigation-method) show lower
-retention, quicker Storage navigation and comparison opening, and less
-Locations renderer CPU. Reopening saved Sync and reading Inventory windows
-took longer. The published Plan retains recall facts, directories and
-warnings. A saved Sync has no scan-derived prior-location group on restart.
-Operation details still include the prior path.
+**Current state** — [O43 and O44](M2_PLAN.md#saved-sync-and-inventory-latency)
+complete Segment O on `milestone2`. [Matched measurements](PERFORMANCE.md#saved-sync-and-inventory-latency)
+show faster reconstruction of saved Sync and faster Inventory reply
+construction at the same retained sizes as `54aa4f06`. The decoder still
+validates both stats independently and keeps every path check. Inventory
+still computes leaf totals on demand.
 
-**Verified** — The [integration record](../evidence/EV-0083/integration.md)
-covers 12,611 serial passes, six environment skips, 35 installed WebView2
-passes, 13 import contracts and independent reviews. Both cold Inventory
-renewals passed. All 83 evidence records validated.
+**Verified** — The [integration record](../evidence/EV-0084/integration.md)
+covers 12,615 serial passes, six environment skips, 35 installed WebView2
+passes, 13 import contracts and independent reviews. Both comparison
+reports reproduced exactly. All 84 evidence records validated.
 
-**Next** — No requested row remains. [Release](M2_PLAN.md#checkpoint-register)
-is still proposed. Existing deferred work and the two open UI items remain
-with their owners. Unrelated Pages commits `6b621c73` and `b027e767`
-landed during verification and were included in the serial suite.
+**Next** — No requested rows remain. [Release](M2_PLAN.md#checkpoint-register)
+is still proposed. Existing deferrals and the two open UI items remain
+with their owners.
 
 **In flight** — None.
 
-**Not verified** — One exFAT admin share was unreachable and five link
-tests lacked Windows privileges. The pause comparison used synthetic
-settlements at scale, with real files for the smaller restart cases.
-No packaging, release or Windows sign-out was run.
+**Not verified** — One exFAT admin share was unreachable. Five tests
+needed Windows link privileges. Large saved Sync used synthetic settlements.
+Real restarts covered small files. The timing samples exclude worker dispatch
+for Resume and transport and rendering for Inventory. No release build
+or Windows sign-out was run.
