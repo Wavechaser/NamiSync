@@ -513,6 +513,13 @@ forget or purge. History remains independent.
 
 ### M2 Segment G
 
+#### Polish Storage navigation and drive space (2027-01-03)
+
+[Storage](docs/DESKTOP_UI.md#storage-review) puts one wrapping path above
+the table, previews chart branches there and keeps actions in one row.
+The chart tries both ancestor levels before zooming in, keeps compact
+links to large siblings and folds other used and free space together.
+
 #### Settings (2027-01-01)
 
 Added a small Easter egg that respects reduced motion.

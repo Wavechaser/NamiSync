@@ -176,7 +176,8 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         (wide / f"empty-{i}").mkdir()
     (wide / "Zebra").mkdir()
     (wide / "Zebra" / "end.bin").write_bytes(b"end")
-    studio = root.parent / "Studio"
+    # Force more path lines than the header can display even at the default width.
+    studio = root.parent.joinpath(*(["Worldwide production recordings"] * 4), "Studio")
     for name, kib in {
         "Projects/Film/Camera/Day 01 extended recordings": 220, "Projects/Film/Camera/Day 02": 100,
         "Projects/Film/Audio": 90, "Projects/Film": 35, "Projects/Posters": 80,
@@ -187,11 +188,21 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         directory = studio / name
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "sample.dat").write_bytes(bytes(kib * 1024))
+    _winapi.CreateJunction(str(root), str(studio / "Photos" / "link"))
     report = _browse_journey(headed_installed_wheel, "Storage", data, evidence, screenshots,
                              root=root, other=other, studio=studio, wide=wide)
     chart = report["chart"]
     icicle = report["icicle"]
     assert icicle["linked"] and icicle["compact"] and icicle["labels"] == [True, True], icicle
+    assert icicle["toolbar"] and icicle["clear"] and icicle["wraps"], icicle
+    assert icicle["endVisible"], icicle
+    assert icicle["path"] == list(studio.parts) and icicle["disabled"] == [True] * (len(studio.parts) - 1) + [False]
+    assert chart["preview"] == "Projects › Film › Camera › Day 01 extended recordings"
+    drive = report["drive"]
+    assert drive["fit"] and drive["folded"][1:] == pytest.approx([44, 44], abs=0.1), drive
+    assert drive["folded"][0] > drive["expanded"][0], drive
+    assert drive["restored"] == drive["expanded"], drive
+    assert drive["expanded"] == pytest.approx([sum(drive["expanded"]) * f for f in (0.35, 0.15, 0.5)], abs=2)
     assert 0 < icicle["gap"] < 25, icicle
     assert "nested" in report["keyboard"]["path"]
     assert "Studio" in icicle["root"] and icicle["accent"], icicle
@@ -208,6 +219,8 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert report["deep"]["root"] == "Film" and report["deep"]["depth"] == "2"
     assert ".synctrash" in report["trash"]["path"]
     assert report["trash"]["ancestor"] == "Studio" and report["trash"]["current"] == ".synctrash"
+    assert report["trash"]["fit"] and len(report["trash"]["links"]) == 5 and report["projects"]["current"] == "Projects"
+    assert any("Photos" in link and "Partial" in link for link in report["trash"]["links"])
     for size in ("default", "full", "minimum", "narrow"):
         result = report[size]
         assert result["fits"] and not result["bars"] and result["aligned"], result
@@ -223,7 +236,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
     assert narrow["widths"] == [name + 8, size_width, modified, contents - 8], narrow
     for size in ("default", "minimum"):
         result = report[size]
-        assert result["disclosure"] and "2 files, 1 folder" in result["totals"], result
+        assert not result["disclosure"] and "2 files, 1 folder" in result["totals"], result
         assert "320.00 KiB" in result["totals"] and result["share"] == "80% of scanned folder", result
         assert "262143 bytes" in result["tooltip"], result
         folder_row, file_row = result["rows"]
@@ -231,7 +244,7 @@ def test_browse_storage(headed_installed_wheel: HeadedInstalledWheel, tmp_path: 
         assert "direct.bin" in file_row and "64.00 KiB" in file_row
     assert report["minimum"]["collapsed"]
     assert report["forced_chart"] == {
-        "outlined": True, "opaque": True, "legend": True, "contrast": True, "readable": True,
+        "outlined": True, "opaque": True, "neutral": True, "contrast": True, "readable": True,
     }
     assert report["minimum"]["forced"] and report["minimum"]["focus"], report["minimum"]
     assert "nested" in report["folder"]["path"] and len(report["folder"]["rows"]) == 1

@@ -475,12 +475,14 @@ Click a folder in the [icicle chart](docs/DESKTOP_UI.md#storage-review)
 or press Enter on its table row to explore it. When Plan reports a space
 shortfall, **See what’s using target space** scans the displayed target
 path in a separate Storage task.
-Back stays inside Storage. Choose **Browse** to return to Setup.
+Back beside the path stays inside Storage. The top-left arrow returns to
+Browse. **Compare** fills in folder A with the current path.
 The table and chart estimate size on disk. Hover over a size for the
 logical length. Folder totals count each hard link by name. At a drive
-root, a separate column shows scanned space after accounting for repeated
-names, other used space and free space. If the estimates cannot be
-reconciled, the column shows the available drive counters instead.
+root, the chart divides the height between scanned space after accounting
+for repeated names, other used space and free space. Click either space
+block to fold or expand both. When the estimates cannot be reconciled,
+the table header still shows the available drive counters.
 These figures cannot predict how much space deleting a file would free.
 **Partial** folders have a measured subtotal. Storage shows
 skipped folders by name without estimating their contents. Storage skips

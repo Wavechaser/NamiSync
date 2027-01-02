@@ -738,7 +738,7 @@ def test_sh_g_11_fluent_table_matches_pinned_source_transcription() -> None:
 
 def test_storage_uses_the_control_accent_with_readable_labels() -> None:
     css = APP_LAYOUT.read_text(encoding="utf-8")
-    assert "background: var(--color-card-background-solid);" in _block(css, ".nami-icicle svg")
+    assert "background:" not in _block(css, ".nami-icicle svg")
     assert "fill-opacity: var(--storage-opacity);" in _block(css, ".nami-icicle [data-node-id] rect")
     light, dark, automatic_dark = _theme_variables(TOKENS.read_text(encoding="utf-8"))
     for theme in (light, dark, automatic_dark):

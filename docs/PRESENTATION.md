@@ -667,22 +667,26 @@ has no filesystem actions. Drive figures stay outside the folder rows.
 
 The [icicle](DESKTOP_UI.md#storage-review) uses the folder census alone.
 `StorageReview` caches its layout until focus changes. Sorting the table
-does not move blocks. The chart starts at the open folder's grandparent
-or the scan root, whichever comes first on the way up. The server
-partitions that folder's estimated allocation by name. When the density
-limits below would hide the open folder, partition the open folder
-instead. Keep up to two real ancestors on the left as navigation labels
-without byte shares. Zero or unknown totals give no server blocks.
+does not move blocks. Try the grandparent, then the parent, stopping at
+the scan root. Use the first partition that includes the open folder.
+If neither does, partition the open folder itself. Keep up to two real
+ancestors on the left and compact links to the largest measured siblings
+below. Take up to one level's limit of positive sizes from the parent's
+child range without the percentage cutoff. These links have no byte
+shares. Zero or unknown totals give no proportional server blocks.
 The page adds the chart root block. Row highlights follow only direct
 children of the open folder and their branches.
 
-When the chart starts at a drive root, add a separate column to the
-left. Subtract [scanned space](WORKFLOWS.md#disk-usage)
+When the chart starts at a drive root, subtract [scanned space](WORKFLOWS.md#disk-usage)
 from usage for other used space and usage from capacity for free space.
-Missing inputs or negative results leave that component unknown. Scale
-only a consistent partition to capacity. Fall back to used and free
-when scanned space is unknown or exceeds usage. With no usable capacity
-leave the column unscaled. At the drive root, keep known drive figures
+Missing inputs or negative results leave that component unknown. When
+the split is consistent, divide the available height between the folder
+plot, other used and free space in proportion to corrected scanned, other
+used and free bytes, with a 44 px minimum for each visible part. Folding
+leaves each space control at that minimum and gives the plot the rest.
+Within the plot keep the by-name partition and labels even when hard links
+change the scanned estimate. Without a consistent split, use the full
+height for the folder plot. At the drive root, keep known drive figures
 in the table header and explain an unavailable split in the
 [page status](DESKTOP_UI.md#storage-review) even when the chart is collapsed.
 Entering a folder
@@ -702,7 +706,7 @@ bytes left after those children, including direct files and omitted folders.
 A branch ends when it has no drawn children. Unknown sizes contribute no invented bytes.
 Unread flags distinguish incomplete totals. At most one remainder for
 the chart root and one per drawn parent before the last level brings the
-default layout to at most 36 blocks. Keep the worst case within the
+default layout to at most 36 blocks, plus up to five compact links. Keep the worst case within the
 [bridge limit](BRIDGE.md#browse-values) when tuning.
 
 ## Search, filters, sorting, and follow

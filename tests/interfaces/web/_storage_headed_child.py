@@ -16,7 +16,14 @@ _STEPS = (
     ("studio", "return await scan(paths.studio);", None),
     ("icicle", """
       await until(() => rows().length === 7 && control("Hide chart"));
+      await settleSplit();
       const chart = find(".nami-icicle");
+      const path = find(".nami-storage .nami-comparison__crumbs");
+      const parts = [...path.querySelectorAll("button")];
+      const endVisible = path.scrollHeight > path.clientHeight &&
+        parts.at(-1).getBoundingClientRect().bottom <= path.getBoundingClientRect().bottom + 1;
+      const top = find(".nami-storage .nami-plan-review__plan");
+      const buttons = ["Browse", "Compare", "Hide chart", "Rescan"].map(name => control(name).getBoundingClientRect());
       const row = rows().find(row => row.textContent.includes("Photos"));
       row.dispatchEvent(new PointerEvent("pointerenter"));
       const linked = chart.querySelector(".on-path")?.textContent.includes("Photos");
@@ -42,6 +49,10 @@ _STEPS = (
         return values;
       };
       return {linked, compact, labels, wrapped, gap, root:root.textContent, opacity:opacity(day()),
+        path:parts.map(b => b.textContent), disabled:parts.map(b => b.disabled), endVisible,
+        wraps:path.scrollWidth <= path.clientWidth && parts.at(-1).offsetTop > parts[0].offsetTop,
+        toolbar:!top.textContent.includes("Studio") && buttons.every((b,i) => b.top === buttons[0].top && (!i || b.left > buttons[i-1].right)),
+        clear:getComputedStyle(chart.querySelector("svg")).backgroundColor === "rgba(0, 0, 0, 0)",
         stepped:levels.map(opacity), contrast:CSS.supports("color", "contrast-color(currentColor)"),
         fallback:getComputedStyle(name).backgroundColor === fill(day()),
         light:inks("#0067C0", "#FFFFFF"), dark:inks("#4CC2FF", "#292929"),
@@ -58,12 +69,34 @@ _STEPS = (
       const rect = chart.getBoundingClientRect();
       const table = find(".nami-storage .nami-plan-review__table-card").getBoundingClientRect();
       return {fits:rect.width > 0 && rect.right < table.left && table.right <= innerWidth && rect.bottom <= innerHeight,
-        hidden:chart.ariaHidden, path:chart.querySelectorAll(".on-path").length,
+        hidden:chart.querySelector("svg").ariaHidden, path:chart.querySelectorAll(".on-path").length,
+        preview:find(".nami-storage__preview").textContent,
         muted:Number(getComputedStyle(chart.querySelector("[data-node-id]:not(.on-path) rect")).fillOpacity),
         opacity:Number(style.fillOpacity), sameEdge:style.stroke === before[0] && style.strokeWidth === before[1],
         depths:new Set([...chart.querySelectorAll("g")].map(el => el.dataset.depth)).size,
         match:find(".nami-storage__match")?.textContent};
     """, "storage-hover"),
+    ("drive", """
+      const {createStorageChart} = await import("./storage_chart.js");
+      const sample = createStorageChart(document.createElement("div"), null, document.createElement("span"));
+      sample.render({crumbs:[], chart:[], volume:true, size:"80", logical:"60",
+        scanned:"70", used:"100", capacity:"200"}, null, "C:", {});
+      const original = find(".nami-icicle");
+      original.replaceWith(sample.card);
+      const [gap, free] = sample.card.querySelectorAll("button");
+      const plot = sample.card.querySelector("svg");
+      const heights = () => [plot, gap, free].map(b => b.getBoundingClientRect().height);
+      const expanded = heights();
+      gap.click();
+      const folded = heights();
+      const fit = [gap, free].every(b => b.ariaExpanded === "false" && b.querySelector(".nami-icon--arrow-expand-all")
+        && b.children[0].getBoundingClientRect().top > b.getBoundingClientRect().top
+        && b.children[1].getBoundingClientRect().bottom < b.getBoundingClientRect().bottom);
+      free.click();
+      const restored = heights();
+      sample.card.replaceWith(original);
+      return {expanded, folded, restored, fit};
+    """, None),
     ("block", """
       const box = day().querySelector("rect").getBoundingClientRect();
       return {click:{x:box.x + box.width / 2, y:box.y + box.height / 2}};
@@ -83,9 +116,20 @@ _STEPS = (
     """, None),
     ("trash", """
       await until(() => rows().length === 1 && !control("Rescan").disabled);
+      const links = [...document.querySelectorAll(".nami-icicle__sibling")];
       return {path:find(".nami-storage .nami-comparison__crumbs").textContent,
+        links:links.map(link => link.textContent),
+        fit:links.at(-1).getBoundingClientRect().bottom <= find(".nami-icicle").getBoundingClientRect().bottom,
         ancestor:find('.nami-icicle [data-kind="ancestor"] span').textContent,
         current:find(".nami-icicle .is-current span").textContent};
+    """, None),
+    ("sibling", """
+      find(".nami-icicle__sibling").focus();
+      return {key:"Enter"};
+    """, None),
+    ("projects", """
+      await until(() => text().some(t => t.includes("Film")));
+      return {current:find(".nami-icicle .is-current span").textContent};
     """, None),
     ("browse", 'return press("Browse");', None),
     ("scan", "return await scan(paths.root);", None),
@@ -96,6 +140,7 @@ _STEPS = (
     ("toggle", 'return press("Hide chart");', None),
     ("full", """
       await until(() => control("Show chart"));
+      await settleSplit();
       return layout();
     """, None),
     ("show", 'return press("Show chart");', None),
@@ -135,14 +180,15 @@ _STEPS = (
       await until(() => forced.matches && rows().length === 2);
       const size = find('.nami-storage [data-sort-column="size"]');
       size.focus();
-      return {...layout(), forced:forced.matches, collapsed:!find(".nami-icicle").checkVisibility(),
+      await settleSplit();
+      return {...layout(), forced:forced.matches, collapsed:!find(".nami-icicle").getBoundingClientRect().width || getComputedStyle(find(".nami-icicle")).visibility === "hidden",
         focus:document.activeElement === size && getComputedStyle(size).outlineStyle !== "none"};
     """, "storage-minimum"),
     ("expand", 'return press("Show chart");', None),
     ("forced_chart", """
+      await settleSplit();
       const rect = await until(() => find(".nami-icicle rect")?.checkVisibility() && find(".nami-icicle rect"));
       const style = getComputedStyle(rect);
-      const key = getComputedStyle(find(".nami-icicle__key"), "::before");
       const other = getComputedStyle(find('.nami-icicle [data-kind="other"] rect'));
       const folder = find(".nami-icicle [data-node-id]");
       folder.dispatchEvent(new PointerEvent("pointerenter"));
@@ -155,7 +201,7 @@ _STEPS = (
         }),
         opaque:Number(focus.fillOpacity) === 1 && Number(style.fillOpacity) === 1
           && getComputedStyle(folder.querySelector("span")).backgroundColor === "rgba(0, 0, 0, 0)",
-        legend:key.backgroundColor === other.fill,
+        neutral:other.fill !== style.fill && other.stroke !== other.fill,
         contrast:focus.stroke !== focus.fill && parseFloat(focus.strokeWidth) > parseFloat(style.strokeWidth)};
     """, "storage-forced"),
     ("sort", """
@@ -189,7 +235,7 @@ _STEPS = (
     """, None),
     ("compare_folder", """
       await until(() => rows()[0]?.textContent.includes("inside.bin"));
-      return press("Compare folder");
+      return press("Compare");
     """, None),
     ("draft", """
       await until(field);
@@ -229,6 +275,7 @@ _STEPS = (
       return {offscreen, match, away:!find(".nami-storage__match")};
     """, None),
     ("offscreen", """
+      await settleSplit();
       const box = find(".nami-icicle g[data-node-id] rect").getBoundingClientRect();
       return {click:{x:box.x + box.width / 2, y:box.y + box.height / 2}};
     """, None),
@@ -247,6 +294,11 @@ def step_script(body: str, paths: dict[str, object]) -> str:
     const rows = () => [...document.querySelectorAll(".nami-storage .nami-tree-row")];
     const day = () => [...document.querySelectorAll(".nami-icicle g")].find(g => g.textContent.includes("Day 01"));
     const text = () => rows().map(row => row.textContent);
+    async function settleSplit() {
+      const content = find(".nami-storage .nami-plan-review__content");
+      await Promise.all(content.getAnimations().map(a => a.finished));
+      await new Promise(requestAnimationFrame);
+    }
     const control = name => [...document.querySelectorAll(".nami-browse button, .nami-storage button")]
       .find(b => (b.ariaLabel === name || b.textContent === name) && b.checkVisibility() && !b.closest(".nami-volumes"));
     async function until(check) {

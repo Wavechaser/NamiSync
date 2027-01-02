@@ -1472,13 +1472,18 @@ In the Storage summary, `trash_node_id` identifies a direct, non-skipped
 The chart root is the null parent. A neutral remainder has null id and name.
 When `chart_root` is null the open folder supplies the scale. Otherwise
 `chart_root` contains exactly `size,logical,unread,volume,scanned,used,capacity`
-for the ancestor up two levels or the scan root if nearer. The same byte
-and drive rules apply. The last one or two breadcrumbs must match the
-branch from there to the open folder, including the open folder's totals.
+for the parent or grandparent. The same byte and drive rules apply.
+The open block's depth selects the last one or two breadcrumbs. They must
+match the branch from that ancestor to the open folder, including the
+open folder's totals. A drive ancestor must start at the scan root.
 Offsets from the top of the whole chart and positive sizes are decimal
 byte strings. The browser checks unique ids, parentage, depth and exact
 partitions using integer bytes before converting to screen coordinates.
-It accepts at most one window's worth of blocks (256). The server owns
+The summary's `siblings` list can be nonempty only when the open folder
+is below the scan root and supplies the scale. Each link has a unique
+`node_id` outside the chart and breadcrumb ids, a folder `name`,
+Boolean `unread` and positive `size` in the same byte format. The browser accepts at most
+one window (256) of chart blocks and links combined. The server owns
 [density and ordering](PRESENTATION.md#storage-icicle). Chart clicks and
 the shortcut use the same folder gesture as the table.
 

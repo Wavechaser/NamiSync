@@ -272,13 +272,15 @@ The Browse restart journey reopens a recorded comparison and a Storage
 task after a file is added. It scans on demand, changes tabs and sends
 the fresh comparison to an editable Sync draft.
 The installed Storage journey checks both window sizes, forced colors,
-keyboard travel, double-click, sorting, handoff to Compare folder and
+keyboard travel, double-click, sorting, handoff to Compare and
 snapshot replacement and logical size tooltips on isolated folders. A
 skipped junction keeps its marker and notice while the card says Storage ready.
 The task shell also opens the target in Storage after a space refusal.
 The Storage journey follows a four-level icicle
 branch, checks label fitting, linked highlights across row windows,
-narrow collapse and the root trash shortcut. Scanner and workflow fixtures
+narrow collapse, the root trash shortcut and compact sibling navigation.
+A simulated drive split checks both space controls and label fit in
+the installed page. Scanner and workflow fixtures
 cover whole-volume accounting without enumerating a user's drive.
 Invoking pytest with the marker alone still creates windows on the caller's
 desktop. This route was exercised in a signed-in interactive session. The

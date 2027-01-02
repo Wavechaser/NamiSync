@@ -77,17 +77,12 @@ function decorateRow(node, row) {
 
 const count = (n, unit) => n.toLocaleString() + " " + unit + (n === 1 ? "" : "s");
 const contents = row => count(row.files, "file") + ", " + count(row.folders, "folder");
-function storageTotals(view, drive) {
-  const folder = [size(view.size) + " on disk (estimated)", contents(view)];
-  if (drive) {
-    const {capacity, used, scanned, other, free} = drive;
-    const figures = [];
-    if (scanned !== null) figures.push(size(scanned) + " scanned");
-    if (other !== null) figures.push(size(other) + " other used");
-    if (free !== null) figures.push(size(free) + " free", size(used) + " used of " + size(capacity));
-    if (figures.length) folder.push("Drive: " + figures.join(" · "));
-  }
-  return folder.join(" · ");
+function driveTotals({capacity, used, scanned, other, free}) {
+  const figures = [];
+  if (scanned !== null) figures.push(size(scanned) + " scanned");
+  if (other !== null) figures.push(size(other) + " other used");
+  if (free !== null) figures.push(size(free) + " free", size(used) + " used of " + size(capacity));
+  return figures.length ? "Drive: " + figures.join(" · ") : "";
 }
 
 function progressBar() {
@@ -159,18 +154,14 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const b = element("p", "nami-plan-review__path");
   paths.append(a);
   if (!storage) paths.append(b);
-  const home = button("Browse");
-  const rescan = button("Rescan");
+  const home = storage ? iconButton("arrow-left", "Browse") : button("Browse");
+  const rescan = storage ? iconButton("arrow-clockwise", "Rescan") : button("Rescan");
   const adopt = button("Adopt checksums");
   const send = button("Send to Sync", "nami-button nami-button--primary");
   const actions = element("div", "nami-plan-review__control-group");
-  const compare = button("Compare folder");
-  const chartToggle = button("Show chart", "nami-button nami-button--clear");
-  if (storage) actions.append(chartToggle);
-  actions.append(home, rescan);
-  if (storage) actions.append(compare);
-  else actions.append(adopt, send);
-  top.append(paths, actions);
+  const compare = button("Compare");
+  const chartToggle = iconButton("data-histogram", "Show chart");
+  chartToggle.classList.add("nami-button--clear");
   const summary = element("div", storage ? "nami-plan-review__summary" : "nami-card nami-plan-review__summary");
   const message = element("p", "nami-plan-review__status");
   message.setAttribute("role", "status");
@@ -202,13 +193,15 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const grid = element("div", "nami-file-list__grid nami-table-layout");
   const columns = element("div");
   const rows = element("div", "nami-table__body nami-plan-review__rows");
-  const chart = storage ? createStorageChart(rows, navigate) : null;
+  const preview = element("span", "nami-storage__preview");
+  const chart = storage ? createStorageChart(rows, navigate, preview) : null;
   rows.ariaLabel = storage ? "Folder contents" : "Compared items";
   const specs = storage ? STORAGE_COLUMNS : COLUMNS;
   const header = createTableHeader(columns, grid, specs.map(([name, label, minimum]) =>
     ({name, label, minimum, flexible:name === "filename", sort:name})),
     patch => change(patch.sortColumn === "path" ? {...patch, sortColumn:"filename"} : patch));
   const totals = element("div", "nami-storage__totals");
+  const driveLine = element("div", "nami-field__hint nami-storage__drive");
   const trash = button("View .synctrash", "nami-button nami-hyperlink-button");
   trash.addEventListener("click", () => navigate(visit.view.trash_node_id));
   grid.append(columns, rows);
@@ -216,9 +209,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   card.append(tools);
   if (storage) {
     const stats = element("div", "nami-storage__stats");
-    stats.append(totals, trash);
-    card.append(stats, element("div", "nami-field__hint",
-      "Listing sizes can lag behind writes. Folder totals count hard links once per name."));
+    stats.append(totals, trash, driveLine);
+    card.append(stats);
     content.append(chart.card);
   }
   card.append(list);
@@ -227,8 +219,13 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   const facts = element("p", "nami-field__hint");
   details?.task.append(facts);
   root.append(top);
-  if (storage) top.append(summary);
-  else root.append(summary);
+  if (storage) {
+    top.append(home, compare, summary, chartToggle, rescan);
+  } else {
+    actions.append(home, rescan, adopt, send);
+    top.append(paths, actions);
+    root.append(summary);
+  }
   root.append(content);
   if (details) root.append(details.element);
   const menu = createRowMenu(root);
@@ -254,14 +251,17 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
   function refreshColumns() {
     if (storage && visit?.view) {
       const visible = !chartToggle.hidden && (visit.browse.chart ?? chartFits());
-      chart.card.hidden = !visible;
+      chart.card.inert = !visible;
+      content.classList.toggle("nami-storage--collapsed", !visible);
       chartToggle.ariaExpanded = String(visible);
-      renderText(chartToggle, visible ? "Hide chart" : "Show chart");
+      chartToggle.ariaLabel = chartToggle.title = visible ? "Hide chart" : "Show chart";
+      // Opening and resizing the split can wrap the path past its last visible line.
+      if (!crumbs.contains(document.activeElement)) crumbs.scrollTop = crumbs.scrollHeight;
     }
     header.refresh();
   }
   chartToggle.addEventListener("click", () => {
-    visit.browse.chart = chart.card.hidden === chartFits() ? null : chart.card.hidden;
+    visit.browse.chart = chart.card.inert === chartFits() ? null : chart.card.inert;
     refreshColumns();
   });
 
@@ -303,7 +303,8 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     home.disabled = Boolean(visit.browse.adopting);
     rescan.disabled = Boolean(info.replaced || info.setup.closePending || !check && (model.attempt || info.setup.browseBlock)
       || storage && visit.busy);
-    renderText(rescan, check ? "Check outcome" : "Rescan");
+    if (storage) rescan.ariaLabel = rescan.title = check ? "Check outcome" : "Rescan";
+    else renderText(rescan, check ? "Check outcome" : "Rescan");
     send.hidden = !completed;
     send.disabled = Boolean(info.unclosedNotice || model.attempt || info.setup.closePending);
     adopt.hidden = !completed || !view?.recorded;
@@ -339,14 +340,17 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
       wording(stop?.recovery?.message ?? stop?.refusal ?? info.setup.startNotice), error, note, visit.browse.adoptionNotice,
     ].filter(Boolean).join(" ");
     renderText(message, notices);
+    if (storage) message.title = notices;
     if (view) {
       header.render({sortColumn:view.sort_column, sortDirection:view.sort_direction, disabled:visit.busy || Boolean(view.limited)});
       filters?.render(view.filters, {}, visit.busy);
       back.disabled = visit.busy || storage && !model.browse.back?.length;
       forward.disabled = visit.busy || !model.browse.forward?.length;
       if (storage) {
-        renderText(totals, storageTotals(view, drive));
+        renderText(totals, size(view.size) + " on disk (estimated) · " + contents(view));
         totals.title = logicalSize(view.logical);
+        renderText(driveLine, drive ? driveTotals(drive) : "");
+        driveLine.hidden = !driveLine.textContent;
       } else renderText(facts, `File size, modified time (within ${view.granularity_ns} ns) and managed attributes. File contents weren’t read.`);
     }
     summary.hidden = storage && Boolean(view) && !notices;
@@ -541,10 +545,11 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     void readDetail(id);
   }
 
-  function breadcrumb(name, id) {
+  function breadcrumb(name, id, disabled = false) {
     const part = button("", "nami-button nami-button--clear");
     renderFilesystemText(part, name);
-    part.addEventListener("click", () => navigate(id));
+    part.disabled = disabled;
+    if (!disabled) part.addEventListener("click", () => navigate(id));
     return part;
   }
 
@@ -583,17 +588,19 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
         search.clear.hidden = !next.search_query;
       }
       if (!view || focus(next) !== focus(view)) {
+        const trail = next.crumbs.map(item => breadcrumb(item.name, item.node_id));
         if (storage) {
           if (view) browse.active = null;
-          if (rescan.parentElement !== tools) tools.append(rescan);
-          renderFilesystemText(a, focusedPath());
-          a.title = a.textContent;
+          const parts = form(task).setup.root.display.split(/[\\/]+/).filter(Boolean);
+          parts[0] += "\\";
+          crumbs.replaceChildren(...parts.map((part, i) => breadcrumb(part, null, i < parts.length - 1)),
+            ...trail, preview);
+        } else {
+          crumbs.replaceChildren(breadcrumb("All items", null), ...trail);
+          crumbs.scrollLeft = crumbs.scrollWidth;
         }
-        crumbs.replaceChildren(breadcrumb(storage ? "Scan root" : "All items", null),
-          ...next.crumbs.map(item => breadcrumb(item.name, item.node_id)));
-        crumbs.scrollLeft = crumbs.scrollWidth;
       }
-      chart?.render(next, browse.active, form(task).setup.root.display);
+      chart?.render(next, browse.active, form(task).setup.root.display, browse);
       paint();
       owner.tree = createRows(owner);
       refreshColumns();
@@ -650,12 +657,13 @@ export function createBrowsePanel(callbacks, detailsState, kind) {
     if (visit?.task !== task) {
       suspend();
       visit = {task, browse:form(task).browse, view:null, busy:false, info};
-      const {source, target, root} = form(task).setup;
-      if (storage) actions.insertBefore(rescan, compare);
-      renderFilesystemText(a, storage ? root.display : "A   " + source.display);
-      if (!storage) renderFilesystemText(b, "B   " + target.display);
-      a.title = a.textContent;
-      b.title = b.textContent;
+      if (!storage) {
+        const {source, target} = form(task).setup;
+        renderFilesystemText(a, "A   " + source.display);
+        renderFilesystemText(b, "B   " + target.display);
+        a.title = a.textContent;
+        b.title = b.textContent;
+      }
     }
     visit.info = info;
     const pending = taskControls(task).state === "pending" && !currentSnapshot(task)?.external_wait;

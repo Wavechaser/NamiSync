@@ -205,7 +205,8 @@ the page receives semantic accent-fill/text-fill roles through appearance v5.
 The icicle uses the theme's control accent at 100% for the open folder,
 then 90%, 80%, 70% and 60% by distance. Dim unrelated branches to 50%.
 Hover restores full emphasis along the branch. Press uses 80%.
-Choose black or white text against the animated fill over the solid plot.
+Choose black or white text against the animated fill using the solid
+card color as the backdrop estimate. Keep the plot transparent.
 On engines without `contrast-color`, keep the button's opaque fill and
 ink together under each label.
 Reserve focus outlines in the chart for forced colors.
@@ -2048,24 +2049,32 @@ Back stops at the start of folder travel. Use **Browse** to leave Storage.
 One Browse task holds one snapshot. Switching between the two scans follows
 the same cancellation, release and replacement rules as Rescan. A running
 Storage scan shows an indeterminate bar. The table opens after completion
-and release. **Compare folder** puts the focused path in A on Browse home.
+and release. **Compare** puts the focused path in A on Browse home.
 Review the other path and the recording switch before choosing Compare.
 
 A completed scan with a snapshot shows **Storage ready**. Coverage gaps
-get a notice in the path card alongside the other scan messages.
+get a notice in the top card alongside the other scan messages.
 Align coverage markers at the right of Name and separate them from
 the filename in tooltips. Coverage gaps and unavailable
 drive accounting leave the card in Finished. **Close finished tasks**
 can include released ready and canceled scans. Failed or refused scans stay open.
 
+- Keep one row of controls. Browse (Arrow Left) and Compare precede
+  the single-line notice with full text on hover. The clear Data
+  Histogram toggle and regular Arrow Clockwise Rescan sit at the right.
+  The wrapping path above the table includes disabled components before
+  the scan root. Hovering over the chart appends the relative branch in
+  accent text. Each `..` goes up one folder.
 - On the left, the [icicle](PRESENTATION.md#storage-icicle) shows the largest
   folders by estimated size on disk. Read deeper levels from left to right
   and compare heights within a column. Keep up to two levels above the
   open folder visible, stopping at the scan root. For a folder too small
-  to chart in that context, keep the ancestor names as links on the left.
+  to chart even under its parent, keep ancestor links on the left and
+  compact sibling links with sizes under the plot. Mark incomplete
+  subtotals **Partial** on those links too.
   Click another folder to enter it. Neutral **Other** blocks group files
-  and omitted folders. Hover highlights the branch and shows its path,
-  size and share of the column total. Tooltips give estimated bytes
+  and omitted folders. Hover highlights the branch. Tooltips give its
+  size, share of the folder plot, estimated bytes
   and logical sizes. Allow a second line for folder names when it fits.
   As blocks shrink, omit the size and then the name without changing the proportions.
 - The chart and table share Back, Forward and the focused folder. Hover
@@ -2074,12 +2083,13 @@ can include released ready and canceled scans. Failed or refused scans stay open
   table. The SVG is hidden from assistive technology. All navigation
   remains available through the table. Forced colors use system outlines
   and keep the current folder's name and size on the system highlight.
-  **Show chart** and **Hide chart** adjust the split. Start collapsed
+  **Show chart** and **Hide chart** animate the split. A change of chart
+  root uses a short zoom. Respect reduced motion. Start collapsed
   below 860 px of content width. Keep all four columns in the table's
   horizontal scroll area. Give Name any extra width.
 - At the scan root, **View .synctrash** opens the marked folder even
   when it is outside the chart or current window. Omit it for skipped folders.
-- The card keeps Back, Forward, breadcrumbs and Rescan beside the folder's
+- The table card keeps Back, Forward and breadcrumbs beside the folder's
   scanned totals and its direct children. Press Enter or double-click a
   folder to enter it. The shared table reads windows under the current
   view revision. A reply for a previous folder or visit cannot replace
@@ -2091,7 +2101,7 @@ can include released ready and canceled scans. Failed or refused scans stay open
   and folder counts. Missing sort values come last. Large listings explain why sorting
   is restricted to descending size and group omitted files in one row.
 - Folder totals and names come from the scan. Files come from the focused
-  listing. A short notice explains listing lag and hard links. Rows mark
+  listing. Rows mark
   cloud files and NamiSync entries. **Partial** marks a measured folder
   with gaps below it. **Unreadable** means its listing failed. **Not scanned**
   marks skipped folders, including links and folders marked for cloud
@@ -2100,11 +2110,13 @@ can include released ready and canceled scans. Failed or refused scans stay open
   totals. Distinguish a missing or changed folder, an unsupported name,
   incomplete entry details, a timeout and busy readers. **Retry** reads
   just this folder if the scan could list it. A timeout still allows
-  **Compare folder** to fill in A.
-- At a volume root, show the [drive column](PRESENTATION.md#storage-icicle)
-  beside the folder chart. Report known scanned, other used, free, used
-  and total space in text. If the split is unavailable, omit unknown
-  figures and explain why in the path card even with the chart hidden.
+  **Compare** to fill in A.
+- At a volume root, show the [drive split](PRESENTATION.md#storage-icicle)
+  in the same column as the root. Either space button folds or expands
+  both, with Arrow Collapse All or Arrow Expand All. Report known scanned,
+  other used, free, used and total space on a secondary line below folder
+  totals. If the split is unavailable, omit unknown figures and explain
+  why in the top card even with the chart hidden.
   Distinguish missing file IDs from the hard-link tracking memory limit.
   At the limit, remind the user that folder totals remain available.
   Explain missing drive counters or an estimate above reported usage.

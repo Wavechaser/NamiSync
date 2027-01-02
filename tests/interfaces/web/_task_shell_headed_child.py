@@ -1471,7 +1471,8 @@ window.addEventListener("error", (event) => {
   spaceLink.click();
   await until(() => document.querySelector(".nami-storage__totals")?.innerText.includes("on disk"),
               "target Storage review");
-  const storageTarget = document.querySelector(".nami-storage .nami-plan-review__path").textContent;
+  const storageParts = [...document.querySelectorAll(".nami-storage .nami-comparison__crumbs button")];
+  const storageTarget = storageParts[0].textContent + storageParts.slice(1).map(b => b.textContent).join("\\");
   await control("record", {
     plan_review: {
       openedTargetStorage: storageTarget === (await control("paths")).target,

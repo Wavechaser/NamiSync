@@ -32,7 +32,8 @@ Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete.
 [G35–G39](#desktop-controls-and-layout) are complete.
-[G40–G44](#rail-and-browse-readability) are complete. Release remains
+[G40–G44](#rail-and-browse-readability) and [G45](#final-gui-polish)
+are complete. Release remains
 proposed. The [shared switch](BUGS.md#bug-0513) and
 [rail styling](BUGS.md#bug-0510) remain open for later review.
 
@@ -1243,6 +1244,16 @@ reviews passed. No workflow, bridge, scan or command changes.
 
 The round ended with a small About Easter egg (`319359a9`). The user
 will choose the final emoji at release. The list lives in `about.js`.
+
+#### Final GUI polish
+
+- **M2-G45 Storage navigation and chart** (complete, 2027-01-03).
+  [Storage](DESKTOP_UI.md#storage-review) keeps one wrapping path,
+  previews branches and folds drive space. The [icicle](PRESENTATION.md#storage-icicle)
+  tries both ancestor levels and keeps compact sibling links on local
+  zoom. Scan and accounting rules are unchanged. Independent reviews,
+  35 installed private journeys with affected reruns and 12,643 ordinary
+  tests passed. Six environment skips remain.
 
 ### Segment O — Optimization
 

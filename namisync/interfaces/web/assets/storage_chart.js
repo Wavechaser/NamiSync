@@ -1,5 +1,6 @@
 import { formatByteCount } from "./format.js";
-import { element } from "./page_parts.js";
+import { createIcon } from "./icons.js";
+import { button, element } from "./page_parts.js";
 import { renderFilesystemText, renderText, visibleFilesystemText } from "./render.js";
 
 const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -25,29 +26,54 @@ function layout(view, path) {
   const total = BigInt(root.size ?? 0);
   // A branch outside the chart's density limits still gets parent links.
   const items = view.chart_root ? [] : branch.slice(0, -1).map((folder, depth) => ({...folder, kind:"ancestor", depth}));
-  const depth = root.volume ? 1 : items.length;
-  items.push({kind:"root", ...(view.chart_root ? branch[0] : branch.at(-1)), depth,
+  const depth = items.length;
+  const focus = view.chart_root && view.chart.find(item => item.node_id === branch.at(-1).node_id);
+  items.push({kind:"root", ...branch.at(focus ? -2 - focus.depth : -1), depth,
     size:root.size, logical:root.logical, offset:0n, total, unread:root.unread});
   for (const item of view.chart) {
     items.push({...item, kind:item.node_id ? "folder" : "other", depth:item.depth + depth + 1, total});
   }
-  if (root.volume) {
-    const {capacity, used, scanned, other, free} = driveBreakdown(root);
-    function segment(kind, name, offset, size) {
-      if (size) items.push({kind, name, depth:0, offset, size, total:capacity});
-    }
-    if (free === null) {
-      items.push({kind:"unknown", name:"Drive", depth:0, size:scanned, offset:0n, total:null});
-    } else {
-      if (other === null) segment("used", "Used", 0n, used);
-      else {
-        segment("scanned", "Scanned", 0n, scanned);
-        segment("gap", "Other used space", scanned, other);
-      }
-      segment("free", "Free space", used, free);
+  return items;
+}
+
+function compactLink(folder, navigate) {
+  const link = button("", "nami-button nami-icicle__sibling");
+  const name = element("span");
+  renderFilesystemText(name, folder.name);
+  const size = formatByteCount(folder.size) + (folder.unread ? " · Partial" : "");
+  link.title = name.textContent + " · " + size;
+  link.append(name, element("span", "", size));
+  link.addEventListener("click", () => navigate(folder.node_id));
+  return link;
+}
+
+function driveBlocks(plot, root, browse) {
+  const {scanned, other, free} = driveBreakdown(root);
+  if (other === null) return [];
+  const blocks = [];
+  function paint() {
+    const folded = browse.driveFolded;
+    plot.style.flexGrow = folded ? 1 : Number(scanned);
+    for (const {block, name, size} of blocks) {
+      block.style.flexGrow = folded ? 0 : Number(size);
+      block.ariaExpanded = String(!folded);
+      block.title = (folded ? "Expand" : "Collapse") + " drive space";
+      block.ariaLabel = name + " · " + formatByteCount(size) + " · " + block.title;
+      block.replaceChildren(element("span", "", name), element("span", "", formatByteCount(size)),
+        createIcon(document, folded ? "arrow-expand-all" : "arrow-collapse-all", "sm"));
     }
   }
-  return items;
+  for (const [name, size] of [["Other used space", other], ["Free space", free]]) {
+    if (!size) continue;
+    const block = button("", "nami-button nami-icicle__space");
+    block.addEventListener("click", () => {
+      browse.driveFolded = !browse.driveFolded;
+      paint();
+    });
+    blocks.push({block, name, size});
+  }
+  if (blocks.length) paint();
+  return blocks.map(entry => entry.block);
 }
 
 function block(item, levels) {
@@ -66,8 +92,7 @@ function block(item, levels) {
   const body = element("div", "nami-icicle__label");
   const name = element("span");
   renderFilesystemText(name, item.name ?? "Other");
-  const unscaled = item.kind === "unknown";
-  const size = unscaled ? "Unscaled" : item.kind === "ancestor" ? "Parent folder"
+  const size = item.kind === "ancestor" ? "Parent folder"
     : item.size === null ? "Unknown" : formatByteCount(item.size);
   body.append(name);
   if (item.kind !== "ancestor") body.append(element("span", "", size.replaceAll(".00 ", " ")));
@@ -79,35 +104,24 @@ function block(item, levels) {
   }
   if (item.unread) info += " · Partial";
   const title = svg("title");
-  const bytes = unscaled ? " · Capacity unknown" : item.size == null ? ""
+  const bytes = item.size == null ? ""
     : " · " + item.size + (BigInt(item.size) === 1n ? " byte" : " bytes");
   const logical = item.logical === undefined ? "" : " · " + logicalSize(item.logical);
   renderFilesystemText(title, (item.name ?? "Files and other folders") + " · " + info + bytes + logical);
-  group.append(title);
-  if (!unscaled) group.append(rect);
-  group.append(label);
-  return {group, item, info};
+  group.append(title, rect, label);
+  return {group, item};
 }
 
-export function createStorageChart(rows, navigate) {
+export function createStorageChart(rows, navigate, preview) {
   const card = element("div", "nami-card nami-icicle");
-  card.ariaHidden = "true";
-  const heading = element("div", "nami-icicle__heading");
-  const ancestors = element("span");
-  const name = element("span");
-  const other = element("span", "nami-icicle__key", "Other");
-  other.title = "Files and folders not shown individually";
-  heading.append(ancestors, name, other);
-  const detail = element("div", "nami-field__hint");
-  const plot = svg("svg");
-  card.append(heading, detail, plot);
   const folders = new Map();
   let blocks = [];
   let active = null;
   let hovered = null;
   let highlighted = null;
   let rowParent = null;
-  let hint;
+  let openPath = [];
+  let previousRoot;
 
   function pathTo(current) {
     const path = [];
@@ -115,7 +129,7 @@ export function createStorageChart(rows, navigate) {
     return path;
   }
 
-  function highlight() {
+  function highlight(showPath = false) {
     const current = hovered ?? folders.get(active);
     const path = pathTo(current);
     for (const node of blocks) node.group.classList.toggle("on-path", path.includes(node));
@@ -126,46 +140,52 @@ export function createStorageChart(rows, navigate) {
         row.classList.toggle("nami-storage__match", row.dataset.nodeId === id);
       }
     }
-    renderText(ancestors, path.length > 1
-      ? path.slice(0, -1).map(node => visibleFilesystemText(node.item.name)).join(" › ") + " › " : "");
-    renderFilesystemText(name, current ? current.item.name ?? "Other" : "Folders by size");
-    other.hidden = Boolean(current) || !blocks.some(node => node.item.kind === "other");
-    renderText(detail, current
-      ? current.info + (current.item.kind === "other" ? " · Files and other folders" : "")
-      : hint);
+    // Only chart hover can grow the path without moving the row under the pointer.
+    const tail = [];
+    if (showPath && current.item.kind === "folder" && !openPath.includes(current)) {
+      for (const node of openPath) if (!path.includes(node)) tail.push("..");
+      for (const node of path) if (!openPath.includes(node)) tail.push(visibleFilesystemText(node.item.name));
+    }
+    renderText(preview, tail.join(" › "));
+    if (tail.length) preview.parentElement.scrollTop = preview.parentElement.scrollHeight;
   }
 
-  function render(view, selection, path) {
+  function render(view, selection, path, browse) {
     folders.clear();
-    plot.replaceChildren();
+    const plot = svg("svg");
+    plot.ariaHidden = "true";
     active = selection?.nodeId;
     hovered = highlighted = null;
     blocks = [];
     const open = view.crumbs.at(-1)?.node_id ?? null;
     rowParent = view.chart_root ? open : null;
     const items = layout(view, path);
+    const root = items.find(item => item.kind === "root");
+    if (previousRoot !== undefined && previousRoot !== root.node_id) plot.classList.add("nami-icicle__zoom");
+    previousRoot = root.node_id;
+    const scale = view.chart_root ?? view;
+    const footer = scale.volume ? driveBlocks(plot, scale, browse) : view.siblings.map(folder => compactLink(folder, navigate));
+    card.replaceChildren(plot, ...footer);
     const levels = Math.max(...items.map(item => item.depth)) + 1;
     blocks = items.map(item => block(item, levels));
     for (const node of blocks) {
       if (node.item.kind === "folder") folders.set(node.item.node_id, node);
     }
     const current = folders.get(open);
-    const lineage = pathTo(current);
-    const depth = current?.item.depth ?? items.find(item => item.kind === "root").depth;
-    hint = (view.chart_root ?? view).volume ? "Drive and folder sizes use separate scales."
-      : items.some(item => item.node_id) ? "Select a folder to open it." : "Folder size";
+    openPath = pathTo(current);
+    const depth = current?.item.depth ?? root.depth;
     for (const node of blocks) {
       const {group, item} = node;
       if (item.kind === "root" || item.kind === "ancestor" || item.kind === "folder") {
         if (item.node_id === open) group.classList.add("is-current");
         else {
-          const outside = current && item.kind === "folder" && !lineage.includes(node) && !pathTo(node).includes(current);
+          const outside = current && item.kind === "folder" && !openPath.includes(node) && !pathTo(node).includes(current);
           group.dataset.distance = outside ? "outside" : String(Math.abs(item.depth - depth));
           group.dataset.nodeId = item.node_id ?? "";
           group.addEventListener("click", () => navigate(item.node_id));
         }
       }
-      group.addEventListener("pointerenter", () => { hovered = node; highlight(); });
+      group.addEventListener("pointerenter", () => { hovered = node; highlight(true); });
       group.addEventListener("pointerleave", () => { hovered = null; highlight(); });
       plot.append(group);
     }

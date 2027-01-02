@@ -754,7 +754,7 @@ for (const invalid of [
   await assert.rejects(bridge.startStorage(taskId, previous, "C:\\Photos"), bridge.StartPlanUncertainError);
   assert.equal(testWindow.requests.length, before + 1);
   const neutral = {node_id:null, parent_id:null, name:null, depth:0, offset:"0", size:"9007199254740994", logical:"7", unread:false};
-  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart_root:null, chart:[neutral], trash_node_id:null,
+  const view = {view_revision:1, sort_column:"size", sort_direction:"ascending", total:1, crumbs:[], chart_root:null, chart:[neutral], siblings:[], trash_node_id:null,
     size:"9007199254740994", logical:"7", scanned:null, link_error:null, files:1, folders:0, used:null, capacity:null,
     volume:false, changed:false, listing_error:null, limited:false, unread:false};
   const drive = {...view, volume:true, scanned:"9007199254740993", used:view.size, capacity:"18446744073709551615"};
@@ -769,9 +769,13 @@ for (const invalid of [
     used:drive.used, capacity:drive.capacity, scanned:drive.scanned};
   const focused = {...nested, chart_root:chartRoot, size:child.size, trash_node_id:null,
     crumbs:[parent, child].map(({name, node_id}) => ({name, node_id}))};
+  const local = {...focused, chart_root:{...chartRoot, volume:false, used:null, capacity:null, scanned:null},
+    chart:[{...child, depth:0, parent_id:null}, tail]};
+  const link = {node_id:"node-" + "3".repeat(32), name:"Peer", size:"1", unread:true};
+  const zoom = {...view, crumbs:focused.crumbs, siblings:[link]};
   const failures = ["unavailable", "unsupported-name", "incomplete", "timeout", "busy"].map(listing_error =>
     ({...view, listing_error, total:0}));
-  for (const valid of [nested, focused, {...focused, crumbs:focused.crumbs.slice(0, 1)}, drive, {...drive, scanned:null}, {...drive, used:"0"},
+  for (const valid of [nested, focused, local, zoom, {...focused, crumbs:focused.crumbs.slice(0, 1)}, drive, {...drive, scanned:null}, {...drive, used:"0"},
     {...drive, scanned:null, link_error:"id-limit"}, {...drive, scanned:null, link_error:"missing-id"},
     {...drive, used:null, capacity:null}, ...failures, {...view, size:"0", chart:[]}, {...view, size:null, logical:null, chart:[]}]) {
     testWindow.queueResults("update_storage_view", valid);
@@ -780,6 +784,10 @@ for (const invalid of [
   const oversized = Array.from({length:257}, (_, i) => ({...parent, name:String(i), node_id:"node-" + i.toString(16).padStart(32, "0"),
     offset:String(i), size:"1"}));
   for (const bad of [
+    {...local, chart_root:chartRoot}, {...local, siblings:[link]}, {...zoom, crumbs:[]},
+    {...zoom, siblings:[link, link]}, {...zoom, siblings:[{...link, node_id:parent.node_id}]},
+    {...zoom, siblings:[{...link, unread:1}]},
+    {...zoom, siblings:[{...link, name:"../peer"}]}, {...zoom, siblings:[{...link, size:"0"}]},
     {...drive, capacity:"18446744073709551616"}, {...drive, capacity:"1"}, {...drive, volume:false},
     {...drive, scanned:null, link_error:"unknown"}, {...drive, link_error:"id-limit"}, {...view, link_error:"missing-id"},
     {...drive, used:null}, {...drive, capacity:null}, {...drive, capacity:123},

@@ -1,6 +1,7 @@
 """A snapshot folder chart and a flat window over the current listing."""
 
 from dataclasses import dataclass
+from heapq import nsmallest
 from threading import BoundedSemaphore, Lock, Thread
 
 from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
@@ -175,7 +176,7 @@ class StorageReview:
             rows.append(_Row(start + len(listing.files), "omitted", "Other files",
                              listing.omitted_bytes, listing.omitted_logical, files=listing.omitted_files))
         if index != self.focus:
-            self.chart_root, self.chart = self._layout(index)
+            self.chart_root, self.chart, self.siblings = self._layout(index)
         self.trash_node_id = trash
         self.focus, self.listing, self.rows = index, listing, rows
         self.column, self.direction = column, direction
@@ -183,14 +184,25 @@ class StorageReview:
     def _layout(self, focus):
         folders = self.snapshot.folders
         parent = folders[focus].parent
-        if parent is not None and folders[focus].allocated:
-            root = folders[parent].parent if parent else 0
-            chart = _chart(self.snapshot, root)
-            # Zoom in only if the level limits would hide the open folder.
-            node_id = _id(focus)
-            if any(block["node_id"] == node_id for block in chart):
-                return self._totals(root), chart
-        return None, _chart(self.snapshot, focus)
+        if parent is None:
+            return None, _chart(self.snapshot, focus), []
+        node_id = _id(focus)
+        for root in (folders[parent].parent, parent):
+            if root is not None and folders[focus].allocated:
+                chart = _chart(self.snapshot, root)
+                if any(block["node_id"] == node_id for block in chart):
+                    return self._totals(root), chart, []
+
+        # These links sit outside the byte partition. Keep only the largest
+        # measured siblings, even when none clears the parent's 2% threshold.
+        candidates = (
+            (-d.allocated, checked_path_key(d.name), d.name, i)
+            for i in self.snapshot.child_range(parent)
+            if i != focus and (d := folders[i]).allocated
+        )
+        siblings = [{"node_id": _id(i), "name": name, "size": str(-size), "unread": folders[i].unread}
+                    for size, _, name, i in nsmallest(CHART_FOLDERS_PER_LEVEL, candidates)]
+        return None, _chart(self.snapshot, focus), siblings
 
     def _totals(self, index):
         folder = self.snapshot.folders[index]
@@ -231,7 +243,8 @@ class StorageReview:
             "folders": folder.folders, **self._totals(self.focus), "changed": self.listing.changed,
             "link_error": self.snapshot.link_error if self.focus == 0 else None,
             "limited": self.listing.limited, "listing_error": self.listing.error,
-            "chart_root": self.chart_root, "chart": self.chart, "trash_node_id": self.trash_node_id,
+            "chart_root": self.chart_root, "chart": self.chart, "siblings": self.siblings,
+            "trash_node_id": self.trash_node_id,
         }
 
     def update(self, *, expected_revision, sort_column, sort_direction, focus_node_id):

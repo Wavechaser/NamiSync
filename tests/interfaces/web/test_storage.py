@@ -284,8 +284,15 @@ def test_storage_chart_partitions_snapshot_across_parents_and_depths(monkeypatch
     assert [c["name"] for c in deeper["crumbs"]] == ["one", "large", "exact"]
     omitted = view.update(expected_revision=4, focus_node_id=f"node-{5:032x}", **sort)
     assert omitted["chart_root"] is None and omitted["chart"][0]["name"] == "hidden parent"
+    assert [s["name"] for s in omitted["siblings"]] == ["one", "two", "three", "four", "alpha"]
+    assert omitted["siblings"][0] == {"name": "one", "size": str(43 * unit), "node_id": chart[0]["node_id"], "unread": True}
     unknown = view.update(expected_revision=5, focus_node_id=f"node-{11:032x}", **sort)
     assert unknown["size"] is None and unknown["chart_root"] is None and unknown["chart"] == []
+    assert [s["name"] for s in unknown["siblings"]] == ["large", "medium", "small", "sixth"]
+    # Sixth at the grandparent's second level, fourth under the immediate parent.
+    local = view.update(expected_revision=6, focus_node_id=f"node-{10:032x}", **sort)
+    assert local["chart_root"] == deeper["chart_root"] and local["chart"] == deeper["chart"]
+    assert local["siblings"] == summary["siblings"] == deeper["siblings"] == []
     monkeypatch.setattr(storage_review, "CHART_LEVELS", 5)
     monkeypatch.setattr(storage_review, "CHART_FOLDERS_PER_LEVEL", 2)
     tuned = StorageReview(view.snapshot).summary()["chart"]

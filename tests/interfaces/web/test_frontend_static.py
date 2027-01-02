@@ -413,7 +413,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "comparison.js": ["./causes.js", "./data_table.js", "./execution_confirmation.js", "./filter_menu.js", "./format.js",
                           "./page_parts.js", "./render.js", "./review_details.js", "./review_toolbar.js",
                           "./row_menu.js", "./storage_chart.js", "./task_record.js", "./task_status.js"],
-        "storage_chart.js": ["./format.js", "./page_parts.js", "./render.js"],
+        "storage_chart.js": ["./format.js", "./icons.js", "./page_parts.js", "./render.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "calendar.js": ["./icons.js", "./render.js"],
         "format.js": [],

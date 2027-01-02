@@ -1935,36 +1935,89 @@ body {
   min-inline-size: 0;
 }
 
-.nami-storage .nami-plan-review__paths {
-  min-block-size: 0;
-  font-size: var(--font-size-body);
-}
-
 .nami-storage {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+.nami-storage .nami-plan-review__plan {
+  display: flex;
+  gap: var(--space-3);
+}
+
 .nami-storage .nami-plan-review__summary {
-  grid-column: 1 / -1;
+  flex: 1;
+  flex-wrap: nowrap;
+  overflow: hidden;
   padding-block-start: 0;
+}
+
+.nami-storage .nami-progress--inline {
+  flex: 0 1 8rem;
+}
+
+.nami-storage .nami-plan-review__status,
+.nami-storage .nami-hyperlink-button {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nami-storage .nami-plan-review__plan > .nami-button--clear {
+  margin-inline-start: auto;
 }
 
 .nami-storage .nami-plan-review__summary[hidden] {
   display: none;
 }
 
-.nami-storage .nami-comparison__crumbs button + button::before {
-  content: "›";
-  color: var(--color-neutral-foreground-tertiary);
-  margin-inline-end: var(--space-3);
+.nami-storage .nami-comparison__crumbs {
+  flex-wrap: wrap;
+  max-block-size: 8rem;
+  overflow: hidden auto;
 }
 
-.nami-storage .nami-plan-review__content:has(.nami-icicle:not([hidden])) {
+.nami-storage .nami-comparison__tools {
+  align-items: start;
+}
+
+.nami-storage .nami-comparison__crumbs button,
+.nami-storage__preview {
+  display: block;
+  text-align: start;
+  max-inline-size: 100%;
+  padding-inline: var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nami-storage__preview {
+  color: var(--color-accent-text-fill);
+  unicode-bidi: isolate;
+}
+
+.nami-storage__preview:empty { display: none; }
+
+.nami-storage .nami-comparison__crumbs button + button::before,
+.nami-storage__preview::before {
+  content: "›";
+  color: var(--color-neutral-foreground-tertiary);
+  margin-inline-end: var(--space-2);
+}
+
+.nami-storage .nami-plan-review__content {
   grid-template-columns: min(40% + 2rem, 31rem) minmax(0, 1fr);
+  transition: grid-template-columns var(--motion-duration-normal) var(--motion-easing-standard),
+    column-gap var(--motion-duration-normal) var(--motion-easing-standard);
+}
+
+.nami-storage .nami-storage--collapsed {
+  grid-template-columns: min(0% + 0rem, 0rem) minmax(0, 1fr);
+  column-gap: 0;
 }
 
 .nami-storage .nami-plan-review__table-card {
-  grid-template-rows: auto auto auto minmax(var(--file-row-h), 1fr);
+  grid-template-rows: auto auto minmax(var(--file-row-h), 1fr);
 }
 
 .nami-storage__stats {
@@ -1979,70 +2032,80 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.nami-storage__drive {
+  flex-basis: 100%;
+  margin-block-start: var(--space-1);
+}
+
 .nami-icicle {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  min-inline-size: 0;
-  row-gap: var(--space-1);
-}
-
-.nami-icicle__heading,
-.nami-icicle .nami-field__hint {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nami-icicle__heading {
   display: flex;
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-body-large);
-  line-height: var(--line-height-body-large);
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: hidden;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
+    visibility var(--motion-duration-normal);
 }
 
-.nami-icicle__heading span {
+.nami-icicle[inert] {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.nami-icicle__sibling,
+.nami-icicle__space {
+  flex: 0 0 0;
+  min-block-size: 44px;
+  margin-block-start: 2px;
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.nami-icicle__sibling span:first-child {
+  margin-inline-end: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;
   unicode-bidi: isolate;
 }
 
-.nami-icicle__heading span:nth-child(2) {
+.nami-icicle__sibling span + span {
   flex: none;
-  max-inline-size: 100%;
 }
 
-.nami-icicle__key {
-  margin-inline-start: auto;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-regular);
-  color: var(--color-neutral-foreground-secondary);
+.nami-icicle__space {
+  position: relative;
+  flex-direction: column;
+  gap: 0;
+  line-height: var(--line-height-caption);
+  padding: 0;
 }
 
-.nami-icicle__key::before {
-  content: "";
-  display: inline-block;
-  vertical-align: -1px;
-  inline-size: 10px;
-  block-size: 10px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-small);
-  margin-inline-end: var(--space-2);
-  background: var(--color-neutral-surface-selected);
+.nami-icicle__space span:first-child {
+  font-weight: var(--font-weight-semibold);
 }
 
-.nami-icicle .nami-field__hint {
-  margin-block-end: var(--space-4);
-  font-variant-numeric: tabular-nums;
+.nami-icicle__space .nami-icon {
+  position: absolute;
+  inset-inline-end: var(--space-4);
 }
 
 .nami-icicle svg {
   --storage-ink: var(--color-accent-fill-foreground);
-  background: var(--color-card-background-solid);
+  flex: 1 1 0;
+  min-block-size: 44px;
   inline-size: 100%;
-  block-size: 100%;
   min-inline-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nami-icicle__zoom {
+    animation: storage-zoom var(--motion-duration-normal) var(--motion-easing-standard);
+    transform-origin: left center;
+  }
+}
+
+@keyframes storage-zoom {
+  from { transform: scale(0.96); opacity: 0.65; }
 }
 
 .nami-icicle g {
@@ -2050,7 +2113,7 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
-.nami-icicle :is(.is-current, [data-node-id], [data-kind="used"], [data-kind="scanned"]) {
+.nami-icicle :is(.is-current, [data-node-id]) {
   fill: var(--color-accent-fill);
   color: var(--storage-ink);
 }
@@ -2071,15 +2134,6 @@ body {
 .nami-icicle [data-node-id].on-path { --storage-opacity: var(--storage-opacity-full); }
 .nami-icicle [data-node-id]:active { --storage-opacity: var(--storage-opacity-2); }
 .nami-icicle [data-kind="other"].on-path rect { fill-opacity: 0.65; }
-
-.nami-icicle [data-kind="free"] {
-  fill: var(--color-neutral-canvas);
-}
-
-.nami-icicle [data-kind="gap"] rect {
-  stroke-dasharray: 4 3;
-  stroke: var(--color-control-border);
-}
 
 .nami-icicle [data-kind="other"] rect {
   transition: fill-opacity var(--motion-duration-fast) var(--motion-easing-standard);
@@ -3239,11 +3293,6 @@ body {
 }
 
 @media (forced-colors: active) {
-  .nami-icicle__key::before {
-    background: var(--color-neutral-canvas);
-    border-color: var(--color-neutral-foreground);
-  }
-
   .nami-icicle svg g[data-kind] {
     forced-color-adjust: none;
     fill: var(--color-neutral-canvas);

@@ -976,9 +976,20 @@ function storageTotals(value) {
 }
 
 function storageChart(view) {
-  const {chart, crumbs, chart_root:root} = view;
+  const {chart, crumbs, chart_root:root, siblings} = view;
   // Limit the DOM to one window's worth. StorageReview picks the density.
-  if (!Array.isArray(chart) || chart.length > 256) return false;
+  if (!Array.isArray(chart) || !Array.isArray(siblings) || chart.length + siblings.length > 256) return false;
+  if (siblings.length) {
+    if (root || !crumbs.length) return false;
+    const ids = new Set(crumbs.map(c => c.node_id));
+    for (const link of siblings) {
+      if (!isExactObject(link, ["node_id", "name", "size", "unread"]) || !storageFolder(link)
+          || typeof link.unread !== "boolean"
+          || !isScalar64(link.size) || link.size === "0" || ids.has(link.node_id)) return false;
+      ids.add(link.node_id);
+    }
+    if (chart.some(block => ids.has(block?.node_id))) return false;
+  }
   if (root !== null && (!isExactObject(root, ["size", "logical", "volume", "scanned", "used", "capacity", "unread"])
       || !storageTotals(root) || !crumbs.length || root.volume && crumbs.length > 2
       || root.size === null || root.size === "0")) return false;
@@ -1003,13 +1014,15 @@ function storageChart(view) {
     parent.next = end;
   }
   if (root) {
+    const focus = parents.get(crumbs.at(-1).node_id)?.block;
+    if (!focus || focus.depth > 1 || focus.depth >= crumbs.length
+        || root.volume && crumbs.length !== focus.depth + 1) return false;
     let parent = null;
-    for (const crumb of crumbs.slice(-2)) {
+    for (const crumb of crumbs.slice(-1 - focus.depth)) {
       const block = parents.get(crumb.node_id)?.block;
       if (!block || block.name !== crumb.name || block.parent_id !== parent) return false;
       parent = crumb.node_id;
     }
-    const focus = parents.get(parent).block;
     if (focus.size !== view.size || focus.logical !== view.logical || focus.unread !== view.unread) return false;
   }
   return chart.length > 0 && [...parents.values()].every(p => p.next === p.start || p.next === p.end);
@@ -1018,7 +1031,7 @@ function storageChart(view) {
 function storageSummary(value) {
   return isExactObject(value, ["view_revision", "sort_column", "sort_direction", "crumbs", "total", "files",
     "folders", "size", "logical", "volume", "scanned", "used", "capacity", "changed", "listing_error", "limited",
-    "unread", "chart_root", "chart", "trash_node_id", "link_error"])
+    "unread", "chart_root", "chart", "siblings", "trash_node_id", "link_error"])
     && [value.view_revision, value.total, value.files, value.folders].every(isNonnegativeInteger)
     && [value.changed, value.limited].every(v => typeof v === "boolean")
     && (value.listing_error === null || !value.changed && !value.limited
