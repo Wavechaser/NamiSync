@@ -6176,6 +6176,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## SCANNER AND PREFLIGHT
 
+### Scanner-owned ignores
+
+<a id="bug-0548"></a>
+
+- MODERATE - OPEN (2027-01-02). Nested trash misclassification. Sync a
+  folder until its target holds `.synctrash`, then sync that target's
+  parent. As the source, the parent copies the old trash to the next
+  backup, or moves that backup's own file into the copied trash. As the
+  target with deletions on, the old trash moves into the parent's trash.
+  Inventory of the parent includes it. The plan shows every operation
+  and no bytes were lost. Cause: `IgnoreSet` in `core/models.py` skips
+  `.synctrash` only at the scanned root. Reproduced with CLI syncs; the
+  desktop was not run. Skipping it at any depth needs
+  [BUG-0549](#bug-0549)'s protection too, or removing its parent folder
+  would fail.
+
 ### Drive enumeration
 
 <a id="bug-0543"></a>
@@ -6325,6 +6341,19 @@ entries to fit a batch; use explicit record offsets/limits.
 ## PLANNER
 
 ### Plan records and cleanup ordering
+
+<a id="bug-0549"></a>
+
+- MODERATE - OPEN (2027-01-02). Ignored file cleanup omission. Delete a
+  source folder whose target copy holds `desktop.ini`. With deletions
+  on, the sync moves the other files to trash, then fails to delete the
+  folder with `io-error` and reports Failed. A rerun plans and fails the
+  same delete, and nothing ends that until the user removes the folder.
+  Nothing is lost. Cause: the scanner drops ignored files without a record, so
+  `_cleanup_indexes` sees an empty folder. Files excluded by a filter
+  keep a record and protected their folder in the same run. Reproduced
+  twice with the CLI; the desktop was not run. `Thumbs.db` follows the
+  same rule but was not tried.
 
 <a id="bug-0355"></a>
 
