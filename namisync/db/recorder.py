@@ -28,6 +28,7 @@ from namisync.core.models import (
     FileIdentity,
     FileRecord,
     FileStat,
+    IgnoredChildren,
     ScanResult,
     ScanScope,
     ScanScopeKind,
@@ -83,6 +84,7 @@ from .connections import (
 from .schema import initialize_ledger, ledger_instance_id
 from .claims import acquire_database_claim
 from .contracts import DatabaseConnectionOwner
+from .repositories import INVENTORY_IN_SCOPE_SQL
 from .timestamps import encode_utc
 from .writer import (
     DEFAULT_RETRY_TIMEOUT_SECONDS,
@@ -171,7 +173,7 @@ def _file_record_projection(value: FileRecord) -> dict[str, object]:
 def _directory_record_projection(value: DirRecord) -> dict[str, object]:
     if type(value) is not DirRecord:
         raise TypeError("directory projection requires DirRecord")
-    return {
+    projection = {
         "rel_path": value.rel_path,
         "rel_path_key": value.rel_path_key,
         "mtime_ns": value.mtime_ns,
@@ -179,6 +181,9 @@ def _directory_record_projection(value: DirRecord) -> dict[str, object]:
         "file_identity": file_identity_projection(value.file_identity),
         "nlink": value.nlink,
     }
+    if value.ignored_children is not IgnoredChildren.NONE:
+        projection["ignored_children"] = value.ignored_children.value
+    return projection
 
 
 def _unsupported_record_projection(value: UnsupportedRecord) -> dict[str, object]:
@@ -815,8 +820,8 @@ class LedgerRecorder:
         if prior is not None:
             return prior
         row = connection.execute(
-            """SELECT location_id, presence, acknowledged_at
-                 FROM inventory WHERE id = ?""",
+            f"""SELECT location_id, presence, acknowledged_at
+                  FROM inventory WHERE id = ? AND {INVENTORY_IN_SCOPE_SQL}""",
             (command.row_id,),
         ).fetchone()
         if row is None or int(row["location_id"]) != command.location_id:
@@ -1014,7 +1019,7 @@ class LedgerRecorder:
             )
         if scope_kind is ScanScopeKind.FULL:
             cursor = connection.execute(
-                """UPDATE inventory
+                f"""UPDATE inventory
                       SET presence = 'missing',
                           missing_since = COALESCE(missing_since, ?),
                           scope_token = ?,
@@ -1031,6 +1036,7 @@ class LedgerRecorder:
                               ELSE verification_invalidated_reason END
                     WHERE location_id = ?
                       AND presence IN ('present', 'unsupported')
+                      AND {INVENTORY_IN_SCOPE_SQL}
                       AND NOT EXISTS (
                           SELECT 1 FROM current_scan_keys
                            WHERE current_scan_keys.rel_path_key = inventory.rel_path_key
@@ -1067,7 +1073,8 @@ class LedgerRecorder:
                                    ELSE verification_invalidated_reason END
                          WHERE location_id = ?
                            AND rel_path_key IN ({placeholders})
-                           AND presence IN ('present', 'unsupported')""",
+                           AND presence IN ('present', 'unsupported')
+                           AND {INVENTORY_IN_SCOPE_SQL}""",
                     (at, command.scope_token, at, command.location_id, *chunk),
                 )
                 missing += cursor.rowcount
@@ -1075,7 +1082,7 @@ class LedgerRecorder:
             for root in command.scan.scope.subtree_roots:
                 root_key = normalize_relative_path(root)
                 cursor = connection.execute(
-                    """UPDATE inventory
+                    f"""UPDATE inventory
                           SET presence = 'missing',
                               missing_since = COALESCE(missing_since, ?),
                               scope_token = ?,
@@ -1093,6 +1100,7 @@ class LedgerRecorder:
                         WHERE location_id = ?
                           AND presence IN ('present', 'unsupported')
                           AND rel_path_key = ?
+                          AND {INVENTORY_IN_SCOPE_SQL}
                           AND NOT EXISTS (
                               SELECT 1 FROM current_scan_keys
                                WHERE current_scan_keys.rel_path_key =
@@ -1126,6 +1134,7 @@ class LedgerRecorder:
                          WHERE location_id = ?
                            AND presence IN ('present', 'unsupported')
                            AND {_SUBTREE_DESCENDANT_PREDICATE}
+                           AND {INVENTORY_IN_SCOPE_SQL}
                            AND NOT EXISTS (
                                SELECT 1 FROM current_scan_keys
                                 WHERE current_scan_keys.rel_path_key =
@@ -1194,7 +1203,7 @@ class LedgerRecorder:
         self, connection: sqlite3.Connection, command: IntegrityRecordCommand
     ) -> RecordDisposition:
         row = connection.execute(
-            "SELECT * FROM inventory WHERE id = ?", (command.row_id,)
+            f"SELECT * FROM inventory WHERE id = ? AND {INVENTORY_IN_SCOPE_SQL}", (command.row_id,)
         ).fetchone()
         if row is None:
             return RecordDisposition.STALE
@@ -1275,7 +1284,7 @@ class LedgerRecorder:
         command: VerificationInvalidationCommand,
     ) -> RecordDisposition:
         row = connection.execute(
-            "SELECT * FROM inventory WHERE id = ?", (command.row_id,)
+            f"SELECT * FROM inventory WHERE id = ? AND {INVENTORY_IN_SCOPE_SQL}", (command.row_id,)
         ).fetchone()
         if row is None:
             return RecordDisposition.STALE

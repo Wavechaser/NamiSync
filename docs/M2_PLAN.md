@@ -16,7 +16,7 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2027-01-01).** Segment D is closed through
+**Work order (2027-01-03).** Segment D is closed through
 [D15](#storage-completion-and-accounting-disclosure). Segment S is closed. S1–S53 are complete,
 including the [S45 and S51 follow-ups](#sixth-pass--removing-redundant-work).
 [O1–O8, O27 and O28](#segment-o--optimization) are complete.
@@ -26,7 +26,8 @@ The [second bugfix pass](#second-bugfix-pass) addressed 20 entries.
 The [sibling review](#m2-sibling-review) closed O29 and O30 and three small fixes.
 [O31–O37](#memory-per-sync-and-inventory-row) and
 [O38–O42](#browse-and-locations) are complete.
-[O43 and O44](#saved-sync-and-inventory-latency) complete Segment O.
+[O43 and O44](#saved-sync-and-inventory-latency) completed the latency work.
+[O45](#ignored-entries-and-nested-trash) closed the two folder fixes.
 Segments A, B and C remain closed. [G25–G28](#segment-g--gui-polish)
 and [G29–G30](#background-task-feedback) are complete.
 [G31–G34](#storage-database-and-notifications) are complete.
@@ -1262,7 +1263,8 @@ will choose the final emoji at release. The list lives in `about.js`.
   the [sibling review](#m2-sibling-review). O31–O42 closed on 2027-01-01 after
   the [row and navigation comparisons](#row-and-navigation-comparisons).
   [O43 and O44](#saved-sync-and-inventory-latency) closed the latency
-  follow-ups to O37 and O33 on the same day.
+  follow-ups to O37 and O33 on the same day. [O45](#ignored-entries-and-nested-trash)
+  closed on 2027-01-03.
 - **Limits.** O6 covers test execution only. Test consolidation stays with
   S. Keep GUI polish and the three [deferred backend ride-alongs](#ride-alongs-and-later)
   outside O.
@@ -1640,6 +1642,20 @@ No path validation cache or new release limit.
   [Inventory](PRESENTATION.md) keeps O33's derived leaf totals and
   writes the 14 scalar fields directly to each fresh reply. Median
   first-window construction fell by 28–29% with identical ordered replies.
+
+#### Ignored entries and nested trash
+
+- **M2-O45 Preserve ignored children and nested trash** (complete, 2027-01-03).
+  [0549](BUGS.md#bug-0549) and [0548](BUGS.md#bug-0548) closed together.
+  [Scanner](SCANNER.md) reports occupied folders under the core ignore
+  rule. [Planner](PLANNER.md) skips their cleanup and blocks conflicts
+  with ordinary nested files. [Inventory](INVENTORY.md#reconciliation)
+  preserves prior trash records outside current selection. Storage
+  accounting, execution and [R2](#release) are unchanged.
+  Checked full and scoped scans, parent Sync in both directions, immediate
+  reruns, late changes and older records. Independent reviews passed.
+  The ordinary suite passed 12,643 tests after short-name rechecks, with
+  six environment skips. All 13 import contracts held.
 
 ### Segment S — Simplify The Desktop
 

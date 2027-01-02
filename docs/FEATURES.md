@@ -116,7 +116,9 @@ provision.
 - **Scanner-Owned Ignores**. The scanner invisibly excludes only fixed
   application/Windows artifacts (`DESKTOP.INI`, `THUMBS.DB`, owned temporary
   names, and `.SYNCTRASH`) by exact qualified grammar. They are intentional
-  non-subjects and do not make a scan incomplete. User filters remain a separate
+  non-subjects when encountered during a walk. The trash reservation
+  covers directories at any depth. Ordinary nested files with the same
+  name remain in scope. User filters remain a separate
   fingerprinted planning policy, not a mutable scanner ignore snapshot.
 - **Filter Snapshot in Plans**. Planning applies filters symmetrically, records and fingerprints the resulting snapshot, and never lets later default changes alter a reviewed plan. In the accepted Stage 6 desktop, changing filters creates a new planning task requiring fresh review and commitment.
 - **Bounded Setup Filters**. Setup accepts nonempty bounded Unicode glob patterns and retains literal whitespace. Planning freezes their canonical snapshot; later defaults never replace it. [PLANNER.md](PLANNER.md#exclude-filter-syntax-and-effect) explains syntax, examples and symmetric source/target protection; `BRIDGE.md` owns bridge admission.

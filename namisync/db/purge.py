@@ -25,7 +25,7 @@ from .claims import DatabaseClaim, require_exclusive_claim
 from .connections import validate_database_path
 from .contracts import DatabaseConnectionOwner
 from .forget import FORGET_TOKEN_LENGTH, _LOCATION_SQL, _section, is_forget_token
-from .repositories import LocationSnapshot
+from .repositories import INVENTORY_IN_SCOPE_SQL, LocationSnapshot
 from .schema import ledger_instance_id
 
 
@@ -36,7 +36,7 @@ PURGE_TOKEN_LENGTH = FORGET_TOKEN_LENGTH
 is_purge_token = is_forget_token
 
 _ELIGIBLE = (
-    "location_id = ?1 AND presence = 'missing' AND acknowledged_at IS NOT NULL"
+    f"location_id = ?1 AND presence = 'missing' AND acknowledged_at IS NOT NULL AND {INVENTORY_IN_SCOPE_SQL}"
 )
 _ELIGIBLE_IDS = f"SELECT id FROM inventory WHERE {_ELIGIBLE}"
 _ROWS_SQL = f"""

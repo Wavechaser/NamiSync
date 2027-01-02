@@ -18,6 +18,7 @@ from namisync.core.models import (
     EntryKind,
     FileIdentity,
     FileRecord,
+    IgnoredChildren,
     MetadataSnapshot,
     Root,
     ScanResult,
@@ -248,6 +249,25 @@ def test_same_plan_removals_enable_dependency_ordered_directory_cleanup() -> Non
         if operation.kind is OperationKind.DELETE and operation.target_expected.kind is EntryKind.DIRECTORY
     )
     assert trash.op_id in cleanup.dependencies
+
+
+@pytest.mark.parametrize("ignored", [IgnoredChildren.OTHER, IgnoredChildren.TRASH])
+def test_ignored_child_keeps_its_directory_and_ancestors_only(ignored: IgnoredChildren) -> None:
+    target = _scan(
+        "target",
+        TARGET_VOLUME,
+        directories=(
+            _dir("old"),
+            replace(_dir(r"old\kept"), ignored_children=ignored),
+            _dir(r"old\kept\empty"),
+        ),
+        files=(_file(r"old\kept\obsolete.bin"),),
+    )
+    result = _plan(_scan("source", SOURCE_VOLUME), target)
+    assert [(op.kind, op.target_rel_path) for op in result.operations] == [
+        (OperationKind.TRASH, r"old\kept\obsolete.bin"),
+        (OperationKind.DELETE, r"old\kept\empty"),
+    ]
 
 
 def test_cleanup_blocker_blocks_only_its_ancestors_not_a_same_key_directory() -> None:
@@ -505,6 +525,46 @@ def test_move_update_is_one_composite_operation_and_capacity_counts_backup_when_
     composites = [operation for operation in result.operations if operation.kind is OperationKind.MOVE_UPDATE]
     assert len(composites) == 1
     assert result.required_bytes == 30
+
+
+@pytest.mark.parametrize("ignored", [IgnoredChildren.OTHER, IgnoredChildren.TRASH])
+def test_nested_trash_file_only_conflicts_with_ignored_trash_directory(ignored: IgnoredChildren) -> None:
+    source = _scan(
+        "source", SOURCE_VOLUME, files=(_file(r"old\.SyncTrash"),), directories=(_dir("old"),)
+    )
+    target = _scan(
+        "target", TARGET_VOLUME, directories=(replace(_dir("OLD"), ignored_children=ignored),)
+    )
+    (operation,) = _plan(source, target).operations
+    assert operation.kind is OperationKind.COPY
+    assert operation.blocked_reason is (
+        BlockedReason.TYPE_COLLISION if ignored is IgnoredChildren.TRASH else None
+    )
+
+
+def test_ignored_source_trash_blocks_target_file_removal_and_identity_move() -> None:
+    source_id = FileIdentity("SRC", 7)
+    target_id = FileIdentity("DST", 8)
+    source = _scan(
+        "source",
+        SOURCE_VOLUME,
+        files=(_file("new.bin", identity=source_id),),
+        directories=(replace(_dir("old"), ignored_children=IgnoredChildren.TRASH),),
+    )
+    old = _file(r"OLD\.SyncTrash", identity=target_id)
+    target = _scan("target", TARGET_VOLUME, files=(old,), directories=(_dir("OLD"),))
+    pair = MappingPair(old.rel_path_key, old.rel_path, old.rel_path_key, source_id, target_id)
+    result = _plan(source, target, correspondence=MappingSnapshot(SOURCE_VOLUME, TARGET_VOLUME, (pair,)))
+    copy, collision = result.operations
+    assert copy.kind is OperationKind.COPY and copy.target_rel_path == "new.bin"
+    assert collision.kind is OperationKind.NOOP
+    assert collision.target_rel_path == old.rel_path
+    assert collision.target_expected == old.stat
+    assert collision.blocked_reason is BlockedReason.TYPE_COLLISION
+    assert derive_execution_selection(result).selection == frozenset({copy.op_id})
+
+    filtered = _plan(source, target, options=SyncOptions(filters=FilterSet((r"*\.synctrash",))))
+    assert filtered.operations == (copy,)
 
 
 def test_case_type_and_unsupported_conflicts_are_blocked_while_independent_work_remains_ready() -> None:

@@ -382,6 +382,14 @@ serial before any bytes can become baseline or verification evidence.
 
 ## Reconciliation
 
+Older scans could record [trash](SCANNER.md) when walking a parent
+or opening a subtree directly. Keep those observations in the ledger,
+outside current Inventory and integrity selections. An ignored path
+supplies no evidence of disappearance. A regular file named
+`.synctrash` below a subfolder remains an ordinary subject. An explicit
+request inside trash prevents missing inference and integrity hashing
+for that request.
+
 ### Complete location scan
 
 - Upsert safely observed present/unsupported entries in batches.

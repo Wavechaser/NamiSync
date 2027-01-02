@@ -297,6 +297,17 @@ class FileRecord:
         )
 
 
+SYNC_TRASH_KEY = ".SYNCTRASH"
+
+
+class IgnoredChildren(StrEnum):
+    """Occupancy for cleanup. TRASH includes a reserved directory, possibly alongside other ignores."""
+
+    NONE = "none"
+    OTHER = "other"
+    TRASH = "trash"
+
+
 @dataclass(frozen=True, slots=True)
 class DirRecord:
     rel_path: str
@@ -305,8 +316,11 @@ class DirRecord:
     metadata: MetadataSnapshot
     file_identity: FileIdentity | None
     nlink: int = 1
+    ignored_children: IgnoredChildren = IgnoredChildren.NONE
 
     def __post_init__(self) -> None:
+        if type(self.ignored_children) is not IgnoredChildren:
+            raise TypeError("directory ignored children must be IgnoredChildren")
         if type(self.rel_path_key) is not str:
             raise TypeError("directory path key must be text")
         canonical = validate_relative_path(self.rel_path, allow_root=True)
@@ -546,18 +560,23 @@ class IgnoreSet:
     exclude_sync_trash: bool = True
 
     def excludes(self, rel_path: str, *, is_directory: bool) -> bool:
+        return self.classify(rel_path, is_directory=is_directory) is not IgnoredChildren.NONE
+
+    def classify(self, rel_path: str, *, is_directory: bool) -> IgnoredChildren:
         canonical = validate_relative_path(rel_path)
         key = fold_validated_path(canonical)
-        if PureWindowsPath(key).name in self.exact_names:
-            return True
-        if self.exclude_sync_trash and (key == ".SYNCTRASH" or key.startswith(".SYNCTRASH\\")):
-            return True
-        name = PureWindowsPath(canonical).name
-        return bool(
-            self.exclude_owned_temps
-            and not is_directory
-            and owned_temp_run_id(name) is not None
-        )
+        parts = PureWindowsPath(key).parts
+        if self.exclude_sync_trash and (
+            key == SYNC_TRASH_KEY or SYNC_TRASH_KEY in parts[:-1]
+            or (is_directory and parts[-1] == SYNC_TRASH_KEY)
+        ):
+            return IgnoredChildren.TRASH
+        if parts[-1] in self.exact_names or (
+            self.exclude_owned_temps and not is_directory
+            and owned_temp_run_id(PureWindowsPath(canonical).name) is not None
+        ):
+            return IgnoredChildren.OTHER
+        return IgnoredChildren.NONE
 
 
 def snapshot_ignore_set(value: object) -> IgnoreSet:

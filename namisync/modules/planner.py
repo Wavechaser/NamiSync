@@ -17,9 +17,11 @@ from namisync.core.models import (
     FileIdentity,
     FileRecord,
     FileStat,
+    IgnoredChildren,
     MANAGED_FILE_ATTRIBUTE_MASK,
     Root,
     ScanResult,
+    SYNC_TRASH_KEY,
     VolumeEvidence,
     VolumeId,
 )
@@ -396,8 +398,8 @@ def _cleanup_indexes(
 ) -> tuple[set[str], dict[str | None, list[DirRecord]], dict[str, list[str]]]:
     """Index directory cleanup's blockers, children and descendant removals.
 
-    A directory key is blocked when an unsupported target entry, a
-    filter-excluded target record or an unremoved target file lies below it.
+    A directory key is blocked when an ignored child, an unsupported entry,
+    an excluded record or an unremoved file lies below it on the target.
     Marking stops at the first marked ancestor because the set stays
     ancestor-closed. Children are indexed by their exact parent spelling and
     removal ids by every ancestor key of the removed path.
@@ -419,7 +421,10 @@ def _cleanup_indexes(
         ):
             block_ancestors(record.rel_path_key)
     for record in cancelable(target.directories, checkpoint):
-        if record.rel_path and filters.excludes(record.rel_path):
+        if record.ignored_children is not IgnoredChildren.NONE:
+            blocked_keys.add(record.rel_path_key)
+            block_ancestors(record.rel_path_key)
+        elif record.rel_path and filters.excludes(record.rel_path):
             block_ancestors(record.rel_path_key)
 
     children_by_parent: dict[str | None, list[DirRecord]] = {}
@@ -703,6 +708,14 @@ def _plan(
     for item in assignment.items:
         assigned_target_groups.setdefault(item.target_rel_path_key, []).append(item)
     assigned_target_keys = set(assigned_target_groups)
+    # A nested trash directory has no scan row, but a regular file can
+    # still collide with it. Reserve these keys before identity move search.
+    ignored_trash_keys = {
+        f"{directory.rel_path_key}\\{SYNC_TRASH_KEY}"
+        for directory in cancelable(chain(source_dirs, target_dirs), checkpoint)
+        if directory.ignored_children is IgnoredChildren.TRASH
+    }
+    assigned_target_keys.update(ignored_trash_keys)
 
     # A source directory requires its ancestors as a file requires its parent
     # chain. The set stays ancestor-closed, so each walk stops at the first
@@ -825,7 +838,7 @@ def _plan(
             )
             claimed_target_keys.add(item.target_rel_path_key)
             continue
-        if target_directory_values:
+        if target_directory_values or item.target_rel_path_key in ignored_trash_keys:
             content_operations.append(
                 _blocked_operation(
                     kind=OperationKind.COPY,
@@ -975,9 +988,23 @@ def _plan(
             claimed_target_keys.add(item.target_rel_path_key)
 
     removal_operations: list[PlanOperation] = _OperationList(operation_admission)
+    blocked_operations: list[PlanOperation] = _OperationList(operation_admission)
     removed_file_keys = set(moved_from_keys)
     for target_record in cancelable(target_files, checkpoint):
         if target_record.rel_path_key in claimed_target_keys or target_record.rel_path_key in moved_from_keys:
+            continue
+        if target_record.rel_path_key in ignored_trash_keys:
+            blocked_operations.append(
+                _blocked_operation(
+                    kind=OperationKind.NOOP,
+                    source_rel_path=None,
+                    target_rel_path=target_record.rel_path,
+                    source_expected=None,
+                    target_expected=target_record.stat,
+                    reason=OperationReason.TYPE_COLLISION,
+                    blocked_reason=BlockedReason.TYPE_COLLISION,
+                )
+            )
             continue
         if options.deletion_policy is DeletionPolicy.ADDITIVE:
             continue
@@ -995,7 +1022,6 @@ def _plan(
         removal_operations.append(operation)
         removed_file_keys.add(target_record.rel_path_key)
 
-    blocked_operations: list[PlanOperation] = _OperationList(operation_admission)
     visible_unsupported: dict[tuple[str, str], object] = {}
     for record in cancelable((*source.unsupported, *target.unsupported), checkpoint):
         if options.filters.excludes(record.rel_path):

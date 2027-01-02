@@ -28,7 +28,7 @@ from tests._plan_review_fixtures import (
 # A generator expression reports its own frame.
 PLAN_LOOPS = Counter(
     {
-        "_plan": 9,
+        "_plan": 10,
         "_plan.<locals>.<genexpr>": 3,
         "_snapshot_assignment.<locals>.<genexpr>": 1,
         "_validate_assignment": 1,

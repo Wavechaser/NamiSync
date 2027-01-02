@@ -6180,17 +6180,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0548"></a>
 
-- MODERATE - OPEN (2027-01-02). Nested trash misclassification. Sync a
-  folder until its target holds `.synctrash`, then sync that target's
-  parent. As the source, the parent copies the old trash to the next
-  backup, or moves that backup's own file into the copied trash. As the
-  target with deletions on, the old trash moves into the parent's trash.
-  Inventory of the parent includes it. The plan shows every operation
-  and no bytes were lost. Cause: `IgnoreSet` in `core/models.py` skips
-  `.synctrash` only at the scanned root. Reproduced with CLI syncs; the
-  desktop was not run. Skipping it at any depth needs
-  [BUG-0549](#bug-0549)'s protection too, or removing its parent folder
-  would fail.
+- MODERATE - FIXED (2027-01-03). Nested trash misclassification.
+  Syncing a parent could copy a child backup's discarded files,
+  move other files into the copied trash or trash the old collection
+  again. Inventory listed those files. Cause: the scanner reserved
+  `.synctrash` only at the scan root. O45 skips trash directories at
+  every depth. A nested regular file of the same name stays visible
+  and a conflict with a reserved directory is blocked. Older trash
+  observations stay outside current Inventory without becoming missing.
+  Checked Sync in both directions, Compare, Storage, scoped scans,
+  integrity selection and Purge. See [BUG-0549](#bug-0549).
 
 ### Drive enumeration
 
@@ -6344,16 +6343,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0549"></a>
 
-- MODERATE - OPEN (2027-01-02). Ignored file cleanup omission. Delete a
-  source folder whose target copy holds `desktop.ini`. With deletions
-  on, the sync moves the other files to trash, then fails to delete the
-  folder with `io-error` and reports Failed. A rerun plans and fails the
-  same delete, and nothing ends that until the user removes the folder.
-  Nothing is lost. Cause: the scanner drops ignored files without a record, so
-  `_cleanup_indexes` sees an empty folder. Files excluded by a filter
-  keep a record and protected their folder in the same run. Reproduced
-  twice with the CLI; the desktop was not run. `Thumbs.db` follows the
-  same rule but was not tried.
+- MODERATE - FIXED (2027-01-03). Ignored file cleanup omission.
+  Removing a source folder left Sync repeatedly trying to delete its
+  target copy even though it held `desktop.ini`. Each attempt failed
+  with `io-error`. Cause: the scanner omitted ignored entries without
+  telling the planner that their folder remained occupied. O45 carries
+  that fact on the directory. Cleanup skips it and its ancestors.
+  Checked `desktop.ini`, `Thumbs.db`, owned temps, nested trash, sibling
+  cleanup, immediate reruns and a file arriving after review. Removal
+  still requires an empty directory at execution.
 
 <a id="bug-0355"></a>
 

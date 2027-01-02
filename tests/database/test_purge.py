@@ -116,6 +116,28 @@ def test_review_counts_the_population_and_writes_nothing(tmp_path: Path) -> None
     assert _dump(ledger) == before
 
 
+def test_purge_and_visibility_leave_old_nested_trash_alone(tmp_path: Path) -> None:
+    ledger, ids = _ledger(tmp_path)
+    location = ids["source"]
+    with closing(connect_ledger_writer(ledger)) as c:
+        c.execute(
+            r"""UPDATE inventory SET rel_path = 'f\.SyncTrash\' || rel_path,
+                                    rel_path_key = 'F\.SYNCTRASH\' || rel_path_key
+                 WHERE location_id = ? AND presence = 'missing'""", (location,),
+        )
+        c.commit()
+    before = _dump(ledger)
+    with LedgerRepository(ledger) as repo:
+        assert repo.get_unacknowledged_missing(location) == ()
+        assert repo.get_missing_row_page(location, path_key=None, after_key=None, limit=1) == ((), False)
+        assert not repo.has_rows_at_or_under(location, "F", missing=True)
+        assert repo.read_location_counts(location).acknowledged == 0
+        review = repo.review_location_purge(location)
+        assert review.rows == 0
+    assert _commit(ledger, location, review.token).check is PurgeCheck.PURGED
+    assert _dump(ledger) == before
+
+
 def test_commit_deletes_exactly_the_acknowledged_missing_rows_and_their_pairs(tmp_path: Path) -> None:
     ledger, ids = _ledger(tmp_path)
     source = ids["source"]

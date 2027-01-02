@@ -1,5 +1,6 @@
 """A comparison uses only metadata, walk coverage and the two populations."""
 
+from contextlib import closing
 from dataclasses import replace
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from namisync.core.models import (
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.session import SessionState
 from namisync.db.repositories import InventoryPresence, InventorySnapshot
-from namisync.workflows import comparison
+from namisync.workflows import LocalWorkflowRuntime, comparison
 from _db_fixtures import NOW, _file, _scan, attestation
 
 
@@ -37,6 +38,27 @@ def _merge(left, right):
         uuid4().hex, left, right, comparison._Admission(_Context()),
     )
     return {node.rel_path: result.rows[node.position] for node in result.tree.nodes}
+
+
+def test_comparison_omits_nested_trash_folders_but_keeps_ordinary_files(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for root in (a, b):
+        trash = root / "child" / ".synctrash"
+        trash.mkdir(parents=True)
+        (trash / root.name).write_bytes(b"old")
+    (a / "child" / "live.bin").write_bytes(b"live")
+    (b / "other").mkdir()
+    (b / "other" / ".synctrash").write_bytes(b"ordinary")
+
+    request = comparison.ComparisonRequest(uuid4().hex, str(a), str(b))
+    with closing(LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")) as runtime:
+        prepared = runtime.prepare_comparison(request)
+        result = runtime.open_comparison(prepared.checkpoint).run(_Context())
+        assert result.status is SessionState.COMPLETED
+        snapshot = runtime.get_comparison(request.request_id)
+        assert {node.rel_path for node in snapshot.tree.nodes} == {
+            "", "child", r"child\live.bin", "other", r"other\.synctrash",
+        }
 
 
 def test_comparison_uses_planner_tolerance_attributes_size_and_both_spellings():

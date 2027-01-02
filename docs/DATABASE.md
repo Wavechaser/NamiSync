@@ -806,6 +806,13 @@ until the first match beyond the page or exhaustion. Sparse searches can
 visit every remaining location. No inventory read or search index is needed.
 Location ids only grow within a ledger instance, so
 the last id continues the listing.
+
+The shared `INVENTORY_IN_SCOPE_SQL` predicate keeps older
+[trash observations](INVENTORY.md#reconciliation) out of current reads
+before paging and population limits. Missing inference, integrity writes,
+visibility changes and Purge use the same boundary. Forget still reviews
+the entire location including those retained rows.
+
 `read_location_counts(location_id)` counts one location's rows in one read
 snapshot: `total`, `verified`, `unverified`, `modified` and `mismatched`
 (which add up to `total`), `missing` (not acknowledged) and `acknowledged`
@@ -874,6 +881,9 @@ them. Missing rows retain their last evidence as historical evidence, not curren
 residency. Existing databases need no schema or epoch change; old unsupported
 rows without these facts remain unknown. Inventory receipt hashes include new
 facts when supplied and retain the old projection when both fields are absent.
+The Inventory receipt likewise includes `ignored_children` only for a
+directory with ignored entries. A scan without that evidence retains
+its original receipt bytes. No directory occupancy column is stored.
 
 Remembered-location readback derives source, target and pair suggestions from
 durable sync run activity joined to its active mapping. It excludes soft-deleted
@@ -1038,7 +1048,7 @@ touched.
 ## Purge
 
 Status: implemented in `namisync/db/purge.py`, composed by `LocalWorkflowRuntime.review_purge` and `commit_purge`. Purge deletes one
-location's acknowledged-missing rows
+location's in-scope acknowledged-missing rows
 (`presence = 'missing'` with `acknowledged_at` set, which only the recorder's
 single-row and batch visibility operations set and reconciliation clears when
 the file reappears) and the correspondence naming them; the location, its

@@ -1486,6 +1486,7 @@ _EXECUTE_DRIFT = {
     "copy-source-changed": (RefusalCode.SIZE_CHANGED, "copy.bin"),
     "update-target-changed": (RefusalCode.SIZE_CHANGED, "update.bin"),
     "trash-target-changed": (RefusalCode.SIZE_CHANGED, "extra.bin"),
+    "ignored-child-appeared": (RefusalCode.MTIME_CHANGED, "empty"),
     "parent-removed": (RefusalCode.TARGET_DRIFT, "folder"),
     "parent-replaced-by-file": (RefusalCode.TYPE_CHANGED, "folder"),
 }
@@ -1500,6 +1501,9 @@ def _apply_execute_drift(case: str, source: Path, target: Path) -> None:
         (target / "update.bin").write_bytes(b"changed since scan")
     elif case == "trash-target-changed":
         (target / "extra.bin").write_bytes(b"changed since scan")
+    elif case == "ignored-child-appeared":
+        (target / "empty" / "desktop.ini").write_bytes(b"keep")
+        os.utime(target / "empty", ns=(1_650_000_000_000_000_000,) * 2)
     else:
         (target / "folder").rmdir()
         if case == "parent-replaced-by-file":
@@ -1531,6 +1535,8 @@ def test_change_drift_after_scan_refuses_execution_before_effects(
     os.utime(target / "update.bin", ns=(1_600_000_000_000_000_000,) * 2)
     (source / "folder" / "nested.bin").write_bytes(b"nested")
     (target / "extra.bin").write_bytes(b"extra")
+    if case == "ignored-child-appeared":
+        (target / "empty").mkdir()
     stale_temp = target / ("old.bin.synctmp-" + "e" * 32 + "-" + "f" * 32)
     runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
     scanner = runtime._deps.scanner
@@ -2519,6 +2525,110 @@ def _real_cycle(
     execution = runtime.commit_plan(request_id, run_id=run_id, committed_at=NOW)
     checkpoint = runtime.prepare_execution(execution).checkpoint
     return review, runtime.open_execution(checkpoint).run(context)
+
+
+def test_parent_sync_skips_trash_created_by_a_child_sync(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    source = tmp_path / "source"
+    child = source / "child"
+    target = tmp_path / "target"
+    empty.mkdir()
+    child.mkdir(parents=True)
+    target.mkdir()
+    (child / "old.bin").write_bytes(b"old")
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    try:
+        _, result = _real_cycle(runtime, empty, child, request_id="1" * 32, run_id="2" * 32)
+        assert result.status is SessionState.COMPLETED
+        archived = child / ".synctrash" / ("2" * 32) / "old.bin"
+        assert archived.read_bytes() == b"old"
+        (child / "live").mkdir()
+        (child / "live" / ".synctrash").write_bytes(b"ordinary")
+
+        review, result = _real_cycle(runtime, source, target, request_id="3" * 32, run_id="4" * 32)
+        assert result.status is SessionState.COMPLETED
+        expected = {"child": None, r"child\live": None, r"child\live\.synctrash": b"ordinary"}
+        assert {op.target_path for op in review.operations} == expected.keys()
+        assert _tree_bytes(target) == expected
+        assert archived.read_bytes() == b"old"
+
+        rerun, result = _real_cycle(runtime, source, target, request_id="5" * 32, run_id="6" * 32)
+        assert result.status is SessionState.COMPLETED
+        assert [op.kind for op in rerun.operations] == ["noop"]
+    finally:
+        runtime.close()
+
+
+def test_sync_blocks_file_collisions_with_nested_trash_on_either_side(tmp_path: Path) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    for folder_side, file_side, name in ((source, target, "a"), (target, source, "b")):
+        trash = folder_side / name / ".synctrash"
+        trash.mkdir(parents=True)
+        (trash / "old.bin").write_bytes(b"archived")
+        (trash.parent / "desktop.ini").write_bytes(b"ignored too")
+        (file_side / name).mkdir(parents=True)
+        (file_side / name / ".synctrash").write_bytes(b"ordinary")
+    (source / "live.bin").write_bytes(b"live")
+    before = _tree_bytes(target)
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    try:
+        review, result = _real_cycle(runtime, source, target, request_id="1" * 32, run_id="2" * 32)
+        assert result.status is SessionState.COMPLETED
+        outcomes = {
+            op.target_path: (op.blocked_reason, op.selection_outcome) for op in review.operations
+        }
+        assert outcomes == {
+            r"a\.synctrash": ("type_collision", "blocked"),
+            r"b\.synctrash": ("type_collision", "blocked"),
+            "live.bin": (None, None),
+        }
+        assert _tree_bytes(target) == {**before, "live.bin": b"live"}
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize("ignored", ("desktop.ini", "Thumbs.db", r".synctrash\prior\old.bin"))
+def test_sync_cleans_only_unoccupied_branches_and_converges(tmp_path: Path, ignored: str) -> None:
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    source.mkdir()
+    held = target / "obsolete" / "held"
+    kept = held / ignored
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"keep")
+    (held / "old.bin").write_bytes(b"old")
+    sibling = target / "obsolete" / "other"
+    sibling.mkdir()
+    (sibling / "remove.bin").write_bytes(b"remove")
+    temp_only = target / "unfinished"
+    temp_only.mkdir()
+    (temp_only / ("old.bin.synctmp-" + "a" * 32 + "-" + "b" * 32)).write_bytes(b"temp")
+
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    try:
+        review, result = _real_cycle(runtime, source, target, request_id="1" * 32, run_id="2" * 32)
+        assert result.status is SessionState.COMPLETED
+        assert {(op.kind, op.target_path) for op in review.operations} == {
+            ("trash", r"obsolete\held\old.bin"),
+            ("trash", r"obsolete\other\remove.bin"),
+            ("delete", r"obsolete\other"),
+        }
+        assert kept.read_bytes() == b"keep"
+        assert not (held / "old.bin").exists()
+        assert not sibling.exists()
+        trash = target / ".synctrash" / ("2" * 32) / "obsolete"
+        assert (trash / "held" / "old.bin").read_bytes() == b"old"
+        assert (trash / "other" / "remove.bin").read_bytes() == b"remove"
+
+        rerun = PlanRequest(
+            "3" * 32, str(source), str(target), SyncOptions(propagate_source_casing=True),
+        )
+        context = RunContext(lambda _: None, lambda: None)
+        result = runtime.open_plan(runtime.prepare_plan(rerun).checkpoint).run(context)
+        assert result.status is SessionState.COMPLETED
+        assert not runtime.get_plan_review(rerun.request_id).operations
+    finally:
+        runtime.close()
 
 
 def test_repeated_source_renames_use_current_scan_identity_for_moves(

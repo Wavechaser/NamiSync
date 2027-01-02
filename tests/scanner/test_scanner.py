@@ -19,6 +19,7 @@ import namisync.modules.scanner as scanner_module
 from namisync.core.models import (
     CapabilityProfile,
     EntryKind,
+    IgnoredChildren,
     IgnoreSet,
     Root,
     ScanScope,
@@ -316,6 +317,56 @@ def test_scanner_never_opens_file_content_and_built_in_ignores_preserve_user_fil
     retained = {record.rel_path for record in result.files}
     assert retained == {"customer.db", "my.synctmp-notes.txt", "customer.sha256"}
     assert result.complete
+
+
+@pytest.mark.parametrize("scope", [
+    ScanScope.full(), ScanScope.subtrees(["sub"]), ScanScope.subtrees([r"sub\.synctrash"]),
+    ScanScope.selected([r"sub\.synctrash"]), ScanScope.selected([r"sub\.synctrash\file"]),
+    ScanScope.subtrees([r"sub\.synctrash\run"]),
+])
+def test_nested_trash_is_never_enumerated_or_read(tmp_path, monkeypatch, scope):
+    trash = tmp_path / "sub" / ".SyncTrash"
+    (trash / "run").mkdir(parents=True)
+    (trash / "file").write_bytes(b"old")
+    scanner = WalkingScanner()
+    for method in ("scandir", "lstat"):
+        original = getattr(scanner._backend, method)
+
+        def checked(path, original=original, method=method):
+            assert trash not in Path(path).parents
+            assert method != "scandir" or Path(path) != trash
+            return original(path)
+
+        monkeypatch.setattr(scanner._backend, method, checked)
+    result = scanner.scan(Root(str(tmp_path), "source"), IgnoreSet(), _ctx(), scope)
+    assert not result.files and not result.unsupported and not result.warnings
+    assert all(d.rel_path in ("", "sub") for d in result.directories)
+    if scope in (ScanScope.full(), ScanScope.subtrees(["sub"])):
+        assert result.complete
+        sub = next(d for d in result.directories if d.rel_path == "sub")
+        assert sub.ignored_children is IgnoredChildren.TRASH
+    else:
+        assert not result.complete
+
+
+def test_exact_trash_request_with_a_readable_sibling_is_incomplete(tmp_path):
+    (tmp_path / "live").write_bytes(b"live")
+    result = WalkingScanner().scan(
+        Root(str(tmp_path), "source"), IgnoreSet(), _ctx(),
+        ScanScope.selected(["live", r".synctrash\run\old"]),
+    )
+    assert [f.rel_path for f in result.files] == ["live"]
+    assert not result.complete
+
+
+def test_nested_file_named_like_trash_is_an_ordinary_file(tmp_path):
+    folder = tmp_path / "sub"
+    folder.mkdir()
+    (folder / ".synctrash").write_bytes(b"mine")
+    for scope in (ScanScope.full(), ScanScope.selected([r"sub\.synctrash"]),
+                  ScanScope.subtrees([r"sub\.synctrash"])):
+        result = WalkingScanner().scan(Root(str(tmp_path), "source"), IgnoreSet(), _ctx(), scope)
+        assert result.complete and [f.rel_path for f in result.files] == [r"sub\.synctrash"]
 
 
 def test_offline_root_is_not_a_complete_empty_snapshot(tmp_path: Path) -> None:

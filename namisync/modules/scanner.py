@@ -23,6 +23,7 @@ from namisync.core.models import (
     FileIdentity,
     FileRecord,
     FileStat,
+    IgnoredChildren,
     IgnoreSet,
     MetadataSnapshot,
     Root,
@@ -630,6 +631,9 @@ class WalkingScanner:
             starting_points: list[tuple[str, str]] = []
             for relative in requested_scope.subtree_roots:
                 ctx.checkpoint()
+                if ignores.classify(relative, is_directory=False) is IgnoredChildren.TRASH:
+                    scoped_complete = False
+                    continue
                 touch_leaf, subject_complete = self._admit_scoped_ancestors(
                     authority,
                     relative,
@@ -711,7 +715,7 @@ class WalkingScanner:
         trusted_mount_root: str | None = None,
     ) -> bool:
         visited: set[FileIdentity] = set()
-        pending: list[tuple[str, str]] = []
+        pending: list[tuple[str, str, int | None]] = []
         complete = True
         for absolute_start, relative_start in starting_points:
             ctx.checkpoint()
@@ -772,7 +776,7 @@ class WalkingScanner:
                     and root_stat.st_mtime_ns == _ZERO_FILETIME_NS
                     and _created_ns(root_stat) == _ZERO_FILETIME_NS
                 ):
-                    pending.append((absolute_start, ""))
+                    pending.append((absolute_start, "", None))
                     continue
                 root_snapshot = _to_stat_or_warning(
                     root_stat,
@@ -797,10 +801,13 @@ class WalkingScanner:
                 )
                 if root_snapshot.file_identity is not None:
                     visited.add(root_snapshot.file_identity)
-                pending.append((absolute_start, ""))
+                pending.append((absolute_start, "", len(directories) - 1))
                 continue
 
             is_directory = is_directory_stat(root_stat)
+            if ignores.classify(relative_start, is_directory=is_directory) is IgnoredChildren.TRASH:
+                complete = False
+                continue
             if is_placeholder_stat(root_stat):
                 kind = (
                     EntryKind.DIRECTORY if is_directory else EntryKind.FILE
@@ -876,7 +883,7 @@ class WalkingScanner:
                     continue
                 if root_snapshot.file_identity is not None:
                     visited.add(root_snapshot.file_identity)
-                pending.append((absolute_start, relative_start))
+                pending.append((absolute_start, relative_start, len(directories) - 1))
                 continue
             if stat_module.S_ISREG(root_stat.st_mode):
                 root_snapshot = _to_stat_or_warning(
@@ -916,7 +923,7 @@ class WalkingScanner:
             complete = False
 
         while pending:
-            absolute_directory, relative_directory = pending.pop()
+            absolute_directory, relative_directory, directory_index = pending.pop()
             ctx.checkpoint()
             ordered: list[DirectoryEntry] = []
             enumeration_error: OSError | None = None
@@ -941,7 +948,8 @@ class WalkingScanner:
                 complete = False
             ordered.sort(key=_entry_sort_key)
 
-            child_directories: list[tuple[str, str]] = []
+            child_directories: list[tuple[str, str, int]] = []
+            ignored = IgnoredChildren.NONE
             for entry in ordered:
                 ctx.checkpoint()
                 candidate = entry.name if not relative_directory else f"{relative_directory}\\{entry.name}"
@@ -972,20 +980,12 @@ class WalkingScanner:
                     )
                     complete = False
                     continue
-                provisionally_ignored = ignores.excludes(
-                    rel_path, is_directory=is_directory
-                )
-                needs_directory_confirmation = (
-                    provisionally_ignored
-                    and not is_directory
-                    and not ignores.excludes(
-                        rel_path, is_directory=True
-                    )
-                )
-                if (
-                    provisionally_ignored
-                    and not needs_directory_confirmation
+                child = ignores.classify(rel_path, is_directory=is_directory)
+                if child is not IgnoredChildren.NONE and (
+                    is_directory or ignores.excludes(rel_path, is_directory=True)
                 ):
+                    if ignored is not IgnoredChildren.TRASH:
+                        ignored = child
                     continue
 
                 stat = None
@@ -1022,13 +1022,12 @@ class WalkingScanner:
                     complete = False
                     continue
 
-                is_directory = is_directory or is_directory_stat(stat)
-                if (
-                    provisionally_ignored
-                    and ignores.excludes(
-                        rel_path, is_directory=is_directory
-                    )
-                ):
+                if not is_directory and is_directory_stat(stat):
+                    is_directory = True
+                    child = ignores.classify(rel_path, is_directory=True)
+                if child is not IgnoredChildren.NONE:
+                    if ignored is not IgnoredChildren.TRASH:
+                        ignored = child
                     continue
                 if is_placeholder_stat(stat):
                     kind = EntryKind.DIRECTORY if is_directory else EntryKind.FILE
@@ -1079,7 +1078,7 @@ class WalkingScanner:
                     else:
                         if snapshot.file_identity is not None:
                             visited.add(snapshot.file_identity)
-                        child_directories.append((entry.path, rel_path))
+                        child_directories.append((entry.path, rel_path, len(directories) - 1))
                     continue
 
                 try:
@@ -1123,6 +1122,8 @@ class WalkingScanner:
                     warnings.append(ScanWarning(ScanWarningCode.UNKNOWN_TYPE, rel_path))
                     complete = False
 
+            if ignored is not IgnoredChildren.NONE and directory_index is not None:
+                directories[directory_index] = replace(directories[directory_index], ignored_children=ignored)
             pending.extend(reversed(child_directories))
         return complete
 
@@ -1141,6 +1142,9 @@ class WalkingScanner:
         complete = True
         for rel_path in scope.selected_paths:
             ctx.checkpoint()
+            if ignores.classify(rel_path, is_directory=False) is IgnoredChildren.TRASH:
+                complete = False
+                continue
             touch_leaf, subject_complete = self._admit_scoped_ancestors(
                 authority,
                 rel_path,
@@ -1181,7 +1185,7 @@ class WalkingScanner:
                 stat_module.S_ISDIR(stat.st_mode)
                 and not is_reparse_stat(stat)
             )
-            if ignores.excludes(rel_path, is_directory=is_directory):
+            if ignores.excludes(rel_path, is_directory=is_directory_stat(stat)):
                 complete = False
                 continue
             if is_placeholder_stat(stat):

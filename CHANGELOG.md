@@ -63,6 +63,14 @@ reset, stored formats, CLI output and bridge messages are unchanged.
 
 ### M2 Segment O
 
+#### Preserve nested trash and folders with ignored children (2027-01-03)
+
+[O45](docs/M2_PLAN.md#ignored-entries-and-nested-trash) keeps a child
+backup's trash out of parent Sync, Inventory and Compare. Older trash
+observations stay in the ledger without becoming missing. Sync leaves
+folders containing ignored items in place and still removes eligible
+siblings.
+
 #### Reduce memory in open tasks and speed up Browse and Locations (2026-12-31 – 2027-01-01)
 
 [O31–O37](docs/M2_PLAN.md#memory-per-sync-and-inventory-row) share exact

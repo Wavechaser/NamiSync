@@ -293,13 +293,19 @@ no ancestors.
   mkdir-with-metadata operation; file and child-directory operations depend on
   their parent mkdir. Executor never creates an implicit parent.
 - Target-only files/directories follow additive/trash/internal-mirror policy.
+- A nested file named `.synctrash` facing a reserved directory on the
+  other side is a blocked type conflict. Reserve that key before identity
+  matching so a move cannot take the file either.
 - Directory cleanup reasons about removals planned in this same plan, not only
   the pre-scan tree. It visits target directories deepest first and skips one
-  with an unsupported target entry, a filter-excluded target record or an
+  with an ignored child anywhere below it, an unsupported target entry,
+  a filter-excluded target record or an
   unremoved target file below it by key, or a direct child (by exact parent
   spelling) that is neither desired nor already cleaned. Only target-side
   unsupported entries block cleanup here, including one a filter hides from
-  plan rows. A visible source-side unsupported entry leaves the target
+  plan rows. A prior-run temporary file can disappear during the normal
+  sweep of touched parents. A later scan can then offer cleanup of a
+  newly empty directory. A visible source-side unsupported entry leaves the target
   directories above it to the workflow quarantine (see Plan Contract), which
   defers their cleanup behind the entry's blocked row; a filter-excluded one
   has no blocked row, so that cleanup stays selectable, which is safe because

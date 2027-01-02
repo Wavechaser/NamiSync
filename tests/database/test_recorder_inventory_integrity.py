@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -20,6 +21,7 @@ from namisync.core.integrity import (
     VerificationInvalidationReason,
 )
 from namisync.core.models import (
+    DirRecord,
     EntryKind,
     FileRecord,
     ScanScope,
@@ -146,6 +148,75 @@ def test_known_unsupported_directory_remains_an_integrity_skip_candidate(tmp_pat
                 assert row.observed is None
                 assert row.entry_kind is EntryKind.DIRECTORY
                 assert row.presence.value == ("missing" if missing else "unsupported")
+    finally:
+        setup.recorder.close()
+
+
+@pytest.mark.parametrize("scope", [
+    ScanScope.full(),
+    ScanScope.subtrees(("p",)),
+    ScanScope.subtrees((r"p\.synctrash",), selected_paths=(r"p\gone",)),
+    ScanScope.selected((r"p\.synctrash", r"p\.synctrash\a", r"p\gone")),
+])
+def test_ignored_trash_does_not_infer_missing_from_older_inventory(tmp_path, scope):
+    setup = setup_recorder(tmp_path / "ledger.db", plan(()))
+    location = setup.source_location_id
+    trash = r"p\.SyncTrash"
+    old = _file(trash + r"\a", 1)
+    gone = _file(r"p\gone", 2)
+    directory = DirRecord(trash, normalize_relative_path(trash), old.mtime_ns, old.metadata, None)
+    # Older subtree starts could enter even the trash at the root.
+    root_trash = replace(directory, rel_path=".synctrash", rel_path_key=".SYNCTRASH")
+    prior = replace(_scan(setup, (old, gone, _file(r".synctrash\run\old", 3)),
+                          unsupported=(_unsupported(trash + r"\b"),)),
+                    directories=(directory, root_trash))
+    try:
+        setup.recorder.record_inventory(InventoryCommand(location, setup.host_id, prior, "old", NOW))
+        with closing(connect_ledger_reader(setup.recorder.path)) as reader:
+            sql = "SELECT * FROM inventory WHERE rel_path_key <> ? ORDER BY id"
+            before = reader.execute(sql, (gone.rel_path_key,)).fetchall()
+            result = setup.recorder.record_inventory(InventoryCommand(
+                location, setup.host_id, _scan(setup, (), scope=scope), "new", NOW,
+            ))
+            assert result.missing_count == 1
+            assert reader.execute(sql, (gone.rel_path_key,)).fetchall() == before
+        with LedgerRepository(setup.recorder.path) as repo:
+            missing, = repo.get_unacknowledged_missing(location)
+            assert missing.rel_path == gone.rel_path
+            assert repo.get_inventory(location) == (missing,)
+    finally:
+        setup.recorder.close()
+
+
+def test_older_trash_is_outside_inventory_pages_and_integrity_selections(tmp_path):
+    setup = setup_recorder(tmp_path / "ledger.db", plan(()))
+    location = setup.source_location_id
+    old = _file(r"a\b\.SyncTrash\c", 1)
+    kept = (_file(r"p\.synctrash", 2), _file(r"q\.synctrash2\file", 3))
+    paths = tuple(f.rel_path for f in (old, *kept))
+    try:
+        setup.recorder.record_inventory(InventoryCommand(
+            location, setup.host_id, _scan(setup, (old, *kept)), "old", NOW,
+        ))
+        with closing(connect_ledger_reader(setup.recorder.path)) as reader:
+            ids = tuple(str(row[0]) for row in reader.execute("SELECT id FROM inventory ORDER BY id"))
+        with LedgerRepository(setup.recorder.path) as repo:
+            rows = repo.get_inventory(location)
+            assert tuple(row.rel_path for row in rows) == paths[1:]
+            assert repo.get_inventory(location, paths) == rows
+            assert repo.get_inventory_by_row_ids(location, ids) == rows
+            assert repo.get_stale_inventory(location, NOW) == rows
+            assert not repo.inventory_exceeds(location, 2)
+            assert repo.read_location_counts(location).total == 2
+            assert not repo.has_rows_at_or_under(location, "A")
+            page = repo.get_inventory_page(location, limit=2)
+            assert page.rows == rows and not page.has_more
+            for selection in ({}, {"path_keys": paths}, {"stale_before": NOW}, {"saved_row_ids": ids}):
+                assert repo.get_integrity_candidates(location, IntegrityMode.VERIFY, **selection) == rows
+            with pytest.raises(RuntimeError, match="another inventory location"):
+                repo.get_integrity_candidates(
+                    setup.target_location_id, IntegrityMode.VERIFY, saved_row_ids=ids[:1],
+                )
     finally:
         setup.recorder.close()
 

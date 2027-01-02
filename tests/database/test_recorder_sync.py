@@ -293,7 +293,9 @@ def test_recorder_hash_projections_cover_exact_known_dataclasses() -> None:
     integrity = inputs["integrity"]
     cases = (
         (recorder_module._file_record_projection, scan.files[0]),
-        (recorder_module._directory_record_projection, scan.directories[0]),
+        (recorder_module._directory_record_projection, replace(
+            scan.directories[0], ignored_children=model_contracts.IgnoredChildren.TRASH,
+        )),
         (recorder_module._unsupported_record_projection, replace(
             scan.unsupported[0], observed_attributes=0x400000, observed_size=5,
         )),

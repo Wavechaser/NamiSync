@@ -27,6 +27,7 @@ from namisync.core.integrity import (
     VerificationInvalidationReason,
 )
 from namisync.core.models import (
+    SYNC_TRASH_KEY,
     EntryKind,
     FileIdentity,
     FileStat,
@@ -86,6 +87,15 @@ INVENTORY_PAGE_ROW_LIMIT = 10_000
 # The locations one page of the ledger's location listing holds.
 LOCATION_PAGE_SIZE = 256
 RECENT_SYNC_ACTIVITY_LIMIT = 5
+
+# Older scans could enter nested trash or start a subtree inside root trash.
+# Apply the scan boundary before any page or population limit.
+INVENTORY_IN_SCOPE_SQL = rf"""(
+    rel_path_key <> '{SYNC_TRASH_KEY}'
+    AND rel_path_key NOT GLOB '{SYNC_TRASH_KEY}\*'
+    AND instr(rel_path_key, '\{SYNC_TRASH_KEY}\') = 0
+    AND (entry_kind <> 'directory' OR rel_path_key NOT GLOB '*\{SYNC_TRASH_KEY}')
+)"""
 
 # One inventory row's verification state, from the columns
 # ``InventorySnapshot.verification_state`` reads and in its order: a row that
@@ -777,8 +787,8 @@ class LedgerRepository:
         snapshots: list[InventorySnapshot] = []
         if path_keys is None:
             cursor = self._connection.execute(
-                """SELECT * FROM inventory
-                     WHERE location_id = ?
+                f"""SELECT * FROM inventory
+                     WHERE location_id = ? AND {INVENTORY_IN_SCOPE_SQL}
                      ORDER BY rel_path_key, id
                      LIMIT ?""",
                 (location_id, INVENTORY_POPULATION_ROW_LIMIT + 1),
@@ -803,6 +813,7 @@ class LedgerRepository:
                             f"""SELECT * FROM inventory
                                   WHERE location_id = ?
                                     AND rel_path_key IN ({placeholders})
+                                    AND {INVENTORY_IN_SCOPE_SQL}
                                   ORDER BY rel_path_key, id
                                   LIMIT ?""",
                             (
@@ -877,6 +888,7 @@ class LedgerRepository:
                         f"""SELECT * FROM inventory
                               WHERE location_id = ?
                                 AND rel_path_key IN ({target_placeholders})
+                                AND {INVENTORY_IN_SCOPE_SQL}
                               ORDER BY rel_path_key, id""",
                         (target_location_id, *target_keys),
                     )
@@ -975,7 +987,8 @@ class LedgerRepository:
                     for row in self._connection.execute(
                         f"""SELECT * FROM inventory NOT INDEXED
                               WHERE location_id = ?
-                                AND id IN ({placeholders})""",
+                                AND id IN ({placeholders})
+                                AND {INVENTORY_IN_SCOPE_SQL}""",
                         (location_id, *chunk),
                     ):
                         if exceeds_population_wall(
@@ -1035,6 +1048,7 @@ class LedgerRepository:
                 f"""SELECT * FROM inventory
                       WHERE location_id = ?
                         AND (entry_kind <> 'directory' OR unsupported_reason IS NOT NULL)
+                        AND {INVENTORY_IN_SCOPE_SQL}
                         AND {predicate}
                       ORDER BY rel_path_key, id
                       LIMIT ?""",
@@ -1051,6 +1065,7 @@ class LedgerRepository:
                       WHERE location_id = ?
                         AND rel_path_key IN ({placeholders})
                         AND (entry_kind <> 'directory' OR unsupported_reason IS NOT NULL)
+                        AND {INVENTORY_IN_SCOPE_SQL}
                         AND {predicate}
                       ORDER BY rel_path_key, id
                       LIMIT ?""",
@@ -1073,11 +1088,13 @@ class LedgerRepository:
         for start in range(0, len(row_ids), QUERY_SUBJECT_BATCH_SIZE):
             chunk = row_ids[start : start + QUERY_SUBJECT_BATCH_SIZE]
             placeholders = ",".join("?" for _ in chunk)
+            # Still return foreign ids for the ownership check below.
             cursor = self._connection.execute(
                 f"""SELECT * FROM inventory
                       WHERE id IN ({placeholders})
+                        AND (location_id <> ? OR {INVENTORY_IN_SCOPE_SQL})
                       LIMIT ?""",
-                (*chunk, INTEGRITY_CANDIDATE_ROW_LIMIT + 1),
+                (*chunk, location_id, INTEGRITY_CANDIDATE_ROW_LIMIT + 1),
             )
             for row in cursor:
                 if row["location_id"] != location_id:
@@ -1099,6 +1116,7 @@ class LedgerRepository:
                   WHERE location_id = ?
                     AND presence = 'present'
                     AND entry_kind = 'file'
+                    AND {INVENTORY_IN_SCOPE_SQL}
                     AND {predicate}
                     AND (
                         content_algorithm IS NULL
@@ -1231,7 +1249,7 @@ class LedgerRepository:
         require_safe_int(location_id, "location id")
         require_safe_int(rows, "inventory rows")
         return self._connection.execute(
-            "SELECT 1 FROM inventory WHERE location_id = ? LIMIT 1 OFFSET ?",
+            f"SELECT 1 FROM inventory WHERE location_id = ? AND {INVENTORY_IN_SCOPE_SQL} LIMIT 1 OFFSET ?",
             (location_id, rows),
         ).fetchone() is not None
 
@@ -1269,6 +1287,7 @@ class LedgerRepository:
                                  presence, acknowledged_at
                             FROM inventory
                            WHERE location_id = ?
+                             AND {INVENTORY_IN_SCOPE_SQL}
                       )""",
                 (location_id,),
             ).fetchone()
@@ -1384,10 +1403,11 @@ class LedgerRepository:
         self, location_id: int, verified_before: datetime
     ) -> tuple[InventorySnapshot, ...]:
         cursor = self._connection.execute(
-            """SELECT * FROM inventory
+            f"""SELECT * FROM inventory
                 WHERE location_id = ?
                   AND presence = 'present'
                   AND entry_kind = 'file'
+                  AND {INVENTORY_IN_SCOPE_SQL}
                   AND (
                       content_algorithm IS NULL
                       OR last_verified_at IS NULL
@@ -1422,9 +1442,10 @@ class LedgerRepository:
         self, location_id: int
     ) -> tuple[InventorySnapshot, ...]:
         cursor = self._connection.execute(
-            """SELECT * FROM inventory
+            f"""SELECT * FROM inventory
                 WHERE location_id = ? AND presence = 'missing'
                   AND acknowledged_at IS NULL
+                  AND {INVENTORY_IN_SCOPE_SQL}
                 ORDER BY rel_path_key, id
                 LIMIT ?""",
             (location_id, INVENTORY_POPULATION_ROW_LIMIT + 1),
@@ -1467,7 +1488,7 @@ class LedgerRepository:
             raise TypeError("inventory page filters must be bools")
         if acknowledged and not missing:
             raise ValueError("acknowledged rows are read only among missing rows")
-        clauses = ["location_id = ?"]
+        clauses = ["location_id = ?", INVENTORY_IN_SCOPE_SQL]
         parameters: list[object] = [location_id]
         if missing:
             clauses.append("presence = 'missing'")
@@ -1479,7 +1500,8 @@ class LedgerRepository:
             location = self.get_location(location_id)
             if after_row_id is not None:
                 cursor_row = self._connection.execute(
-                    "SELECT rel_path_key FROM inventory WHERE id = ? AND location_id = ?",
+                    f"""SELECT rel_path_key FROM inventory
+                         WHERE id = ? AND location_id = ? AND {INVENTORY_IN_SCOPE_SQL}""",
                     (after_row_id, location_id),
                 ).fetchone()
                 if cursor_row is None:
@@ -1515,7 +1537,8 @@ class LedgerRepository:
         presence = " AND presence = 'missing'" if missing else ""
         return any(
             self._connection.execute(
-                f"SELECT 1 FROM inventory WHERE location_id = ?{presence} AND {clause} LIMIT 1",
+                f"""SELECT 1 FROM inventory WHERE location_id = ?{presence}
+                       AND {clause} AND {INVENTORY_IN_SCOPE_SQL} LIMIT 1""",
                 (location_id, *bounds),
             ).fetchone() is not None
             for clause, bounds in _key_scope_clauses(path_key)
@@ -1578,6 +1601,7 @@ class LedgerRepository:
                     f"""SELECT id, rel_path_key FROM inventory
                          WHERE location_id = ? AND presence = 'missing'
                            AND {clause}{after}
+                           AND {INVENTORY_IN_SCOPE_SQL}
                          ORDER BY rel_path_key
                          LIMIT ?""",
                     (

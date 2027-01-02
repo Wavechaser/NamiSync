@@ -240,9 +240,16 @@ enumeration and again after it, chain admission precedes the fresh anchor and
 volume comparison. A chain failure remains `ROOT_UNAVAILABLE` and stops the
 later binding probes; a binding failure remains `VOLUME_UNAVAILABLE`.
 
-Built-in ignores use exact names or exact generated-name grammar. `.synctrash`
-is excluded as an owned root; a user filename merely containing `.synctmp-`,
-ending in `.db`, or resembling a checksum sidecar is not excluded.
+Built-in ignores use exact names or exact generated-name grammar.
+Sync, Inventory and Compare reserve `.synctrash` directly under the
+scanned root and skip directories of that name at any depth. A nested
+regular file of that name stays in scope. Match whole components by
+Windows path key. A user filename merely containing `.synctmp-`, ending
+in `.db`, or resembling a checksum sidecar stays in scope too.
+
+Each walked directory retains whether it had ignored children and
+whether they included trash. [Planner](PLANNER.md) uses this for
+cleanup and file conflicts. No separate ignored rows enter the scan.
 
 ## Disk usage walk
 
@@ -350,7 +357,10 @@ each retained root, all of its descendants, and any additional exact paths.
 explicitly on all three kinds after checking completeness.
 
 Subtree roots use the full-walk ignore contract: ignored descendants do not
-make the scan incomplete. A missing subtree root is a conclusive empty
+make the scan incomplete. Explicitly requesting a reserved trash path
+as an exact subject or subtree root makes the scan incomplete. Skip
+requests below trash before probing the ancestors inside it.
+A missing subtree root is a conclusive empty
 observation. A denied or otherwise unreadable root emits `ROOT_UNAVAILABLE`
 with that root's relative path and makes the whole mixed result incomplete. A
 former directory that is now a file is recorded as that file. File
@@ -361,8 +371,8 @@ incomplete root withholds missing inference for the entire mixed scope.
 Directory reparse classification uses both stat mode and Windows'
 `FILE_ATTRIBUTE_DIRECTORY`, because no-follow directory-entry probes may
 report a directory link as non-directory. A provisional file-only owned-temp
-ignore therefore confirms that attribute before skipping the entry; exact-name
-and `.synctrash` ignores remain unconditional. Every `FULL`, `PATHS`, and
+ignore therefore confirms that attribute before skipping the entry.
+The same attribute can identify a nested trash directory. Every `FULL`, `PATHS`, and
 `SUBTREES` scan first requires the location root chain below its trusted mount
 to remain ordinary non-reparse directories or the result is `ROOT_UNAVAILABLE`
 and incomplete. A FULL root equal to that exact trusted folder mount remains

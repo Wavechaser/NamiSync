@@ -36,6 +36,11 @@ versions are preserved in local trash by default, and removal uses trash by
 default too. Pause, resume and cancel controls keep long operations manageable;
 per-file results make partial completion visible.
 
+When you sync a parent folder, NamiSync skips `.synctrash` folders
+inside it. A target folder stays in place if it still holds ignored
+items such as `desktop.ini` or `Thumbs.db`. Storage includes trash in
+its space totals.
+
 ### Integrity checking
 
 NamiSync hashes content as it copies and offers a separate readback verification
