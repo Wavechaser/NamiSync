@@ -5,7 +5,7 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M3 proposal and M2 leftovers — 2027-01-02, against `029c06b1`
+## M3 proposal and M2 leftovers — 2027-01-02, against `00a93c1a`
 
 **Current state** — [M3_PROPOSAL](M3_PROPOSAL.md) indexes the outcomes
 discussed with the user and suggests homes for M2's open work. Backup records
@@ -16,22 +16,23 @@ finishing diagnostics. No product code changed.
 
 **Verified** — Every relative link and anchor in the changed documents
 resolves, and the plan page builds. Its 23 tests passed before the last
-M2_PLAN edit. No other tests ran.
+M2_PLAN edit. CLI syncs on temporary folders reproduced
+[BUG-0548](BUGS.md#bug-0548) and [BUG-0549](BUGS.md#bug-0549). No other tests
+ran.
 
 **Next** — [M2-R2](M2_PLAN.md#release) reserves that folder and stays proposed
 by the user's choice. It only helps if it ships in M2. What goes in the folder
 stays open until M3 starts. The destinations under
 [Carried From M2](M3_PROPOSAL.md#carried-from-m2) are suggestions the user has
 not confirmed. The user is still polishing the GUI and will choose the `RAIN`
-emoji in `about.js` at release. M2-R1 remains proposed. The 19 open
-[BUGS](BUGS.md) entries are unchanged.
+emoji in `about.js` at release. M2-R1 remains proposed. [BUGS](BUGS.md) has 21
+open entries. The user chose to record BUG-0548 and BUG-0549 without fixing
+them (2027-01-02); no row owns either.
 
 **In flight** — None.
 
 **Not verified** — Overlapped finishing that batches by itself ran only with
 raw file calls, never in the real executor, and the real executor was not
 overlapped on a hard disk. The leftover review read M2_PLAN and the open BUGS
-entries. It rechecked only a few items in code. The ignore rule skips
-`.synctrash` only at the scanned folder's root, so a later sync of a parent
-folder probably treats old trash as ordinary files (inferred; no sync was run,
-and no register holds it yet).
+entries. It rechecked only a few items in code. Neither new bug was tried in
+the desktop.
