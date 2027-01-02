@@ -5,26 +5,33 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M3 proposal and M2 leftovers — 2027-01-02, against `cbcac73c`
+## M3 proposal and M2 leftovers — 2027-01-02, against `029c06b1`
 
 **Current state** — [M3_PROPOSAL](M3_PROPOSAL.md) indexes the outcomes
-discussed with the user and suggests homes for M2's open work.
+discussed with the user and suggests homes for M2's open work. Backup records
+now belong in one `.namisync` folder at the drive root, and Sync, Baseline,
+Rebaseline and Verify update them when they end.
 [PERFORMANCE](PERFORMANCE.md#copy-finishing--2027-01-02) holds the copy
 finishing diagnostics. No product code changed.
 
-**Verified** — Every relative link and anchor in the six changed documents
-resolves, the plan page builds and its 23 tests pass. No other tests ran.
+**Verified** — Every relative link and anchor in the changed documents
+resolves, and the plan page builds. Its 23 tests passed before the last
+M2_PLAN edit. No other tests ran.
 
-**Next** — The user decides whether to accept
-[M2-R2](M2_PLAN.md#release), which reserves the `.namisync` folder and only
-helps if it ships in M2. The destinations under
+**Next** — [M2-R2](M2_PLAN.md#release) reserves that folder and stays proposed
+by the user's choice. It only helps if it ships in M2. What goes in the folder
+stays open until M3 starts. The destinations under
 [Carried From M2](M3_PROPOSAL.md#carried-from-m2) are suggestions the user has
-not confirmed. The user will choose the `RAIN` emoji in `about.js` at release.
-M2-R1 remains proposed. The 19 open [BUGS](BUGS.md) entries are unchanged.
+not confirmed. The user is still polishing the GUI and will choose the `RAIN`
+emoji in `about.js` at release. M2-R1 remains proposed. The 19 open
+[BUGS](BUGS.md) entries are unchanged.
 
 **In flight** — None.
 
 **Not verified** — Overlapped finishing that batches by itself ran only with
 raw file calls, never in the real executor, and the real executor was not
 overlapped on a hard disk. The leftover review read M2_PLAN and the open BUGS
-entries. It rechecked only a few items in code.
+entries. It rechecked only a few items in code. The ignore rule skips
+`.synctrash` only at the scanned folder's root, so a later sync of a parent
+folder probably treats old trash as ordinary files (inferred; no sync was run,
+and no register holds it yet).
