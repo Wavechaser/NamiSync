@@ -363,6 +363,7 @@ never hides the other result axes in rendered output.
 - [Interfaces](docs/INTERFACES.md) — adapters, host/package and lifecycle contracts.
 - [M2 plan](docs/M2_PLAN.md) — M2's checkpoint register and feature
   specification.
+- [M3 proposal](docs/M3_PROPOSAL.md) — outcomes proposed for M3.
 - [Handoff](docs/HANDOFF.md) — latest session's state and next steps.
 - [Working rules](AGENTS.md) and their situational procedures for
   [scope](docs/procedures/SCOPE.md), [closeout](docs/procedures/CLOSEOUT.md)

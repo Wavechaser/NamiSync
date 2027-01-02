@@ -1980,12 +1980,24 @@ desktop runs used private Windows desktops.
       close, and closing during a copy, in a real window; foregrounding by a
       second launch on the input desktop.
     - Time: daylight-saving changes and a clock moved back, for pruning.
+- **M2-R2 Reserved record folder** (proposed). Scans skip a `.namisync` folder
+  at the root of a sync, Inventory or Compare folder, as they skip `.synctrash`.
+  First consumer: M3's [backup record](M3_PROPOSAL.md#new-outcomes). Without
+  this, an M2 install that syncs to the same backup folder with deletions on
+  would plan to trash the record. It helps only if it ships in M2; v0.1.0 stays
+  as it is (user, 2027-01-02). Closes on: core and scanner tests, including the
+  core case that now expects `.namisync\ledger.db` to be scanned, and Storage
+  still listing the folder without calling it trash, since both share one rule
+  today. To accept with the row: a user's own root folder with that name is no
+  longer synced. Non-goals: reading or writing a record, and nested `.namisync`
+  folders.
 
 ### Unowned
 
 Deferred work that fits no row, under
 [SCOPE](procedures/SCOPE.md#deferred-work). Defects verified in the source are open
-entries in [BUGS](BUGS.md) instead.
+entries in [BUGS](BUGS.md) instead. [M3_PROPOSAL](M3_PROPOSAL.md#carried-from-m2)
+suggests where these and the ride-alongs could go.
 
 - **Browse input observations** (2026-12-27, unclassified). An invalid
   replacement can cancel a scan before the replacement is refused.
@@ -2331,6 +2343,8 @@ each recovery situation are in
   file ([PERFORMANCE](PERFORMANCE.md)).
   Grouped commits move the moment a writer's last write lands, so recheck when
   its database claim is released ([DATABASE](DATABASE.md#maintenance-claim)).
+  [M3_PROPOSAL](M3_PROPOSAL.md#new-outcomes) proposes overlapped finishing in
+  its place.
 - **Unbuffered source reads.** Compare with buffered sequential reads on
   controlled cold-source workloads, and implement only for a proven end-to-end
   throughput or cache-pressure benefit. Preserve small-file behavior, source

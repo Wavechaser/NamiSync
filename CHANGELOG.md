@@ -16,6 +16,21 @@ Before named releases, milestone headings use names such as `M1`. After
 versioning begins, headings use the version and codename, such as
 `v0.1.0 "Gertrud"`.
 
+## M3
+
+Proposed. No implementation has started.
+
+### M3 Planning
+
+#### Propose M3 outcomes (2027-01-02)
+
+[M3_PROPOSAL](docs/M3_PROPOSAL.md) indexes a source checksum check, a backup
+record that travels with the drive and overlapped copy finishing, and suggests
+homes for the work M2 leaves open. [Copy finishing](docs/PERFORMANCE.md#copy-finishing--2027-01-02)
+records the supporting diagnostics. M2 gains one proposed row,
+[M2-R2](docs/M2_PLAN.md#release), to reserve the `.namisync` folder before the
+release. No product change.
+
 ## M2
 
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives

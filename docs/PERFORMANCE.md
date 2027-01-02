@@ -2692,6 +2692,63 @@ measurement commands use fake persistence seams and destructive owned
 workspaces. If distributing those commands is later required, prefer a separate
 development entry point after an explicit packaging and workspace-safety review.
 
+### Copy finishing — 2027-01-02
+
+Exploratory diagnostics at `404e6c16`, Windows, CPython 3.15.2, shared host,
+for [overlapped finishing](M3_PROPOSAL.md#new-outcomes). C: is a Samsung 970
+EVO Plus, D: an Intel Optane SSDPE21D960GA, G: a WD SN850X and J: a WD
+WUH721816ALE6L4 hard disk, all NTFS. Files held random bytes in uniquely named
+folders that were removed afterwards. Scripts were not kept. No gate or limit
+follows from these results.
+
+**Where the time goes.** Wrap each executor filesystem call and the copy
+backend in an exclusive timer and run `python -m tools executor` from D: to G:
+with five repeats, dropping the first. The harness has no ledger, so add the
+[0.67–0.70 ms copy recording call](#segment-o-design-diagnostics). Median
+milliseconds per file:
+
+| File size | Total | Byte copy | Outside byte copy |
+| --- | ---: | ---: | ---: |
+| 4 KiB | 1.77 | 0.09 | 1.69 |
+| 4 MiB | 4.15 | 1.46 | 2.69, including 1.18 of buffered data flush |
+| 16 MiB | 7.06 | 4.94 | 2.12 |
+| 128 MiB | 30.38 | 27.94 | 2.44 |
+
+At 16 MiB the outside part was 0.75 for path, root and file checks, 0.52 for
+the file and folder flushes, 0.29 for creating the temporary file and 0.56 for
+the rest.
+
+**Overlap in the real executor.** Split the files over two or four `execute()`
+calls on separate roots that share one lock around the byte copy. Only one
+file's bytes move at a time while others prepare or finish. Each record commits
+one row to a WAL database at `synchronous=FULL` on C:. Three runs after one
+untimed run, D: to G:, median milliseconds per file:
+
+| File size | One at a time | Two open | Four open |
+| --- | ---: | ---: | ---: |
+| 4 KiB | 2.68 | 1.62 | 1.39 |
+| 4 MiB | 5.09 | 3.20 | 2.67 |
+| 16 MiB | 8.52 | 6.17 | 6.21 |
+| 128 MiB | 41.94 (40.03–106.34) | 35.32 (31.88–35.38) | 33.36 (30.00–36.34) |
+
+**Self-batching.** Use raw buffered writes, flushes, renames and the same
+commit, without NamiSync's checks, hashing or source reads. Each finish flushes
+data, renames, flushes the folder and commits, in that order. A batch writes
+each file without a device sync, then syncs once. The finisher takes every
+waiting file up to 64 files or 32 MiB. Three runs, median milliseconds per file:
+
+| Target and size | One at a time | One behind | Fixed batches | Takes all waiting |
+| --- | ---: | ---: | ---: | ---: |
+| G: 4 KiB × 384 | 1.59 | 1.55 | 0.24 | 0.21 |
+| G: 4 MiB × 48 | 3.57 | 2.79 | 2.47 | 1.57 |
+| J: 4 KiB × 128 | 19.33 (11.57–23.04) | 20.17 | 2.72 | 5.37 |
+| J: 4 KiB × 1,280 | not run | not run | 1.51 | 1.18 |
+| J: 4 MiB × 16 | 40.53 | 39.75 | 24.20 | 24.60 |
+
+Separate executor runs say nothing about pause, cancellation, crash recovery or
+settlement in one run. The real executor was not overlapped on J:, and the
+self-batching form was never run in it. Ranges on J: were wide.
+
 ## History methods and observations
 
 [HISTORY](HISTORY.md#policy-tuning-and-scale-gate) owns the window policy,

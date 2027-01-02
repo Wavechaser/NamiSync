@@ -402,7 +402,7 @@ letter requires a matching volume. History items keep only Copy.
 
 ## M2 PROPOSED
 
-[M2_PLAN](M2_PLAN.md) is the single index of proposed later outcomes and their
+[M2_PLAN](M2_PLAN.md) and [M3_PROPOSAL](M3_PROPOSAL.md) index proposed later outcomes and their
 qualifications; listing an outcome there does not schedule or realize it. Durable
 desktop tasks and queue ownership retain their unrealized status and accepted
 boundaries in the feature sections above and ARCHITECTURE's milestone roadmap.
