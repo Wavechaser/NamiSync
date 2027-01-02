@@ -1980,17 +1980,18 @@ desktop runs used private Windows desktops.
       close, and closing during a copy, in a real window; foregrounding by a
       second launch on the input desktop.
     - Time: daylight-saving changes and a clock moved back, for pruning.
-- **M2-R2 Reserved record folder** (proposed). Scans skip a `.namisync` folder
-  at the root of a sync, Inventory or Compare folder, as they skip `.synctrash`.
-  First consumer: M3's [backup record](M3_PROPOSAL.md#new-outcomes). Without
-  this, an M2 install that syncs to the same backup folder with deletions on
-  would plan to trash the record. It helps only if it ships in M2; v0.1.0 stays
-  as it is (user, 2027-01-02). Closes on: core and scanner tests, including the
-  core case that now expects `.namisync\ledger.db` to be scanned, and Storage
-  still listing the folder without calling it trash, since both share one rule
-  today. To accept with the row: a user's own root folder with that name is no
-  longer synced. Non-goals: reading or writing a record, and nested `.namisync`
-  folders.
+- **M2-R2 Reserved record folder** (proposed). Sync, Inventory and Compare scans
+  of a whole drive skip the `.namisync` folder at the drive root (user,
+  2027-01-02). A folder with that name anywhere else is scanned as usual. First
+  consumer: M3's [backup record](M3_PROPOSAL.md#new-outcomes). Without this, an
+  M2 install that syncs to the whole drive with deletions on would plan to trash
+  the records. It helps only if it ships in M2; v0.1.0 stays as it is (user,
+  2027-01-02). The row reserves the folder alone; what goes in it stays open
+  until M3 (user, 2027-01-02). The ignore rule sees only paths relative to the
+  scanned folder, so the scan has to say when that folder is a drive root.
+  Closes on: core and scanner tests for both cases, and Storage still listing
+  the folder without calling it trash, since both share one rule today.
+  Non-goals: reading or writing a record.
 
 ### Unowned
 
