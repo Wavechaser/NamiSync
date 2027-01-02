@@ -5,26 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## GUI polish and About Easter egg — 2027-01-01, against `319359a9`
+## M3 proposal and M2 leftovers — 2027-01-02, against `cbcac73c`
 
-**Current state** — [G40–G44](M2_PLAN.md#rail-and-browse-readability)
-and the About Easter egg are complete on `milestone2`. The version
-and nickname remain plain text. Seven rapid clicks trigger the effect.
+**Current state** — [M3_PROPOSAL](M3_PROPOSAL.md) indexes the outcomes
+discussed with the user and suggests homes for M2's open work.
+[PERFORMANCE](PERFORMANCE.md#copy-finishing--2027-01-02) holds the copy
+finishing diagnostics. No product code changed.
 
-**Verified** — 12,616 ordinary passes including 12 short-name retries,
-six environment skips. All 35 installed WebView2 journeys passed before
-the Easter egg. Both installed task shell sizes passed again after it.
-Independent diff and integrated reviews passed.
+**Verified** — Every relative link and anchor in the six changed documents
+resolves, the plan page builds and its 23 tests pass. No other tests ran.
 
-**Next** — The user will choose the `RAIN` emoji in `about.js` at release.
-No requested polish remains. [Release](M2_PLAN.md#checkpoint-register)
-remains proposed. [Saved Storage guidance](BUGS.md#bug-0546),
-[stacked rail overflow](BUGS.md#bug-0547), [toggle](BUGS.md#bug-0513)
-and [rail text](BUGS.md#bug-0510) remain open.
+**Next** — The user decides whether to accept
+[M2-R2](M2_PLAN.md#release), which reserves the `.namisync` folder and only
+helps if it ships in M2. The destinations under
+[Carried From M2](M3_PROPOSAL.md#carried-from-m2) are suggestions the user has
+not confirmed. The user will choose the `RAIN` emoji in `about.js` at release.
+M2-R1 remains proposed. The 19 open [BUGS](BUGS.md) entries are unchanged.
 
 **In flight** — None.
 
-**Not verified** — Five tests needed link privileges and one exFAT
-admin share was unreachable. The private desktop used scripted clicks
-without testing physical hover or the slow-click reset. The installed
-report does not identify which reduced-motion branch ran. No release build.
+**Not verified** — Overlapped finishing that batches by itself ran only with
+raw file calls, never in the real executor, and the real executor was not
+overlapped on a hard disk. The leftover review read M2_PLAN and the open BUGS
+entries. It rechecked only a few items in code.
